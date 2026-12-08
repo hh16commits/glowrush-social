@@ -32,6 +32,10 @@ npm test
 ## Deployment
 Review the diff and CI before deploying. Production already has live D1/R2 bindings and secrets. Do not apply the baseline D1 schema to the existing database. Verify bindings and the live D1 schema before any deployment.
 
+## Content calendar
+
+The admin studio includes a month view in the `Календарь` workspace. It groups draft, scheduled, published, failed, and manual-review items by their effective publication date, using the `Asia/Tashkent` timezone. The calendar is derived from the existing `/admin/posts` response and does not create a second scheduling store. Use the month navigation and `Сегодня` control to review the current publishing plan. The view is responsive and keeps the existing post status as the source of truth.
+
 ## Reels upload flow
 1. Browser creates an upload session.
 2. Browser uploads 16 MiB multipart parts.
