@@ -47,6 +47,17 @@ The Worker validates the container signature only. It does not decode the comple
 - Failed browser uploads request multipart abort.
 - Stale multipart sessions older than 24 hours are cleaned during scheduled invocations.
 - Meta container polling can resume by retrying the same post because the container ID is persisted.
+- A conditional D1 lease prevents simultaneous publish attempts from the dashboard and Cron.
+- If the `/media_publish` request has an ambiguous network outcome, the target is marked `publish_unknown`; automatic retries are blocked to avoid duplicate posts. Reconcile the Instagram account before any manual recovery.
+- Attempt count and outcome history are recorded in `social_publish_attempts`.
+
+### D1 migration
+The dedicated Wrangler migration directory is `db/migrations` (the historical schema snapshot in `migrations/` is documentation only). Review and back up the live D1 database before applying:
+```powershell
+npx wrangler d1 migrations list glowrush-social-db --remote
+npx wrangler d1 migrations apply glowrush-social-db --remote
+```
+Do not deploy the Worker until the migration has been reviewed and applied to the intended database.
 
 ## Security
 This repository is currently public. It contains application source and infrastructure identifiers, but must never contain credentials, access tokens, admin keys, `.dev.vars`, or production data. Change repository visibility to private if source confidentiality is required.
