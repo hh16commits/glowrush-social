@@ -1,0 +1,462 @@
+const DASHBOARD_HTML = "<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"color-scheme\" content=\"light\"><title>GlowRush Social</title><style>\n:root{--ink:#2b202a;--muted:#8f818d;--pink:#d43d83;--pale:#fbedf3;--line:#eee5eb;--bg:#f7f5f7;--green:#16865b;--red:#bd344b}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,-apple-system,\"Segoe UI\",sans-serif}.app{min-height:100vh;display:grid;grid-template-columns:230px 1fr}.side{background:#fff;border-right:1px solid var(--line);padding:25px 17px;display:flex;flex-direction:column;gap:28px;min-height:100vh;position:sticky;top:0;height:100vh}.brand{display:flex;align-items:center;gap:11px;padding:0 5px}.logo{width:40px;height:40px;border-radius:14px;background:linear-gradient(145deg,#f2a5c6,#ca3079);color:white;display:grid;place-items:center;font-weight:900;font-size:22px;box-shadow:0 8px 18px #d43d832a}.brand b{font-size:16px;letter-spacing:-.5px}.brand small{display:block;color:var(--muted);font-size:10px}.navtitle{font-size:10px;letter-spacing:1.5px;color:#aa9eaa;font-weight:800;padding:0 10px;margin-bottom:8px}.nav{display:grid;gap:6px}.nav button{width:100%;border:0;background:transparent;text-align:left;padding:12px;border-radius:11px;color:#786a77;font-weight:750}.nav button.active{background:var(--pale);color:#a62d67}.keycard{margin-top:auto;border:1px solid var(--line);border-radius:15px;padding:13px}.keycard b{font-size:12px}.keycard small{display:block;color:var(--muted);font-size:11px;margin-top:3px}.keyrow{display:flex;gap:5px;margin-top:10px}.keyrow input{min-width:0;width:100%;border:1px solid var(--line);border-radius:9px;padding:9px;font-size:11px}.keyrow button{border:1px solid var(--line);border-radius:9px;background:#fff}.connect{width:100%;border:0;border-radius:9px;background:var(--pale);color:#a62d67;font-weight:800;padding:10px;margin-top:7px}.online{font-size:10px;color:var(--muted);margin-top:9px}.online i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#bbb;margin-right:6px}.online.on i{background:#16a06a}.sidefoot{font-size:10px;color:#a89ca6;padding:0 7px}.main{padding:26px clamp(16px,3vw,42px) 50px;min-width:0}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:28px}.crumb{color:var(--muted);font-size:11px;font-weight:700}.chip{border:1px solid var(--line);background:#fff;border-radius:30px;padding:8px 12px;font-size:11px;font-weight:750;color:#716572}.install-slot button{border-radius:30px!important;padding:8px 12px!important;background:var(--pale)!important;color:#a62d67!important;font-size:11px!important}.head{margin-bottom:20px}.eyebrow{font-size:10px;font-weight:850;letter-spacing:1.6px;color:#bc5e8d}.head h1{font-size:clamp(27px,3vw,35px);line-height:1.15;letter-spacing:-1px;margin:5px 0}.head p{margin:0;color:var(--muted);font-size:13px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:11px;margin-bottom:18px}.stat{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}.stat label{font-size:11px;color:var(--muted);font-weight:700}.stat strong{display:block;font-size:24px;letter-spacing:-1px;margin-top:3px}.layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(275px,.85fr);gap:16px;align-items:start}.card{background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 12px 32px #35233308}.cardhead{padding:17px 19px;border-bottom:1px solid #f2edf1;display:flex;align-items:center;justify-content:space-between;gap:10px}.cardhead b{font-size:14px}.sub{font-size:11px;color:var(--muted);margin-top:2px}.body{padding:19px}.switch{display:flex;gap:4px;background:#f7f3f6;padding:4px;border-radius:10px}.switch button{border:0;border-radius:8px;background:transparent;padding:8px 13px;color:#867987;font-size:11px;font-weight:800}.switch button.active{background:white;color:#a62d67;box-shadow:0 2px 6px #3523330c}.label{display:flex;justify-content:space-between;gap:8px;margin-bottom:7px;font-size:11px;font-weight:800}.hint{color:#a195a0;font-size:10px;font-weight:500}.group{margin-bottom:17px}.upload{border:1.5px dashed #e5bfd1;border-radius:14px;background:linear-gradient(145deg,#fffafd,#fdf5f9);min-height:148px;display:grid;place-items:center;text-align:center;padding:16px;cursor:pointer;transition:.15s}.upload.drag{border-color:var(--pink);background:#fff0f6}.upload input{display:none}.upload .ico{width:40px;height:40px;border-radius:13px;background:#f9e4ee;color:#b13972;display:grid;place-items:center;margin:0 auto 8px;font-size:20px}.upload b{font-size:12px}.upload small{display:block;color:#9b8f99;font-size:10px;margin-top:4px}.field{width:100%;border:1px solid #e9e0e7;border-radius:10px;padding:11px 12px;background:#fff;color:var(--ink);outline:none;font:inherit;font-size:12px}.field:focus{border-color:#e58ab6;box-shadow:0 0 0 3px #f8dfeb}.field::placeholder{color:#b5aab4}.caption{min-height:110px;resize:vertical;line-height:1.55}.media{width:100%;max-height:320px;object-fit:contain;background:#f8f5f7;border-radius:11px;margin-top:10px;display:none}.tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}.tag{border:1px solid #f0e6ec;background:#f8f2f6;border-radius:30px;padding:5px 8px;font-size:9px;color:#81747e}.split{display:flex;justify-content:space-between;align-items:center;margin-top:7px}.link{border:0;background:transparent;color:#b13b75;font-size:10px;font-weight:800;padding:0}.counter{font-size:10px;color:#a79ba5}.schedule{padding:12px;background:#faf8fa;border:1px solid #f0e9ee;border-radius:12px}.timezone{font-size:9px;color:#a196a0;margin-top:6px}.actions{display:flex;gap:8px;margin-top:16px}.btn{border:0;border-radius:10px;padding:11px 13px;font-size:11px;font-weight:850}.primary{background:linear-gradient(135deg,#e24d91,#c93279);color:#fff;box-shadow:0 6px 14px #d83d862b}.secondary{background:#fff;border:1px solid var(--line);color:#6d5d6d}.actions .btn{flex:1}.status{display:flex;gap:8px;align-items:flex-start;margin-top:14px;padding:11px 12px;border:1px solid #eee8ed;border-radius:10px;background:#f8f6f8;color:#756976;font-size:11px}.status.success{background:#eef8f3;border-color:#d9eee2;color:#1c754f}.status.error{background:#fff1f2;border-color:#f6dadd;color:#a33249}.status.busy{background:#fff8ed;border-color:#f6e7ca;color:#8a6530}.preview{position:sticky;top:20px}.previewbody{padding:17px;background:linear-gradient(160deg,#faf1f6,#f6f4f6)}.insta{max-width:365px;margin:auto;background:white;border:1px solid #eee7ec;border-radius:15px;overflow:hidden}.instahead{padding:11px;display:flex;align-items:center;gap:9px}.instaavatar{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#f9bd75,#db428b,#8b4ec4);display:grid;place-items:center;color:white;font-weight:900}.instauser{font-size:10px;font-weight:850}.location{font-size:9px;color:#988d97}.dots{margin-left:auto}.instamedia{aspect-ratio:4/4.7;background:#f9edf3;display:grid;place-items:center;overflow:hidden;color:#b28ca2}.instamedia img,.instamedia video{width:100%;height:100%;object-fit:cover;display:none}.placeholder{text-align:center;padding:20px;font-size:10px}.placeholder strong{display:block;font-size:25px;color:#d88ab0}.instaicons{padding:9px 12px 3px;font-size:18px;letter-spacing:9px}.instacaption{padding:4px 12px 13px;min-height:45px;font-size:10px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}.instacaption b{margin-right:4px}.previewhint{text-align:center;font-size:9px;color:#a297a0;margin-top:12px}#historyView{display:none}.historycard{background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden}.historyhead{padding:17px 19px;border-bottom:1px solid #f2edf1;display:flex;justify-content:space-between;align-items:center;gap:10px}.historylist{padding:16px;display:grid;gap:9px}.post{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:11px;border:1px solid #f0e9ef;border-radius:12px;padding:11px}.thumb{width:42px;height:42px;display:grid;place-items:center;border-radius:10px;background:var(--pale);color:#b13972}.posttitle{font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.postmeta{font-size:9px;color:#9b8f99;margin-top:3px}.badge{font-size:9px;font-weight:800;padding:5px 8px;border-radius:30px;background:#f2eef1;color:#81747f}.badge.published{background:#e9f7ef;color:#18845b}.badge.scheduled{background:#fff5e5;color:#a66b1c}.badge.failed{background:#fff0f1;color:#ba364b}.empty{text-align:center;padding:35px 12px;color:#9b8f99;font-size:11px}.empty b{display:block;color:#514550;font-size:13px;margin-bottom:4px}.toast{position:fixed;bottom:18px;right:18px;background:#2d222c;color:white;border-radius:12px;padding:12px 15px;font-size:11px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}.toast.show{opacity:1;transform:none}\n@media(max-width:950px){.app{grid-template-columns:195px 1fr}.layout{grid-template-columns:1fr}.preview{position:static}.previewbody{padding:14px}}@media(max-width:720px){.app{display:block}.side{position:relative;height:auto;min-height:0;padding:12px 14px;display:block;border-right:0;border-bottom:1px solid var(--line)}.brand .logo{width:36px;height:36px}.navtitle,.keycard{display:block;margin-top:12px}.sidefoot{display:none}.nav{display:flex;margin-top:10px;gap:5px}.nav button{flex:1;text-align:center;padding:9px 5px;font-size:10px}.main{padding:18px 13px 30px}.top{margin-bottom:20px}.layout{grid-template-columns:1fr}.stats{gap:7px}.stat{padding:10px}.stat label{font-size:9px}.stat strong{font-size:21px}.cardhead,.body{padding:15px}.actions{flex-direction:column}.actions .btn{width:100%}.post{grid-template-columns:38px 1fr}.thumb{width:38px;height:38px}.badge{grid-column:2;justify-self:start}}@media(max-width:390px){.chip{font-size:9px;padding:7px 9px}.head h1{font-size:26px}.switch button{padding:8px 10px}}\n</style></head><body>\n<div class=\"app\"><aside class=\"side\">\n<div class=\"brand\"><div class=\"logo\">G</div><div><b>GlowRush Social</b><small>Content studio</small></div></div>\n<div><div class=\"navtitle\">РАБОЧЕЕ ПРОСТРАНСТВО</div><nav class=\"nav\"><button id=\"navCreate\" class=\"active\">✦ &nbsp;Создать публикацию</button><button id=\"navHistory\">▤ &nbsp;Контент-план</button></nav></div>\n<div class=\"keycard\"><b>Instagram · @glowrush.uz</b><small>Подключение администратора</small><div class=\"keyrow\"><input id=\"key\" type=\"password\" autocomplete=\"off\" placeholder=\"Ключ администратора\"><button id=\"revealKey\" type=\"button\">◉</button></div><button class=\"connect\" id=\"connect\" type=\"button\">Подключить аккаунт</button><div class=\"online\" id=\"connectText\"><i id=\"connectDot\"></i>Не подключено</div></div>\n<div class=\"sidefoot\">GlowRush · Ташкент (UTC+5)</div>\n</aside><main class=\"main\">\n<div class=\"top\"><div class=\"crumb\">GlowRush / <span id=\"crumb\">Студия публикаций</span></div><span class=\"chip\">Instagram · @glowrush.uz</span><span class=\"install-slot\"></span></div>\n<section id=\"createView\">\n<div class=\"head\"><div class=\"eyebrow\">SOCIAL WORKSPACE</div><h1>Студия публикаций</h1><p>Создавайте контент и управляйте публикациями GlowRush в одном месте.</p></div>\n<div class=\"stats\"><div class=\"stat\"><label>Всего публикаций</label><strong id=\"metricTotal\">—</strong></div><div class=\"stat\"><label>Опубликовано</label><strong id=\"metricPublished\">—</strong></div><div class=\"stat\"><label>Запланировано</label><strong id=\"metricScheduled\">—</strong></div></div>\n<div class=\"layout\"><section class=\"card\"><div class=\"cardhead\"><div><b>Новая публикация</b><div class=\"sub\">Подготовьте фото или видео для Instagram</div></div><div class=\"switch\"><button id=\"photoTab\" class=\"active\" type=\"button\">Фото</button><button id=\"reelTab\" type=\"button\">Reels</button></div></div>\n<div class=\"body\">\n<div class=\"group\"><div class=\"label\"><span id=\"mediaLabel\">Изображение</span><span class=\"hint\" id=\"mediaLimit\">JPEG · PNG · WEBP · до 50 МБ</span></div>\n<label class=\"upload\" id=\"dropZone\" for=\"imageFile\"><div><div class=\"ico\" id=\"uploadIcon\">↑</div><b id=\"uploadTitle\">Перетащите фото сюда</b><small id=\"uploadNote\">или нажмите, чтобы выбрать файл с устройства</small></div><input id=\"imageFile\" type=\"file\" accept=\"image/jpeg,image/png,image/webp,image/avif\"></label>\n<input id=\"videoFile\" type=\"file\" accept=\"video/mp4,video/quicktime,.mp4,.mov\" hidden>\n<img id=\"imagePreview\" class=\"media\" alt=\"Предпросмотр фото\"><video id=\"videoPreview\" class=\"media\" controls playsinline></video><div id=\"mediaInfo\" class=\"tags\"></div><div id=\"progressWrap\" hidden style=\"margin-top:10px\"><progress id=\"progress\" max=\"100\" value=\"0\" style=\"width:100%;accent-color:#d43d83\"></progress><div id=\"progressText\" class=\"hint\"></div></div>\n</div>\n<div class=\"group\"><div class=\"label\"><label for=\"caption\">Текст публикации</label><span class=\"hint\">До 2 200 символов</span></div><textarea id=\"caption\" class=\"field caption\" maxlength=\"2200\" placeholder=\"Расскажите о продукте, его преимуществах и особенностях…\"></textarea><div class=\"split\"><button id=\"addHashtags\" class=\"link\" type=\"button\">＋ Хештеги GlowRush</button><span class=\"counter\"><span id=\"count\">0</span>/2200</span></div></div>\n<div class=\"schedule\"><div class=\"group\" style=\"margin:0\"><div class=\"label\"><label for=\"when\">Запланировать публикацию</label><span class=\"hint\">необязательно</span></div><input id=\"when\" class=\"field\" type=\"datetime-local\"><div class=\"timezone\">Время по Ташкенту (UTC+5). Оставьте пустым, чтобы сохранить черновик.</div></div></div>\n<div class=\"actions\"><button id=\"publish\" class=\"btn primary\" type=\"button\">↗ &nbsp;Опубликовать сейчас</button><button id=\"save\" class=\"btn secondary\" type=\"button\">Сохранить / запланировать</button></div>\n<div id=\"status\" class=\"status\"><b>i</b><span>Сначала подключите аккаунт, затем выберите файл.</span></div>\n</div></section>\n<section class=\"card preview\"><div class=\"cardhead\"><div><b>Предпросмотр</b><div class=\"sub\">Вид публикации в Instagram</div></div><span class=\"hint\">LIVE PREVIEW</span></div><div class=\"previewbody\"><div class=\"insta\"><div class=\"instahead\"><div class=\"instaavatar\">G</div><div><div class=\"instauser\">glowrush.uz</div><div class=\"location\">GlowRush Beauty</div></div><div class=\"dots\">•••</div></div><div class=\"instamedia\"><img id=\"feedImage\" alt=\"\"><video id=\"feedVideo\" muted playsinline></video><div class=\"placeholder\" id=\"emptyPreview\"><strong>✧</strong>Ваше фото или видео появится здесь</div></div><div class=\"instaicons\">♡ ◯ ➤</div><div class=\"instacaption\"><b>glowrush.uz</b><span id=\"previewCaption\">Текст публикации будет отображаться здесь…</span></div></div><div class=\"previewhint\">Предпросмотр приблизительный. Итоговый вид зависит от формата медиа.</div></div></section></div>\n</section>\n<section id=\"historyView\"><div class=\"head\"><div class=\"eyebrow\">PUBLISHING ACTIVITY</div><h1>Контент-план</h1><p>Черновики, запланированные и опубликованные материалы.</p></div><div class=\"historycard\"><div class=\"historyhead\"><div><b>История публикаций</b><div class=\"sub\">Последние 50 материалов</div></div><div><select id=\"historyFilter\" class=\"field\" style=\"width:auto\"><option value=\"all\">Все статусы</option><option value=\"published\">Опубликовано</option><option value=\"scheduled\">Запланировано</option><option value=\"draft\">Черновики</option><option value=\"failed\">Ошибки</option></select><button id=\"refreshHistory\" class=\"btn secondary\" type=\"button\">↻</button></div></div><div id=\"historyList\" class=\"historylist\"><div class=\"empty\"><b>История пока не загружена</b>Подключите аккаунт и обновите список.</div></div></div></section>\n</main></div><div id=\"toast\" class=\"toast\"></div>\n<script>\nconst $=id=>document.getElementById(id),IMAGE_MAX=50*1024*1024,IMAGE_FINAL=7.5*1024*1024,REEL_MAX=1024*1024*1024,CHUNK=16*1024*1024;let mode=\"image\",imageBlob=null,imageURL=null,videoFile=null,videoURL=null,posts=[],connected=false,timer;\nfunction notify(t){$(\"toast\").textContent=t;$(\"toast\").classList.add(\"show\");clearTimeout(timer);timer=setTimeout(()=>$(\"toast\").classList.remove(\"show\"),3000)}\nfunction say(t,type){$(\"status\").className=\"status\"+(type?\" \"+type:\"\");$(\"status\").lastElementChild.textContent=t;$(\"status\").firstElementChild.textContent=type===\"success\"?\"✓\":type===\"error\"?\"!\":type===\"busy\"?\"◌\":\"i\"}\nfunction mb(n){return (n/1048576).toFixed(2)+\" МБ\"}function headers(){return {Authorization:\"Bearer \"+$(\"key\").value.trim()}}\nasync function api(path,opt){const r=await fetch(path,opt),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.message||d.error||(\"HTTP \"+r.status));return d}\nfunction setConnected(v,msg){connected=v;$(\"connectDot\").style.background=v?\"#16a06a\":\"#bbb\";$(\"connectText\").innerHTML=\"\";const i=document.createElement(\"i\");i.id=\"connectDot\";i.style.background=v?\"#16a06a\":\"#bbb\";$(\"connectText\").append(i,document.createTextNode(msg||(v?\"Подключено\":\"Не подключено\")));$(\"connect\").textContent=v?\"Обновить подключение\":\"Подключить аккаунт\"}\nasync function connect(){if(!$(\"key\").value.trim())return notify(\"Введите ключ администратора\");$(\"connect\").disabled=true;$(\"connect\").textContent=\"Проверяем…\";try{const d=await api(\"/admin/posts\",{headers:headers()});posts=d.posts||[];setConnected(true,\"Подключено · @glowrush.uz\");renderStats();renderHistory();say(\"Подключение подтверждено. Можно работать с публикациями.\",\"success\");notify(\"Аккаунт подключён\")}catch(e){setConnected(false,e.message===\"unauthorized\"?\"Неверный ключ\":\"Не подключено\");say(e.message===\"unauthorized\"?\"Ключ администратора неверный. Проверьте его.\":e.message,\"error\")}finally{$(\"connect\").disabled=false}}\n$(\"connect\").onclick=connect;$(\"revealKey\").onclick=()=>{$(\"key\").type=$(\"key\").type===\"password\"?\"text\":\"password\"};\nfunction view(v){$(\"createView\").style.display=v===\"create\"?\"block\":\"none\";$(\"historyView\").style.display=v===\"history\"?\"block\":\"none\";$(\"navCreate\").classList.toggle(\"active\",v===\"create\");$(\"navHistory\").classList.toggle(\"active\",v===\"history\");$(\"crumb\").textContent=v===\"create\"?\"Студия публикаций\":\"Контент-план\";if(v===\"history\"&&connected)loadHistory()}\n$(\"navCreate\").onclick=()=>view(\"create\");$(\"navHistory\").onclick=()=>view(\"history\");\nfunction setMode(m){mode=m;const im=m===\"image\";$(\"photoTab\").classList.toggle(\"active\",im);$(\"reelTab\").classList.toggle(\"active\",!im);$(\"mediaLabel\").textContent=im?\"Изображение\":\"Видео для Reels\";$(\"mediaLimit\").textContent=im?\"JPEG · PNG · WEBP · до 50 МБ\":\"MP4 / MOV · до 1 ГБ · 3 сек. – 15 мин.\";$(\"uploadTitle\").textContent=im?\"Перетащите фото сюда\":\"Нажмите, чтобы выбрать видео\";$(\"uploadNote\").textContent=im?\"или выберите файл с устройства\":\"MP4 или MOV · без перекодирования\";$(\"dropZone\").htmlFor=im?\"imageFile\":\"videoFile\";$(\"uploadIcon\").textContent=im?\"↑\":\"▶\";$(\"imageFile\").disabled=!im;$(\"imageFile\").accept=im?\"image/jpeg,image/png,image/webp,image/avif\":\"\";$(\"imagePreview\").style.display=im&&imageBlob?\"block\":\"none\";$(\"videoPreview\").style.display=!im&&videoFile?\"block\":\"none\";$(\"feedImage\").style.display=im&&imageBlob?\"block\":\"none\";$(\"feedVideo\").style.display=!im&&videoFile?\"block\":\"none\";$(\"emptyPreview\").style.display=(im&&!imageBlob)||(!im&&!videoFile)?\"block\":\"none\";if(!imageBlob&&!videoFile)say(im?\"Выберите изображение для публикации.\":\"Выберите видео MP4 или MOV для Reels.\")}\n$(\"photoTab\").onclick=()=>setMode(\"image\");$(\"reelTab\").onclick=()=>setMode(\"reel\");\nasync function toJpeg(c,q){return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(Error(\"Ошибка обработки фото\")),\"image/jpeg\",q))}\nasync function prep(f){if(f.size>IMAGE_MAX)throw Error(\"Фото больше 50 МБ.\");const b=await createImageBitmap(f,{imageOrientation:\"from-image\"});try{const ratio=b.width/b.height;if(ratio<.8||ratio>1.91)throw Error(\"Для ленты подходят пропорции 4:5–1.91:1.\");let w=Math.min(b.width,1440),h=Math.round(b.height*w/b.width),q=.92,blob,c=document.createElement(\"canvas\"),ctx=c.getContext(\"2d\",{alpha:false});for(let i=0;i<16;i++){c.width=w;c.height=h;ctx.fillStyle=\"#fff\";ctx.fillRect(0,0,w,h);ctx.drawImage(b,0,0,w,h);blob=await toJpeg(c,q);if(blob.size<=IMAGE_FINAL)break;if(q>.64)q-=.07;else{w=Math.max(320,Math.round(w*.9));h=Math.round(b.height*w/b.width)}}if(blob.size>IMAGE_FINAL)throw Error(\"Не удалось сжать фото до 7,5 МБ.\");return {blob,w,h}}finally{b.close&&b.close()}}\nfunction pills(a){$(\"mediaInfo\").replaceChildren();a.forEach(t=>{const s=document.createElement(\"span\");s.className=\"tag\";s.textContent=t;$(\"mediaInfo\").append(s)})}\nasync function photo(f){if(!f)return;setMode(\"image\");imageBlob=null;say(\"Подготавливаем фото…\",\"busy\");try{const p=await prep(f);imageBlob=p.blob;if(imageURL)URL.revokeObjectURL(imageURL);imageURL=URL.createObjectURL(imageBlob);$(\"imagePreview\").src=imageURL;$(\"feedImage\").src=imageURL;$(\"imagePreview\").style.display=$(\"feedImage\").style.display=\"block\";$(\"feedVideo\").style.display=\"none\";$(\"emptyPreview\").style.display=\"none\";$(\"uploadTitle\").textContent=f.name;pills([\"Исходник \"+mb(f.size),\"Для Instagram \"+mb(imageBlob.size),p.w+\" × \"+p.h,\"JPEG\"]);say(\"Фото готово к публикации.\",\"success\")}catch(e){say(e.message,\"error\")}}\n$(\"imageFile\").onchange=()=>photo($(\"imageFile\").files[0]);\nfunction video(f){if(!f)return;setMode(\"reel\");videoFile=null;const ext=f.name.split(\".\").pop().toLowerCase();if(f.size>REEL_MAX)return say(\"Видео превышает лимит 1 ГБ.\",\"error\");if(![\"mp4\",\"mov\"].includes(ext))return say(\"Нужен файл MP4 или MOV.\",\"error\");if(videoURL)URL.revokeObjectURL(videoURL);videoURL=URL.createObjectURL(f);$(\"videoPreview\").src=videoURL;$(\"feedVideo\").src=videoURL;$(\"videoPreview\").style.display=$(\"feedVideo\").style.display=\"block\";$(\"feedImage\").style.display=\"none\";$(\"emptyPreview\").style.display=\"none\";$(\"videoPreview\").onloadedmetadata=()=>{const v=$(\"videoPreview\");if(v.duration<3||v.duration>900)return say(\"Длительность должна быть от 3 секунд до 15 минут.\",\"error\");if(v.videoWidth>1920)return say(\"Ширина видео \"+v.videoWidth+\" px превышает предел 1920 px.\",\"error\");videoFile=f;$(\"uploadTitle\").textContent=f.name;pills([\"Оригинал \"+mb(f.size),v.videoWidth+\" × \"+v.videoHeight,Math.round(v.duration)+\" сек.\",\"Без перекодирования\"]);say(\"Видео готово. Оригинал будет загружен без перекодирования.\",\"success\")}}\n$(\"videoFile\").onchange=()=>video($(\"videoFile\").files[0]);$(\"dropZone\").ondragover=e=>{e.preventDefault();$(\"dropZone\").classList.add(\"drag\")};$(\"dropZone\").ondragleave=()=>$(\"dropZone\").classList.remove(\"drag\");$(\"dropZone\").ondrop=e=>{e.preventDefault();$(\"dropZone\").classList.remove(\"drag\");mode===\"image\"?photo(e.dataTransfer.files[0]):video(e.dataTransfer.files[0])};\n$(\"caption\").oninput=()=>{$(\"count\").textContent=$(\"caption\").value.length;$(\"previewCaption\").textContent=$(\"caption\").value||\"Текст публикации будет отображаться здесь…\"};\n$(\"addHashtags\").onclick=()=>{$(\"caption\").value=($(\"caption\").value.trimEnd()+\"\\n\\n#GlowRush #УходЗаКожей #KoreanBeauty\").trim();$(\"caption\").dispatchEvent(new Event(\"input\"))};\nfunction localNow(){return new Date(Date.now()+18000000).toISOString().slice(0,16)}$(\"when\").min=localNow();\nasync function uploadReel(f){const x=await api(\"/admin/video/start\",{method:\"POST\",headers:{...headers(),\"Content-Type\":\"application/json\"},body:JSON.stringify({fileName:f.name,size:f.size})});const count=Math.ceil(f.size/CHUNK);$(\"progressWrap\").hidden=false;for(let i=0;i<count;i++){const a=i*CHUNK,b=Math.min(a+CHUNK,f.size);await api(\"/admin/video/\"+x.upload.id+\"/part/\"+(i+1),{method:\"PUT\",headers:{...headers(),\"Content-Type\":\"application/octet-stream\"},body:f.slice(a,b)});$(\"progress\").value=Math.round(b/f.size*100);$(\"progressText\").textContent=\"Загрузка \"+$(\"progress\").value+\"% · \"+mb(b)+\" / \"+mb(f.size)}const done=await api(\"/admin/video/\"+x.upload.id+\"/complete\",{method:\"POST\",headers:headers()});return done.media.id}\nasync function publishPoll(id){for(let i=0;i<20;i++){const r=await fetch(\"/admin/posts/\"+id+\"/publish\",{method:\"POST\",headers:headers()}),d=await r.json().catch(()=>({}));if(r.status===202&&d.processing){say(\"Instagram обрабатывает Reels… \"+(i+1)+\"/20\",\"busy\");await new Promise(ok=>setTimeout(ok,6000));continue}if(!r.ok)throw Error(d.message||d.error);return d}throw Error(\"Instagram обрабатывает видео дольше обычного. Проверьте контент-план позже.\")}\nasync function submit(now){if(!connected)return say(\"Сначала подключите аккаунт администратора.\",\"error\");if(mode===\"image\"&&!imageBlob)return say(\"Выберите фото.\",\"error\");if(mode===\"reel\"&&!videoFile)return say(\"Выберите видео.\",\"error\");const when=$(\"when\").value;if(when&&!now){const d=new Date(when+\":00+05:00\");if(!Number.isFinite(d.getTime())||d.getTime()<=Date.now())return say(\"Укажите будущую дату и время по Ташкенту.\",\"error\")}if(now&&when&&!confirm(\"Опубликовать немедленно? Время планирования будет проигнорировано.\"))return;$(\"publish\").disabled=$(\"save\").disabled=true;try{let mediaId;if(mode===\"image\"){say(\"Загружаем фото…\",\"busy\");mediaId=(await api(\"/admin/media\",{method:\"POST\",headers:{...headers(),\"Content-Type\":\"image/jpeg\",\"X-Filename\":\"glowrush-photo.jpg\"},body:imageBlob})).media.id}else{say(\"Загружаем Reels в хранилище…\",\"busy\");mediaId=await uploadReel(videoFile)}const p={caption:$(\"caption\").value,mediaId,postType:mode===\"reel\"?\"reel\":\"image\"};if(when&&!now)p.scheduledAt=new Date(when+\":00+05:00\").toISOString();say(\"Сохраняем публикацию…\",\"busy\");const x=await api(\"/admin/posts\",{method:\"POST\",headers:{...headers(),\"Content-Type\":\"application/json\"},body:JSON.stringify(p)});if(now){say(\"Отправляем публикацию в Instagram…\",\"busy\");await publishPoll(x.post.id);say(\"Публикация отправлена в Instagram.\",\"success\");notify(\"Опубликовано\")}else{say(x.post.status===\"scheduled\"?\"Публикация добавлена в расписание.\":\"Черновик сохранён.\",\"success\");notify(x.post.status===\"scheduled\"?\"Запланировано\":\"Черновик сохранён\")}await loadHistory()}catch(e){say(e.message,\"error\")}finally{$(\"publish\").disabled=$(\"save\").disabled=false}}\n$(\"publish\").onclick=()=>submit(true);$(\"save\").onclick=()=>submit(false);\nfunction date(s){if(!s)return \"—\";const d=new Date(s);return Number.isNaN(d.getTime())?\"—\":new Intl.DateTimeFormat(\"ru-RU\",{timeZone:\"Asia/Tashkent\",day:\"2-digit\",month:\"short\",year:\"numeric\",hour:\"2-digit\",minute:\"2-digit\"}).format(d)}\nfunction state(p){const s=p.target_status||p.status;return {text:({published:\"Опубликовано\",scheduled:\"Запланировано\",publishing:\"Публикуется\",failed:\"Ошибка\",draft:\"Черновик\"})[s]||s,class:s||\"\"}}\nfunction renderStats(){$(\"metricTotal\").textContent=posts.length;$(\"metricPublished\").textContent=posts.filter(p=>(p.target_status||p.status)===\"published\").length;$(\"metricScheduled\").textContent=posts.filter(p=>p.status===\"scheduled\"||p.target_status===\"scheduled\").length}\nfunction renderHistory(){const f=$(\"historyFilter\").value,arr=posts.filter(p=>f===\"all\"||p.status===f||p.target_status===f);$(\"historyList\").replaceChildren();if(!arr.length){const e=document.createElement(\"div\");e.className=\"empty\";e.innerHTML=\"<b>Пока здесь пусто</b>Материалы появятся после сохранения или планирования.\"; $(\"historyList\").append(e);return}arr.forEach(p=>{const row=document.createElement(\"div\");row.className=\"post\";const th=document.createElement(\"div\");th.className=\"thumb\";th.textContent=p.post_type===\"reel\"?\"▶\":\"▧\";const content=document.createElement(\"div\"),title=document.createElement(\"div\"),meta=document.createElement(\"div\");title.className=\"posttitle\";title.textContent=p.caption||\"Без подписи\";meta.className=\"postmeta\";meta.textContent=(p.post_type===\"reel\"?\"Reels\":\"Фото\")+\" · \"+date(p.published_at||p.scheduled_at||p.created_at);content.append(title,meta);const st=state(p),badge=document.createElement(\"span\");badge.className=\"badge \"+st.class;badge.textContent=st.text;row.append(th,content,badge);$(\"historyList\").append(row)})}\nasync function loadHistory(){if(!connected)return;try{const d=await api(\"/admin/posts\",{headers:headers()});posts=d.posts||[];renderStats();renderHistory()}catch(e){say(e.message,\"error\")}}\n$(\"historyFilter\").onchange=renderHistory;$(\"refreshHistory\").onclick=loadHistory;\n</script></body></html>";
+const PWA_MANIFEST = "{\"id\":\"/\",\"name\":\"GlowRush Social\",\"short_name\":\"GlowRush\",\"description\":\"Планирование и автопубликация контента GlowRush в Instagram\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"display_override\":[\"standalone\",\"minimal-ui\"],\"orientation\":\"portrait\",\"background_color\":\"#fff6fa\",\"theme_color\":\"#d94387\",\"categories\":[\"business\",\"productivity\",\"social\"],\"icons\":[{\"src\":\"/icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"},{\"src\":\"/icon.svg\",\"sizes\":\"192x192\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"},{\"src\":\"/icon.svg\",\"sizes\":\"512x512\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"}]}";
+const PWA_SERVICE_WORKER = "const CACHE=\"glowrush-social-shell-v2\";\nconst SHELL=[\"/\",\"/manifest.webmanifest\",\"/icon.svg\"];\nself.addEventListener(\"install\",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));\nself.addEventListener(\"activate\",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(\"glowrush-social-\")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\nself.addEventListener(\"fetch\",e=>{const r=e.request,u=new URL(r.url);if(r.method!==\"GET\"||u.origin!==self.location.origin)return;if(u.pathname.startsWith(\"/admin/\")||u.pathname.startsWith(\"/media/\")||u.pathname===\"/health\")return;if(SHELL.includes(u.pathname)){e.respondWith(fetch(r).then(x=>{caches.open(CACHE).then(c=>c.put(r,x.clone()));return x;}).catch(()=>caches.match(r).then(x=>x||caches.match(\"/\"))));}});";
+const PWA_ICON = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\"><defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop stop-color=\"#f78fbd\"/><stop offset=\"1\" stop-color=\"#cf287d\"/></linearGradient></defs><rect width=\"512\" height=\"512\" rx=\"116\" fill=\"url(#g)\"/><circle cx=\"256\" cy=\"256\" r=\"174\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".25\" stroke-width=\"12\"/><path d=\"M346 176c-24-25-55-38-92-38-76 0-132 54-132 130 0 77 57 131 134 131 39 0 70-11 96-35v-91H248v54h44v12c-10 8-23 12-39 12-43 0-72-33-72-83 0-49 29-82 72-82 23 0 42 8 58 24z\" fill=\"#fff\"/><path d=\"M366 110l10 30 30 10-30 10-10 30-10-30-30-10 30-10z\" fill=\"#fff\"/></svg>";
+
+const META_API_VERSION = "v27.0";
+const INSTAGRAM_ACCOUNT_ID = "17841473206961066";
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_REEL_BYTES = 1024 * 1024 * 1024;
+const VIDEO_CHUNK_SIZE = 16 * 1024 * 1024;
+const PUBLIC_ORIGIN = "https://glowrush-social.hh1676443.workers.dev";
+
+function json(data, status = 200) {
+  return Response.json(data, {
+    status,
+    headers: {
+      "Cache-Control": "no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Access-Control-Allow-Origin": "*"
+    }
+  });
+}
+
+function uuid() {
+  return crypto.randomUUID();
+}
+
+async function isAuthorized(request, env) {
+  const expected = env.SOCIAL_ADMIN_API_KEY || env.SOCIAL_ADMIN_TOKEN;
+  const auth = request.headers.get("Authorization") || "";
+  if (!expected || !auth.startsWith("Bearer ")) return false;
+  const supplied = auth.slice(7);
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(expected)),
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(supplied))
+  ]);
+  const aa = new Uint8Array(a);
+  const bb = new Uint8Array(b);
+  let diff = aa.length ^ bb.length;
+  for (let i = 0; i < Math.max(aa.length, bb.length); i++) {
+    diff |= (aa[i] || 0) ^ (bb[i] || 0);
+  }
+  return diff === 0;
+}
+
+async function graphGet(path, token) {
+  const url = new URL("https://graph.facebook.com/" + META_API_VERSION + path);
+  url.searchParams.set("access_token", token);
+  const response = await fetch(url.toString(), { headers: { accept: "application/json" } });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || body.error) {
+    const err = body.error || {};
+    throw new Error(
+      "Meta Graph API request failed" +
+      (err.code ? " (code " + err.code + ")" : "") +
+      (err.error_subcode ? " / subcode " + err.error_subcode : "") +
+      (err.message ? ": " + err.message : "")
+    );
+  }
+  return body;
+}
+
+async function graphPost(path, token, params) {
+  const body = new URLSearchParams(params);
+  body.set("access_token", token);
+  const response = await fetch("https://graph.facebook.com/" + META_API_VERSION + path, {
+    method: "POST",
+    headers: {
+      "accept": "application/json",
+      "content-type": "application/x-www-form-urlencoded"
+    },
+    body
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.error) {
+    const err = data.error || {};
+    throw new Error(
+      "Meta Graph API request failed" +
+      (err.code ? " (code " + err.code + ")" : "") +
+      (err.error_subcode ? " / subcode " + err.error_subcode : "") +
+      (err.message ? ": " + err.message : "")
+    );
+  }
+  return data;
+}
+
+async function requireAdmin(request, env) {
+  if (!(env.SOCIAL_ADMIN_API_KEY || env.SOCIAL_ADMIN_TOKEN)) {
+    return json({
+      ok: false,
+      error: "admin_secret_missing",
+      message: "Add SOCIAL_ADMIN_API_KEY as a Worker Secret before using admin endpoints."
+    }, 503);
+  }
+  if (!await isAuthorized(request, env)) {
+    return json({ ok: false, error: "unauthorized" }, 401);
+  }
+  return null;
+}
+
+async function serveMedia(id, env, method) {
+  const row = await env.DB.prepare(
+    "SELECT r2_key, mime_type, byte_size FROM social_media WHERE id = ? LIMIT 1"
+  ).bind(id).first();
+  if (!row) return json({ ok: false, error: "media_not_found" }, 404);
+  const object = await env.MEDIA.get(row.r2_key);
+  if (!object) return json({ ok: false, error: "media_object_missing" }, 404);
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  headers.set("Content-Type", row.mime_type);
+  headers.set("Content-Length", String(row.byte_size));
+  headers.set("Cache-Control", "public, max-age=3600, s-maxage=3600");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Access-Control-Allow-Origin", "*");
+  if (object.httpEtag) headers.set("ETag", object.httpEtag);
+  return new Response(method === "HEAD" ? null : object.body, { status: 200, headers });
+}
+
+async function startVideoUpload(request, env) {
+  let input; try { input = await request.json(); } catch { return json({ok:false,error:"invalid_json"},400); }
+  const size = Number(input.size);
+  const filename = String(input.fileName || "glowrush-reel.mp4").replace(/[\r\n"]/g,"").slice(0,180);
+  const ext = filename.split(".").pop().toLowerCase();
+  const mime = ext === "mov" ? "video/quicktime" : (ext === "mp4" ? "video/mp4" : "");
+  if (!mime) return json({ok:false,error:"mp4_or_mov_required"},415);
+  if (!Number.isSafeInteger(size) || size < 10000 || size > MAX_REEL_BYTES) return json({ok:false,error:"reel_size_invalid",maxBytes:MAX_REEL_BYTES},413);
+  const id = uuid(), key = "instagram/reels/" + id + (ext === "mov" ? ".mov" : ".mp4");
+  const chunkSize = VIDEO_CHUNK_SIZE, expectedParts = Math.ceil(size/chunkSize);
+  const mpu = await env.MEDIA.createMultipartUpload(key,{httpMetadata:{contentType:mime,cacheControl:"public,max-age=3600"},customMetadata:{mediaId:id,mediaType:"reel"}});
+  await env.DB.prepare("INSERT INTO social_upload_sessions(id,upload_id,r2_key,mime_type,expected_size,original_filename,chunk_size,expected_parts) VALUES(?,?,?,?,?,?,?,?)").bind(id,mpu.uploadId,key,mime,size,filename,chunkSize,expectedParts).run();
+  return json({ok:true,upload:{id,chunkSize,expectedParts}},201);
+}
+async function uploadVideoPart(request,env,id,n) {
+  const s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
+  if(!s) return json({ok:false,error:"upload_not_found"},404);
+  if(!Number.isInteger(n)||n<1||n>s.expected_parts) return json({ok:false,error:"invalid_part_number"},400);
+  const bytes=await request.arrayBuffer();
+  const expected=n===s.expected_parts?s.expected_size-s.chunk_size*(s.expected_parts-1):s.chunk_size;
+  if(bytes.byteLength!==expected) return json({ok:false,error:"invalid_part_size",expected,received:bytes.byteLength},400);
+  const part=await env.MEDIA.resumeMultipartUpload(s.r2_key,s.upload_id).uploadPart(n,bytes);
+  await env.DB.prepare("INSERT INTO social_upload_parts(session_id,part_number,etag,byte_size) VALUES(?,?,?,?) ON CONFLICT(session_id,part_number) DO UPDATE SET etag=excluded.etag,byte_size=excluded.byte_size").bind(id,n,part.etag,bytes.byteLength).run();
+  return json({ok:true,partNumber:n,etag:part.etag});
+}
+async function completeVideoUpload(env,id) {
+  const s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
+  if(!s) return json({ok:false,error:"upload_not_found"},404);
+  const q=await env.DB.prepare("SELECT part_number,etag,byte_size FROM social_upload_parts WHERE session_id=? ORDER BY part_number").bind(id).all();
+  const parts=q.results||[],total=parts.reduce((a,p)=>a+Number(p.byte_size),0);
+  if(parts.length!==s.expected_parts||total!==s.expected_size) return json({ok:false,error:"upload_incomplete",expectedParts:s.expected_parts,receivedParts:parts.length},409);
+  const done=await env.MEDIA.resumeMultipartUpload(s.r2_key,s.upload_id).complete(parts.map(p=>({partNumber:Number(p.part_number),etag:p.etag})));
+  await env.DB.prepare("INSERT INTO social_media(id,r2_key,mime_type,byte_size,original_filename) VALUES(?,?,?,?,?)").bind(id,s.r2_key,s.mime_type,s.expected_size,s.original_filename).run();
+  await env.DB.prepare("DELETE FROM social_upload_parts WHERE session_id=?").bind(id).run();
+  await env.DB.prepare("DELETE FROM social_upload_sessions WHERE id=?").bind(id).run();
+  return json({ok:true,media:{id,type:s.mime_type,sizeBytes:s.expected_size,filename:s.original_filename,etag:done.httpEtag}},201);
+}
+async function abortVideoUpload(env,id) {
+  const s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
+  if(!s) return json({ok:true,aborted:false});
+  try { await env.MEDIA.resumeMultipartUpload(s.r2_key,s.upload_id).abort(); } catch (_) {}
+  await env.DB.prepare("DELETE FROM social_upload_parts WHERE session_id=?").bind(id).run();
+  await env.DB.prepare("DELETE FROM social_upload_sessions WHERE id=?").bind(id).run();
+  return json({ok:true,aborted:true});
+}
+async function uploadMedia(request, env) {
+  const contentType = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "image/jpeg") {
+    return json({ ok: false, error: "jpeg_required", message: "The first publishing release accepts one JPEG image." }, 415);
+  }
+  const declaredLength = Number(request.headers.get("Content-Length") || 0);
+  if (declaredLength > MAX_IMAGE_BYTES) {
+    return json({ ok: false, error: "image_too_large", maxBytes: MAX_IMAGE_BYTES }, 413);
+  }
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength < 4 || bytes.byteLength > MAX_IMAGE_BYTES) {
+    return json({ ok: false, error: "invalid_image_size", maxBytes: MAX_IMAGE_BYTES }, 413);
+  }
+  const sig = new Uint8Array(bytes.slice(0, 3));
+  if (sig[0] !== 0xff || sig[1] !== 0xd8 || sig[2] !== 0xff) {
+    return json({ ok: false, error: "invalid_jpeg_signature" }, 415);
+  }
+
+  const id = uuid();
+  const key = "instagram/" + id + ".jpg";
+  const filename = (request.headers.get("X-Filename") || "glowrush-image.jpg").replace(/[\\r\\n"]/g, "").slice(0, 180);
+  const altText = (request.headers.get("X-Alt-Text") || "").slice(0, 1000);
+
+  await env.MEDIA.put(key, bytes, {
+    httpMetadata: { contentType: "image/jpeg", cacheControl: "public, max-age=3600" },
+    customMetadata: { mediaId: id }
+  });
+
+  await env.DB.prepare(
+    "INSERT INTO social_media (id, r2_key, mime_type, byte_size, original_filename, alt_text) VALUES (?, ?, 'image/jpeg', ?, ?, ?)"
+  ).bind(id, key, bytes.byteLength, filename, altText || null).run();
+
+  const publicUrl = PUBLIC_ORIGIN + "/media/" + id;
+  return json({
+    ok: true,
+    media: { id, type: "image/jpeg", sizeBytes: bytes.byteLength, filename, publicUrl }
+  }, 201);
+}
+
+async function createDraft(request, env) {
+  let input;
+  try { input = await request.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
+  const caption = typeof input.caption === "string" ? input.caption.trim() : "";
+  const mediaId = typeof input.mediaId === "string" ? input.mediaId : "";
+  if (!mediaId) return json({ ok: false, error: "media_id_required" }, 400);
+  if (caption.length > 2200) return json({ ok: false, error: "caption_too_long", maxLength: 2200 }, 400);
+
+  let scheduledAt = null;
+  let postStatus = "draft";
+  if (input.scheduledAt !== undefined && input.scheduledAt !== null && input.scheduledAt !== "") {
+    const date = new Date(input.scheduledAt);
+    if (Number.isNaN(date.getTime())) return json({ ok: false, error: "invalid_scheduled_at" }, 400);
+    if (date.getTime() < Date.now() + 60_000) {
+      return json({ ok: false, error: "scheduled_at_must_be_at_least_1_minute_in_future" }, 400);
+    }
+    scheduledAt = date.toISOString();
+    postStatus = "scheduled";
+  }
+
+  const media = await env.DB.prepare(
+    "SELECT id, mime_type FROM social_media WHERE id = ? LIMIT 1"
+  ).bind(mediaId).first();
+  if (!media) return json({ ok: false, error: "media_not_found" }, 404);
+  const postType = input.postType === "reel" ? "reel" : "image";
+  if (postType === "reel" && media.mime_type !== "video/mp4" && media.mime_type !== "video/quicktime") return json({ok:false,error:"reel_video_required"},415);
+  if (postType === "image" && media.mime_type !== "image/jpeg") return json({ok:false,error:"jpeg_required"},415);
+
+  const channel = await env.DB.prepare(
+    "SELECT id, external_account_id, username FROM social_channels WHERE platform = 'instagram' AND status = 'connected' ORDER BY created_at ASC LIMIT 1"
+  ).first();
+  if (!channel) return json({ ok: false, error: "instagram_channel_not_connected" }, 409);
+
+  const postId = uuid();
+  const targetId = uuid();
+  await env.DB.prepare(
+    "INSERT INTO social_posts (id, caption, post_type, status, scheduled_at) VALUES (?, ?, ?, ?, ?)"
+  ).bind(postId, caption, postType, postStatus, scheduledAt).run();
+  await env.DB.prepare(
+    "INSERT INTO social_post_targets (id, post_id, channel_id, media_ids_json, status) VALUES (?, ?, ?, ?, 'pending')"
+  ).bind(targetId, postId, channel.id, JSON.stringify([mediaId])).run();
+
+  return json({
+    ok: true,
+    post: { id: postId, type: postType, status: postStatus, scheduledAt, caption },
+    target: { id: targetId, platform: "instagram", username: channel.username }
+  }, 201);
+}
+
+async function publishDraft(postId, env) {
+  const post = await env.DB.prepare(
+    "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, c.external_account_id, c.username, m.id AS media_id, m.r2_key, m.mime_type, m.alt_text FROM social_posts p JOIN social_post_targets t ON t.post_id = p.id JOIN social_channels c ON c.id = t.channel_id JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') WHERE p.id = ? AND c.platform = 'instagram' LIMIT 1"
+  ).bind(postId).first();
+
+  if (!post) return json({ ok: false, error: "post_not_found_or_missing_media" }, 404);
+  if (post.target_status === "published") {
+    return json({ ok: true, alreadyPublished: true, postId, instagramMediaId: post.external_post_id || null });
+  }
+  if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return json({ ok: false, error: "meta_token_missing" }, 503);
+  const isReel = post.post_type === "reel";
+  if (isReel && post.mime_type !== "video/mp4" && post.mime_type !== "video/quicktime") return json({ok:false,error:"reel_video_required"},415);
+  if (!isReel && post.mime_type !== "image/jpeg") return json({ok:false,error:"jpeg_required"},415);
+
+  const mediaUrl = PUBLIC_ORIGIN + "/media/" + post.media_id;
+  const token = env.META_SYSTEM_USER_ACCESS_TOKEN;
+
+  try {
+    let containerId = post.container_id;
+    if (!containerId) {
+      const container = await graphPost(
+        "/" + encodeURIComponent(post.external_account_id) + "/media",
+        token,
+        {
+          ...(isReel ? { media_type: "REELS", video_url: mediaUrl, share_to_feed: true } : { image_url: mediaUrl }),
+          caption: post.caption || "",
+          ...(!isReel && post.alt_text ? { alt_text: post.alt_text } : {})
+        }
+      );
+      if (!container.id) throw new Error("Meta did not return a media container ID.");
+      containerId = String(container.id);
+      await env.DB.prepare(
+        "UPDATE social_post_targets SET container_id = ?, status = 'publishing', error_message = NULL WHERE id = ?"
+      ).bind(containerId, post.target_id).run();
+      await env.DB.prepare(
+        "UPDATE social_posts SET status = 'publishing', updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+      ).bind(postId).run();
+    }
+
+    let status = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      status = await graphGet("/" + encodeURIComponent(containerId) + "?fields=status_code,status", token);
+      if (status.status_code === "FINISHED") break;
+      if (status.status_code === "ERROR" || status.status_code === "EXPIRED") {
+        throw new Error("Meta media container status: " + status.status_code + (status.status ? " — " + status.status : ""));
+      }
+      if (attempt < 5) await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+
+    if (!status || status.status_code !== "FINISHED") {
+      return json({
+        ok: true,
+        processing: true,
+        postId,
+        containerId,
+        status: status?.status_code || "IN_PROGRESS",
+        message: "Meta is still processing the media. Retry publishing later to continue the same container."
+      }, 202);
+    }
+
+    const published = await graphPost(
+      "/" + encodeURIComponent(post.external_account_id) + "/media_publish",
+      token,
+      { creation_id: containerId }
+    );
+    if (!published.id) throw new Error("Meta did not return the published media ID.");
+
+    await env.DB.prepare(
+      "UPDATE social_post_targets SET external_post_id = ?, status = 'published', published_at = CURRENT_TIMESTAMP, error_message = NULL WHERE id = ?"
+    ).bind(String(published.id), post.target_id).run();
+    await env.DB.prepare(
+      "UPDATE social_posts SET status = 'published', published_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+    ).bind(postId).run();
+
+    return json({
+      ok: true,
+      published: true,
+      postId,
+      instagramMediaId: String(published.id),
+      username: post.username,
+      message: isReel ? "The Instagram Reel was published successfully." : "The Instagram photo was published successfully."
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Instagram publishing failed";
+    await env.DB.prepare(
+      "UPDATE social_post_targets SET status = 'failed', error_message = ? WHERE id = ?"
+    ).bind(message.slice(0, 1500), post.target_id).run();
+    await env.DB.prepare(
+      "UPDATE social_posts SET status = 'failed', updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+    ).bind(postId).run();
+    return json({ ok: false, error: "instagram_publish_failed", message, postId }, 502);
+  }
+}
+
+async function runScheduled(env) {
+  if (!env.DB || !env.META_SYSTEM_USER_ACCESS_TOKEN) return;
+  const due = await env.DB.prepare(
+    "SELECT p.id FROM social_posts p WHERE p.status IN ('scheduled','publishing') AND p.scheduled_at IS NOT NULL AND datetime(p.scheduled_at) <= datetime('now') ORDER BY p.scheduled_at ASC LIMIT 1"
+  ).all();
+  for (const row of (due.results || [])) {
+    const result = await publishDraft(row.id, env);
+    // One post per Cron invocation keeps each run bounded and avoids concurrent publishing.
+    return result;
+  }
+}
+
+export default {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runScheduled(env));
+  },
+
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: {
+        "Access-Control-Allow-Methods": "GET,POST,PUT,HEAD,OPTIONS",
+        "Access-Control-Allow-Headers": "Authorization,Content-Type,X-Filename,X-Alt-Text",
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Max-Age": "86400"
+      }});
+    }
+
+    try {
+      if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/media/")) {
+        const id = url.pathname.slice("/media/".length);
+        if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ ok: false, error: "invalid_media_id" }, 400);
+        return await serveMedia(id, env, request.method);
+      }
+
+      if (request.method === "GET" && url.pathname === "/manifest.webmanifest") return new Response(PWA_MANIFEST, {headers:{"content-type":"application/manifest+json; charset=utf-8","cache-control":"public,max-age=3600"}});
+      if (request.method === "GET" && url.pathname === "/sw.js") return new Response(PWA_SERVICE_WORKER, {headers:{"content-type":"application/javascript; charset=utf-8","cache-control":"no-cache","service-worker-allowed":"/"}});
+      if (request.method === "GET" && url.pathname === "/icon.svg") return new Response(PWA_ICON, {headers:{"content-type":"image/svg+xml","cache-control":"public,max-age=86400"}});
+      if (request.method === "GET" && url.pathname === "/") { const html = DASHBOARD_HTML.replace("</head>", '<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#d94387"><link rel="icon" href="/icon.svg" type="image/svg+xml"></head>').replace("</body>", '<script>(function(){if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(function(){});}var promptEvent=null;window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();promptEvent=e;var b=document.createElement("button");b.textContent="Установить GlowRush на телефон";b.style.cssText="position:sticky;top:8px;z-index:20;margin:8px 0;width:100%;padding:13px;border:0;border-radius:12px;background:#d94387;color:white;font-weight:800";b.onclick=async function(){if(!promptEvent)return;promptEvent.prompt();await promptEvent.userChoice;promptEvent=null;b.remove();};document.body.insertBefore(b,document.body.firstChild);});})();</script></body>'); return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}}); }
+
+      if (request.method === "GET" && url.pathname === "/health") {
+        const base = {
+          service: "glowrush-social",
+          stage: "photo-and-reels-pwa",
+          database: Boolean(env.DB),
+          mediaStorage: Boolean(env.MEDIA),
+          metaSystemUserTokenConfigured: Boolean(env.META_SYSTEM_USER_ACCESS_TOKEN),
+          adminTokenConfigured: Boolean(env.SOCIAL_ADMIN_API_KEY || env.SOCIAL_ADMIN_TOKEN)
+        };
+        if (!env.META_SYSTEM_USER_ACCESS_TOKEN) {
+          return json({ ok:false, ...base, instagram:{verified:false,error:"meta_token_missing"} }, 503);
+        }
+        try {
+          const profile = await graphGet("/" + INSTAGRAM_ACCOUNT_ID + "?fields=id,username", env.META_SYSTEM_USER_ACCESS_TOKEN);
+          const limit = await graphGet("/" + INSTAGRAM_ACCOUNT_ID + "/content_publishing_limit", env.META_SYSTEM_USER_ACCESS_TOKEN);
+          return json({
+            ok: true,
+            ...base,
+            instagram: {
+              verified: String(profile.id) === INSTAGRAM_ACCOUNT_ID,
+              account: { id: String(profile.id), username: profile.username || null },
+              publishing: { endpointAccessible: true, data: Array.isArray(limit.data) ? limit.data : [] }
+            }
+          });
+        } catch (error) {
+          return json({
+            ok:false, ...base,
+            instagram:{verified:false,error:error instanceof Error ? error.message : "Meta verification failed"}
+          }, 502);
+        }
+      }
+
+      if (url.pathname.startsWith("/admin/")) {
+        const denied = await requireAdmin(request, env);
+        if (denied) return denied;
+
+        if (request.method === "POST" && url.pathname === "/admin/video/start") return await startVideoUpload(request, env);
+        const vp = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/part\/(\d+)$/i);
+        if (request.method === "PUT" && vp) return await uploadVideoPart(request, env, vp[1], Number(vp[2]));
+        const vc = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/complete$/i);
+        if (request.method === "POST" && vc) return await completeVideoUpload(env, vc[1]);
+        const va = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/abort$/i);
+        if (request.method === "POST" && va) return await abortVideoUpload(env, va[1]);
+        if (request.method === "POST" && url.pathname === "/admin/media") {
+          return await uploadMedia(request, env);
+        }
+
+        if (request.method === "POST" && url.pathname === "/admin/posts") {
+          return await createDraft(request, env);
+        }
+
+        const publishMatch = url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})\/publish$/i);
+        if (request.method === "POST" && publishMatch) {
+          return await publishDraft(publishMatch[1], env);
+        }
+
+        if (request.method === "GET" && url.pathname === "/admin/posts") {
+          const result = await env.DB.prepare(
+            "SELECT p.id, p.caption, p.post_type, p.status, p.scheduled_at, p.published_at, p.created_at, t.status AS target_status, t.external_post_id, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
+          ).all();
+          return json({ ok: true, posts: result.results || [] });
+        }
+
+        return json({ ok: false, error: "admin_route_not_found" }, 404);
+      }
+
+      return json({ ok: false, error: "not_found" }, 404);
+    } catch (error) {
+      return json({
+        ok: false,
+        error: "internal_error",
+        message: error instanceof Error ? error.message : "Unexpected error"
+      }, 500);
+    }
+  }
+};
