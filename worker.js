@@ -292,10 +292,10 @@ async function confirmReconcile(request, postId, env) {
   const mediaId = String(input.mediaId || "").trim();
   if (!/^\d{5,30}$/.test(mediaId)) return json({ ok:false, error:"invalid_media_id" },400);
   const post = await env.DB.prepare(
-    "SELECT p.id, p.caption, p.post_type, p.created_at, t.publish_unknown_at, t.id AS target_id, t.status AS target_status, t.publish_lock_token, c.external_account_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id JOIN social_channels c ON c.id=t.channel_id WHERE p.id=? AND c.platform='instagram' LIMIT 1"
+    "SELECT p.id, p.caption, p.post_type, p.created_at, t.publish_unknown_at, t.id AS target_id, t.status AS target_status, t.publish_lock_token, t.publish_lock_expires_at, c.external_account_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id JOIN social_channels c ON c.id=t.channel_id WHERE p.id=? AND c.platform='instagram' LIMIT 1"
   ).bind(postId).first();
   if (!post) return json({ ok:false, error:"post_not_found" },404);
-  if (post.target_status !== "publish_unknown" || post.publish_lock_token) {
+  if (post.target_status !== "publish_unknown" || (post.publish_lock_token && post.publish_lock_expires_at && Date.parse(post.publish_lock_expires_at + "Z") > Date.now())) {
     return json({ ok:false, error:"post_not_reconcilable", message:"The target is not in a stable manual-review state." },409);
   }
   if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return json({ ok:false, error:"meta_token_missing" },503);
@@ -311,7 +311,7 @@ async function confirmReconcile(request, postId, env) {
     timestamp >= createdAt - 10 * 60 * 1000 && timestamp <= Date.now() + 5 * 60 * 1000;
   if (!valid) return json({ ok:false, error:"media_does_not_match_post", message:"Caption, media type, or publication time does not match this scheduled post." },422);
   const update = await env.DB.prepare(
-    "UPDATE social_post_targets SET external_post_id=?, status='published', published_at=?, error_message=NULL, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND status='publish_unknown' AND external_post_id IS NULL AND publish_lock_token IS NULL"
+    "UPDATE social_post_targets SET external_post_id=?, status='published', published_at=?, error_message=NULL, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND status='publish_unknown' AND external_post_id IS NULL AND (publish_lock_token IS NULL OR datetime(publish_lock_expires_at) <= datetime('now'))"
   ).bind(mediaId, item.timestamp, post.target_id).run();
   if (Number(update.meta?.changes || 0) !== 1) return json({ ok:false, error:"reconciliation_race", message:"The target changed while reconciliation was in progress. Refresh and retry." },409);
   await env.DB.prepare(
