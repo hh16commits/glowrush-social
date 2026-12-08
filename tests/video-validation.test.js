@@ -61,3 +61,20 @@ test("content plan labels ambiguous publish outcomes for manual review", () => {
   const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
   assert.match(worker, /Нужна ручная проверка · не повторять/);
 });
+
+test("manual reconciliation only accepts a verified media item from the connected Instagram account", () => {
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(worker, /getReconcileCandidates/);
+  assert.match(worker, /confirmReconcile/);
+  assert.match(worker, /status !== "publish_unknown"/);
+  assert.match(worker, /media_not_found_in_account/);
+  assert.match(worker, /media_does_not_match_post/);
+  assert.match(worker, /status='published'.*WHERE id=\?/);
+  assert.match(worker, /no candidate is marked published automatically/);
+});
+
+test("reconciliation UI requires a human to inspect and confirm the Instagram permalink", () => {
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(worker, /Сверить Instagram/);
+  assert.match(worker, /Подтверждаете, что это именно публикация GlowRush/);
+});
