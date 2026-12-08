@@ -254,7 +254,7 @@ async function createDraft(request, env) {
 
 async function getReconcileCandidates(postId, env) {
   const post = await env.DB.prepare(
-    "SELECT p.id, p.caption, p.post_type, p.created_at, t.status AS target_status, c.external_account_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id JOIN social_channels c ON c.id=t.channel_id WHERE p.id=? AND c.platform='instagram' LIMIT 1"
+    "SELECT p.id, p.caption, p.post_type, p.created_at, t.publish_unknown_at, t.status AS target_status, c.external_account_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id JOIN social_channels c ON c.id=t.channel_id WHERE p.id=? AND c.platform='instagram' LIMIT 1"
   ).bind(postId).first();
   if (!post) return json({ ok:false, error:"post_not_found" },404);
   if (post.target_status !== "publish_unknown") {
@@ -263,7 +263,7 @@ async function getReconcileCandidates(postId, env) {
   if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return json({ ok:false, error:"meta_token_missing" },503);
   const edge = await graphGet("/" + encodeURIComponent(post.external_account_id) + "/media?fields=id,caption,media_type,timestamp,permalink&limit=50", env.META_SYSTEM_USER_ACCESS_TOKEN);
   const expectedType = post.post_type === "reel" ? "VIDEO" : "IMAGE";
-  const createdAt = Date.parse(post.created_at + (post.created_at.endsWith("Z") ? "" : "Z"));
+  const createdAt = Date.parse((post.publish_unknown_at || post.created_at) + ((post.publish_unknown_at || post.created_at).endsWith("Z") ? "" : "Z"));
   const candidates = (Array.isArray(edge.data) ? edge.data : []).map(item => {
     const timestamp = Date.parse(item.timestamp || "");
     const timeMatches = Number.isFinite(timestamp) && Number.isFinite(createdAt) && timestamp >= createdAt - 10 * 60 * 1000 && timestamp <= Date.now() + 5 * 60 * 1000;
@@ -290,9 +290,9 @@ async function confirmReconcile(request, postId, env) {
   let input;
   try { input = await request.json(); } catch { return json({ ok:false, error:"invalid_json" },400); }
   const mediaId = String(input.mediaId || "").trim();
-  if (!/^\\d{5,30}$/.test(mediaId)) return json({ ok:false, error:"invalid_media_id" },400);
+  if (!/^\d{5,30}$/.test(mediaId)) return json({ ok:false, error:"invalid_media_id" },400);
   const post = await env.DB.prepare(
-    "SELECT p.id, p.caption, p.post_type, p.created_at, t.id AS target_id, t.status AS target_status, t.publish_lock_token, c.external_account_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id JOIN social_channels c ON c.id=t.channel_id WHERE p.id=? AND c.platform='instagram' LIMIT 1"
+    "SELECT p.id, p.caption, p.post_type, p.created_at, t.publish_unknown_at, t.id AS target_id, t.status AS target_status, t.publish_lock_token, c.external_account_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id JOIN social_channels c ON c.id=t.channel_id WHERE p.id=? AND c.platform='instagram' LIMIT 1"
   ).bind(postId).first();
   if (!post) return json({ ok:false, error:"post_not_found" },404);
   if (post.target_status !== "publish_unknown" || post.publish_lock_token) {
@@ -545,7 +545,7 @@ export default {
           return await createDraft(request, env);
         }
 
-        const reconcileMatch = url.pathname.match(/^\\/admin\\/posts\\/([0-9a-f-]{36})\\/reconcile$/i);
+        const reconcileMatch = url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})\/reconcile$/i);
         if (reconcileMatch && request.method === "GET") {
           return await getReconcileCandidates(reconcileMatch[1], env);
         }
