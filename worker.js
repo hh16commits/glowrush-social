@@ -390,8 +390,15 @@ async function publishDraft(postId, env) {
       }, 202);
     }
 
-    // From this point the remote side effect can be ambiguous if the request times out.
-    // Never automatically retry an ambiguous media_publish call.
+    // Persist the ambiguous state BEFORE the network side effect. If this Worker is
+    // terminated while media_publish is in flight, Cron must not reclaim and republish.
+    const markSubmitting = await env.DB.prepare(
+      "UPDATE social_post_targets SET status='publish_unknown', publish_unknown_at=CURRENT_TIMESTAMP, error_message='Publish request started; awaiting Instagram confirmation' WHERE id=? AND publish_lock_token=? AND status='publishing'"
+    ).bind(post.target_id, lockToken).run();
+    if (Number(markSubmitting.meta?.changes || 0) !== 1) {
+      throw new Error("Could not persist the safe pre-publish state; Instagram publish was not started.");
+    }
+    // From this point, including process termination, automatic retries are blocked.
     publishRequestStarted = true;
     const published = await graphPost(
       "/" + encodeURIComponent(post.external_account_id) + "/media_publish",
