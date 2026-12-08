@@ -252,6 +252,74 @@ async function createDraft(request, env) {
   }, 201);
 }
 
+async function getReconcileCandidates(postId, env) {
+  const post = await env.DB.prepare(
+    "SELECT p.id, p.caption, p.post_type, p.created_at, t.status AS target_status, c.external_account_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id JOIN social_channels c ON c.id=t.channel_id WHERE p.id=? AND c.platform='instagram' LIMIT 1"
+  ).bind(postId).first();
+  if (!post) return json({ ok:false, error:"post_not_found" },404);
+  if (post.target_status !== "publish_unknown") {
+    return json({ ok:false, error:"reconciliation_not_required", message:"Only posts with an ambiguous publish result can be reconciled." },409);
+  }
+  if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return json({ ok:false, error:"meta_token_missing" },503);
+  const edge = await graphGet("/" + encodeURIComponent(post.external_account_id) + "/media?fields=id,caption,media_type,timestamp,permalink&limit=50", env.META_SYSTEM_USER_ACCESS_TOKEN);
+  const expectedType = post.post_type === "reel" ? "VIDEO" : "IMAGE";
+  const createdAt = Date.parse(post.created_at + (post.created_at.endsWith("Z") ? "" : "Z"));
+  const candidates = (Array.isArray(edge.data) ? edge.data : []).map(item => {
+    const timestamp = Date.parse(item.timestamp || "");
+    const timeMatches = Number.isFinite(timestamp) && Number.isFinite(createdAt) && timestamp >= createdAt - 10 * 60 * 1000 && timestamp <= Date.now() + 5 * 60 * 1000;
+    const captionMatches = String(item.caption || "") === String(post.caption || "");
+    const typeMatches = item.media_type === expectedType;
+    return {
+      id: String(item.id || ""),
+      caption: item.caption || "",
+      mediaType: item.media_type || null,
+      timestamp: item.timestamp || null,
+      permalink: item.permalink || null,
+      matches: captionMatches && typeMatches && timeMatches
+    };
+  });
+  return json({
+    ok:true,
+    postId,
+    message:"Candidates are suggestions only. Open the Instagram permalink and verify the exact media before confirming; no candidate is marked published automatically.",
+    candidates
+  });
+}
+
+async function confirmReconcile(request, postId, env) {
+  let input;
+  try { input = await request.json(); } catch { return json({ ok:false, error:"invalid_json" },400); }
+  const mediaId = String(input.mediaId || "").trim();
+  if (!/^\\d{5,30}$/.test(mediaId)) return json({ ok:false, error:"invalid_media_id" },400);
+  const post = await env.DB.prepare(
+    "SELECT p.id, p.caption, p.post_type, p.created_at, t.id AS target_id, t.status AS target_status, t.publish_lock_token, c.external_account_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id JOIN social_channels c ON c.id=t.channel_id WHERE p.id=? AND c.platform='instagram' LIMIT 1"
+  ).bind(postId).first();
+  if (!post) return json({ ok:false, error:"post_not_found" },404);
+  if (post.target_status !== "publish_unknown" || post.publish_lock_token) {
+    return json({ ok:false, error:"post_not_reconcilable", message:"The target is not in a stable manual-review state." },409);
+  }
+  if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return json({ ok:false, error:"meta_token_missing" },503);
+  const edge = await graphGet("/" + encodeURIComponent(post.external_account_id) + "/media?fields=id,caption,media_type,timestamp,permalink&limit=50", env.META_SYSTEM_USER_ACCESS_TOKEN);
+  const item = (Array.isArray(edge.data) ? edge.data : []).find(x => String(x.id) === mediaId);
+  if (!item) return json({ ok:false, error:"media_not_found_in_account", message:"The selected media was not found in the connected account's latest 50 posts." },422);
+  const expectedType = post.post_type === "reel" ? "VIDEO" : "IMAGE";
+  const createdAt = Date.parse(post.created_at + (post.created_at.endsWith("Z") ? "" : "Z"));
+  const timestamp = Date.parse(item.timestamp || "");
+  const valid = String(item.caption || "") === String(post.caption || "") &&
+    item.media_type === expectedType &&
+    Number.isFinite(timestamp) && Number.isFinite(createdAt) &&
+    timestamp >= createdAt - 10 * 60 * 1000 && timestamp <= Date.now() + 5 * 60 * 1000;
+  if (!valid) return json({ ok:false, error:"media_does_not_match_post", message:"Caption, media type, or publication time does not match this scheduled post." },422);
+  const update = await env.DB.prepare(
+    "UPDATE social_post_targets SET external_post_id=?, status='published', published_at=?, error_message=NULL, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND status='publish_unknown' AND external_post_id IS NULL AND publish_lock_token IS NULL"
+  ).bind(mediaId, item.timestamp, post.target_id).run();
+  if (Number(update.meta?.changes || 0) !== 1) return json({ ok:false, error:"reconciliation_race", message:"The target changed while reconciliation was in progress. Refresh and retry." },409);
+  await env.DB.prepare(
+    "UPDATE social_posts SET status='published', published_at=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
+  ).bind(item.timestamp, postId).run();
+  return json({ ok:true, reconciled:true, postId, instagramMediaId:mediaId, permalink:item.permalink || null });
+}
+
 async function publishDraft(postId, env) {
   const post = await env.DB.prepare(
     "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, t.publish_lock_expires_at, c.external_account_id, c.username, m.id AS media_id, m.r2_key, m.mime_type, m.alt_text FROM social_posts p JOIN social_post_targets t ON t.post_id = p.id JOIN social_channels c ON c.id = t.channel_id JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') WHERE p.id = ? AND c.platform = 'instagram' LIMIT 1"
@@ -475,6 +543,14 @@ export default {
 
         if (request.method === "POST" && url.pathname === "/admin/posts") {
           return await createDraft(request, env);
+        }
+
+        const reconcileMatch = url.pathname.match(/^\\/admin\\/posts\\/([0-9a-f-]{36})\\/reconcile$/i);
+        if (reconcileMatch && request.method === "GET") {
+          return await getReconcileCandidates(reconcileMatch[1], env);
+        }
+        if (reconcileMatch && request.method === "POST") {
+          return await confirmReconcile(request, reconcileMatch[1], env);
         }
 
         const publishMatch = url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})\/publish$/i);
