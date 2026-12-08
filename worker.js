@@ -295,7 +295,7 @@ async function confirmReconcile(request, postId, env) {
     "SELECT p.id, p.caption, p.post_type, p.created_at, t.publish_unknown_at, t.id AS target_id, t.status AS target_status, t.publish_lock_token, t.publish_lock_expires_at, c.external_account_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id JOIN social_channels c ON c.id=t.channel_id WHERE p.id=? AND c.platform='instagram' LIMIT 1"
   ).bind(postId).first();
   if (!post) return json({ ok:false, error:"post_not_found" },404);
-  if (post.target_status !== "publish_unknown" || (post.publish_lock_token && post.publish_lock_expires_at && Date.parse(post.publish_lock_expires_at + "Z") > Date.now())) {
+  if (post.target_status !== "publish_unknown" || (post.publish_lock_token && post.publish_lock_expires_at && Date.parse(String(post.publish_lock_expires_at).replace(" ", "T") + "Z") > Date.now())) {
     return json({ ok:false, error:"post_not_reconcilable", message:"The target is not in a stable manual-review state." },409);
   }
   if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return json({ ok:false, error:"meta_token_missing" },503);
