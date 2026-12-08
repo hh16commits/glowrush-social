@@ -303,7 +303,8 @@ async function confirmReconcile(request, postId, env) {
   const item = (Array.isArray(edge.data) ? edge.data : []).find(x => String(x.id) === mediaId);
   if (!item) return json({ ok:false, error:"media_not_found_in_account", message:"The selected media was not found in the connected account's latest 50 posts." },422);
   const expectedType = post.post_type === "reel" ? "VIDEO" : "IMAGE";
-  const sourceTime = post.publish_unknown_at || post.created_at;\n  const createdAt = Date.parse(sourceTime + (sourceTime.endsWith("Z") ? "" : "Z"));
+  const sourceTime = post.publish_unknown_at || post.created_at;
+  const createdAt = Date.parse(sourceTime + (sourceTime.endsWith("Z") ? "" : "Z"));
   const timestamp = Date.parse(item.timestamp || "");
   const valid = String(item.caption || "") === String(post.caption || "") &&
     item.media_type === expectedType &&
