@@ -51,3 +51,13 @@ test("publishing migration adds the lease and attempt audit fields", () => {
     assert.match(migration, new RegExp("ADD COLUMN " + column));
   }
 });
+
+test("scheduler skips targets with ambiguous publish outcomes", () => {
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(worker, /t\.status != 'publish_unknown'/);
+});
+
+test("content plan labels ambiguous publish outcomes for manual review", () => {
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(worker, /Нужна ручная проверка · не повторять/);
+});
