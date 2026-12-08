@@ -13,6 +13,10 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
+      # This repository uses Git's SHA-256 object format. Configure git init
+      # before checkout creates the local repository.
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
           # Fetch the named branch ref instead of the synthetic commit SHA.
