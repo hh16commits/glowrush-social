@@ -29,3 +29,25 @@ test("calculates exact multipart chunk sizes", () => {
   assert.equal(expectedVideoPartSize(35, 16, 4, 3), null);
   assert.equal(expectedVideoPartSize(35, 16, 1, 2), null);
 });
+import { readFileSync } from "node:fs";
+
+test("publishing uses a conditional lease claim to prevent concurrent attempts", () => {
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(worker, /UPDATE social_post_targets SET status='publishing', publish_lock_token=\?, publish_lock_expires_at=datetime\('now','\+5 minutes'\)/);
+  assert.match(worker, /publish_lock_expires_at IS NULL OR datetime\(publish_lock_expires_at\) <= datetime\('now'\)/);
+  assert.match(worker, /publish_already_in_progress/);
+});
+
+test("ambiguous media_publish outcomes are blocked from automatic retries", () => {
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(worker, /post\.target_status === "publish_unknown"/);
+  assert.match(worker, /status='publish_unknown', publish_unknown_at=CURRENT_TIMESTAMP/);
+  assert.match(worker, /Automatic retry has been blocked/);
+});
+
+test("publishing migration adds the lease and attempt audit fields", () => {
+  const migration = readFileSync(new URL("../db/migrations/0001_publish_safety.sql", import.meta.url), "utf8");
+  for (const column of ["publish_lock_token", "publish_lock_expires_at", "publish_attempt_count", "publish_unknown_at"]) {
+    assert.match(migration, new RegExp("ADD COLUMN " + column));
+  }
+});
