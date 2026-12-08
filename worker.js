@@ -254,20 +254,34 @@ async function createDraft(request, env) {
 
 async function publishDraft(postId, env) {
   const post = await env.DB.prepare(
-    "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, c.external_account_id, c.username, m.id AS media_id, m.r2_key, m.mime_type, m.alt_text FROM social_posts p JOIN social_post_targets t ON t.post_id = p.id JOIN social_channels c ON c.id = t.channel_id JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') WHERE p.id = ? AND c.platform = 'instagram' LIMIT 1"
+    "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, t.publish_lock_expires_at, c.external_account_id, c.username, m.id AS media_id, m.r2_key, m.mime_type, m.alt_text FROM social_posts p JOIN social_post_targets t ON t.post_id = p.id JOIN social_channels c ON c.id = t.channel_id JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') WHERE p.id = ? AND c.platform = 'instagram' LIMIT 1"
   ).bind(postId).first();
 
   if (!post) return json({ ok: false, error: "post_not_found_or_missing_media" }, 404);
-  if (post.target_status === "published") {
+  if (post.target_status === "published" || post.external_post_id) {
     return json({ ok: true, alreadyPublished: true, postId, instagramMediaId: post.external_post_id || null });
+  }
+  if (post.target_status === "publish_unknown") {
+    return json({ ok: false, error: "publish_result_unknown", message: "Meta may have accepted this publication. Reconcile the Instagram account before retrying; automatic republish is blocked.", postId }, 409);
   }
   if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return json({ ok: false, error: "meta_token_missing" }, 503);
   const isReel = post.post_type === "reel";
   if (isReel && post.mime_type !== "video/mp4" && post.mime_type !== "video/quicktime") return json({ok:false,error:"reel_video_required"},415);
   if (!isReel && post.mime_type !== "image/jpeg") return json({ok:false,error:"jpeg_required"},415);
 
+  const lockToken = uuid();
+  const claim = await env.DB.prepare(
+    "UPDATE social_post_targets SET status='publishing', publish_lock_token=?, publish_lock_expires_at=datetime('now','+5 minutes'), publish_attempt_count=publish_attempt_count+1, error_message=NULL WHERE id=? AND external_post_id IS NULL AND status IN ('pending','failed','publishing') AND (publish_lock_expires_at IS NULL OR datetime(publish_lock_expires_at) <= datetime('now'))"
+  ).bind(lockToken, post.target_id).run();
+  if (Number(claim.meta?.changes || 0) !== 1) {
+    return json({ ok: false, error: "publish_already_in_progress", message: "Another publishing attempt owns this post, or the post requires manual reconciliation.", postId }, 409);
+  }
+
   const mediaUrl = PUBLIC_ORIGIN + "/media/" + post.media_id;
   const token = env.META_SYSTEM_USER_ACCESS_TOKEN;
+  let publishRequestStarted = false;
+  let outcome = "failed";
+  let responseSummary = null;
 
   try {
     let containerId = post.container_id;
@@ -284,11 +298,8 @@ async function publishDraft(postId, env) {
       if (!container.id) throw new Error("Meta did not return a media container ID.");
       containerId = String(container.id);
       await env.DB.prepare(
-        "UPDATE social_post_targets SET container_id = ?, status = 'publishing', error_message = NULL WHERE id = ?"
-      ).bind(containerId, post.target_id).run();
-      await env.DB.prepare(
-        "UPDATE social_posts SET status = 'publishing', updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-      ).bind(postId).run();
+        "UPDATE social_post_targets SET container_id=? WHERE id=? AND publish_lock_token=?"
+      ).bind(containerId, post.target_id, lockToken).run();
     }
 
     let status = null;
@@ -302,47 +313,65 @@ async function publishDraft(postId, env) {
     }
 
     if (!status || status.status_code !== "FINISHED") {
+      outcome = "processing";
+      responseSummary = status?.status_code || "IN_PROGRESS";
       return json({
-        ok: true,
-        processing: true,
-        postId,
-        containerId,
+        ok: true, processing: true, postId, containerId,
         status: status?.status_code || "IN_PROGRESS",
-        message: "Meta is still processing the media. Retry publishing later to continue the same container."
+        message: "Meta is still processing the media. Retry later to continue the same container."
       }, 202);
     }
 
+    // From this point the remote side effect can be ambiguous if the request times out.
+    // Never automatically retry an ambiguous media_publish call.
+    publishRequestStarted = true;
     const published = await graphPost(
       "/" + encodeURIComponent(post.external_account_id) + "/media_publish",
       token,
       { creation_id: containerId }
     );
     if (!published.id) throw new Error("Meta did not return the published media ID.");
+    outcome = "published";
+    responseSummary = "instagram_media_id:" + String(published.id);
 
     await env.DB.prepare(
-      "UPDATE social_post_targets SET external_post_id = ?, status = 'published', published_at = CURRENT_TIMESTAMP, error_message = NULL WHERE id = ?"
-    ).bind(String(published.id), post.target_id).run();
+      "UPDATE social_post_targets SET external_post_id=?, status='published', published_at=CURRENT_TIMESTAMP, error_message=NULL, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+    ).bind(String(published.id), post.target_id, lockToken).run();
     await env.DB.prepare(
-      "UPDATE social_posts SET status = 'published', published_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+      "UPDATE social_posts SET status='published', published_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=?"
     ).bind(postId).run();
 
     return json({
-      ok: true,
-      published: true,
-      postId,
+      ok: true, published: true, postId,
       instagramMediaId: String(published.id),
       username: post.username,
       message: isReel ? "The Instagram Reel was published successfully." : "The Instagram photo was published successfully."
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Instagram publishing failed";
+    outcome = publishRequestStarted ? "publish_unknown" : "failed";
+    responseSummary = message.slice(0, 1000);
+    if (publishRequestStarted) {
+      await env.DB.prepare(
+        "UPDATE social_post_targets SET status='publish_unknown', publish_unknown_at=CURRENT_TIMESTAMP, error_message=?, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+      ).bind(message.slice(0, 1500), post.target_id, lockToken).run();
+      // Keep the parent post in publishing state so the scheduler cannot blindly retry it.
+      return json({ ok:false, error:"publish_result_unknown", message:"Meta's publish result is ambiguous. Automatic retry has been blocked to prevent a duplicate.", postId }, 409);
+    }
     await env.DB.prepare(
-      "UPDATE social_post_targets SET status = 'failed', error_message = ? WHERE id = ?"
-    ).bind(message.slice(0, 1500), post.target_id).run();
+      "UPDATE social_post_targets SET status='failed', error_message=?, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+    ).bind(message.slice(0, 1500), post.target_id, lockToken).run();
     await env.DB.prepare(
-      "UPDATE social_posts SET status = 'failed', updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+      "UPDATE social_posts SET status='failed', updated_at=CURRENT_TIMESTAMP WHERE id=?"
     ).bind(postId).run();
-    return json({ ok: false, error: "instagram_publish_failed", message, postId }, 502);
+    return json({ ok:false, error:"instagram_publish_failed", message, postId }, 502);
+  } finally {
+    await env.DB.prepare(
+      "INSERT INTO social_publish_attempts(id,target_id,attempt_number,outcome,http_status,response_summary) SELECT ?,id,publish_attempt_count,?,NULL,? FROM social_post_targets WHERE id=?"
+    ).bind(uuid(), outcome, responseSummary, post.target_id).run();
+    await env.DB.prepare(
+      "UPDATE social_post_targets SET publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+    ).bind(post.target_id, lockToken).run();
   }
 }
 
