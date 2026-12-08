@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "glowrush-social",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-07",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "glowrush-social-db", "database_id": "2fe5ec1a-8bca-40dc-802a-aecebf7b3e8e", "migrations_dir": "db/migrations" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "glowrush-social-media" }]
+}

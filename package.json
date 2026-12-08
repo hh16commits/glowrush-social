@@ -1,0 +1,9 @@
+{
+  "name": "glowrush-social-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check worker.js && node --check video-validation.js",
+    "test": "node --test"
+  }
+}

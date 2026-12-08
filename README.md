@@ -1,0 +1,92 @@
+# GlowRush Social
+
+Cloudflare Worker powering the GlowRush Instagram publishing studio and PWA.
+
+## Production resources
+- Worker: `glowrush-social`
+- URL: `https://glowrush-social.hh1676443.workers.dev`
+- D1 binding: `DB` → `glowrush-social-db`
+- R2 binding: `MEDIA` → `glowrush-social-media`
+- Cron: every minute (`* * * * *`)
+
+## Secrets
+Never commit secret values. Configure these in Cloudflare or with Wrangler:
+- `MEDIA_SIGNING_KEY`
+- `META_SYSTEM_USER_ACCESS_TOKEN`
+- `SOCIAL_ADMIN_API_KEY`
+
+PowerShell examples (run separately):
+```powershell
+npx wrangler secret put MEDIA_SIGNING_KEY
+npx wrangler secret put META_SYSTEM_USER_ACCESS_TOKEN
+npx wrangler secret put SOCIAL_ADMIN_API_KEY
+```
+
+## Local verification
+Requires Node.js 22+.
+```powershell
+npm run check
+npm test
+```
+
+## Deployment
+Review the diff and CI before deploying. Production already has live D1/R2 bindings and secrets. Do not apply the baseline D1 schema to the existing database. Verify bindings and the live D1 schema before any deployment.
+
+## Reels upload flow
+1. Browser creates an upload session.
+2. Browser uploads 16 MiB multipart parts.
+3. Worker validates exact part sizes and checks the first part's ISO-BMFF `ftyp` signature against MP4/MOV MIME.
+4. R2 completes the multipart upload and metadata is recorded in D1.
+5. Worker creates a Meta media container, polls its status, and publishes when Meta reports `FINISHED`.
+
+### Validation boundary
+The Worker validates the container signature only. It does not decode the complete video or verify H.264/AAC codecs, frame rate, duration, dimensions, or rotation metadata. The browser checks duration and dimensions for user feedback, but these checks are not authoritative. Server-grade inspection requires a dedicated media inspection/transcoding service.
+
+### Reliability safeguards
+- Browser retries each failed chunk up to three times.
+- Failed browser uploads request multipart abort.
+- Stale multipart sessions older than 24 hours are cleaned during scheduled invocations.
+- Meta container polling can resume by retrying the same post because the container ID is persisted.
+- A conditional D1 lease prevents simultaneous publish attempts from the dashboard and Cron.
+- Before calling Meta's `/media_publish`, the Worker persists `publish_unknown`. If the request outcome is ambiguous or the Worker terminates mid-request, automatic retries remain blocked to prevent duplicate posts.
+- Attempt count and outcome history are recorded in `social_publish_attempts`.
+
+### Manual reconciliation
+A target in `publish_unknown` must be reconciled against the connected Instagram account before any retry or manual recovery:
+1. The admin dashboard's **Сверить Instagram** action fetches the account's latest 50 media items.
+2. Candidate suggestions require an exact caption, expected media type, and a timestamp within the matching window. Suggestions do not change database state.
+3. Open the Instagram permalink and verify the actual post yourself.
+4. Confirm the selected media in the dashboard. The Worker fetches the account media again and revalidates the selected ID, caption, media type, timestamp, and expired/no publisher lease before marking it published.
+5. If no candidate matches, leave the target in `publish_unknown`; do not manually retry publishing.
+
+The reconciliation endpoints are admin-only:
+- `GET /admin/posts/:id/reconcile` — list candidate media.
+- `POST /admin/posts/:id/reconcile` with JSON `{"mediaId":"<verified Instagram media ID>"}` — confirm one selected item.
+
+The latest-50-media lookup is intentionally bounded. If the post is older than the account's latest 50 items, the endpoint may not find it; do not interpret that as proof that publishing failed.
+
+### D1 migration
+The dedicated Wrangler migration directory is `db/migrations` (the historical schema snapshot in `migrations/` is documentation only). Migration `0001_publish_safety.sql` adds the lease, attempt-count, and ambiguous-result fields required by the current Worker.
+
+Before deployment:
+1. Inspect the live `social_post_targets` columns and confirm the migration has not already been applied.
+2. Back up the intended production D1 database.
+3. Review the migration and confirm the target database ID.
+4. Apply the migration and verify the four new columns.
+5. Only then deploy the Worker.
+
+PowerShell preflight:
+```powershell
+npx wrangler d1 migrations list glowrush-social-db --remote
+npx wrangler d1 execute glowrush-social-db --remote --command "PRAGMA table_info(social_post_targets)"
+```
+
+Apply only after the backup and review:
+```powershell
+npx wrangler d1 migrations apply glowrush-social-db --remote
+```
+
+Do not deploy the Worker until the migration has been reviewed and applied to the intended database. Do not apply the baseline schema to the existing production database.
+
+## Security
+This repository is currently public. It contains application source and infrastructure identifiers, but must never contain credentials, access tokens, admin keys, `.dev.vars`, or production data. Change repository visibility to private if source confidentiality is required.
