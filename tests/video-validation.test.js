@@ -78,3 +78,18 @@ test("reconciliation UI requires a human to inspect and confirm the Instagram pe
   assert.match(worker, /Сверить Instagram/);
   assert.match(worker, /Подтверждаете, что это именно публикация GlowRush/);
 });
+
+test("publish_unknown is persisted before calling Instagram media_publish", () => {
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  const mark = worker.indexOf("status='publish_unknown', publish_unknown_at=CURRENT_TIMESTAMP, error_message='Publish request started");
+  const publish = worker.indexOf('"/" + encodeURIComponent(post.external_account_id) + "/media_publish"');
+  assert.ok(mark > 0, "pre-publish no-retry state must exist");
+  assert.ok(publish > mark, "the safety state must be persisted before the remote side effect");
+  assert.match(worker, /datetime\(publish_lock_expires_at\) <= datetime\('now'\)/);
+});
+
+test("manual reconciliation accepts only the latest expired lock, never a live publisher lock", () => {
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(worker, /publish_lock_expires_at && Date\.parse/);
+  assert.match(worker, /publish_lock_token IS NULL OR datetime\(publish_lock_expires_at\) <= datetime\('now'\)/);
+});
