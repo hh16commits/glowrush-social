@@ -1,0 +1,148 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  normalizeAdminInvite,
+  normalizeCampaign,
+  normalizeCompetitor,
+  normalizeObservation,
+  normalizeHashtagSet,
+  rankScheduleSlots,
+  formatWeekday,
+  buildContentIdeasMessages,
+  normalizeContentIdeas,
+  normalizeCatalogProduct
+} from "../growth-workspace.js";
+
+test("admin invites validate identity and only allow supported staff roles", () => {
+  assert.equal(normalizeAdminInvite(null).error, "invalid_invite");
+  assert.equal(normalizeAdminInvite({ name: "A", role: "editor" }).error, "invalid_admin_name");
+  assert.equal(normalizeAdminInvite({ name: "Content Manager", email: "bad-email", role: "editor" }).error, "invalid_admin_email");
+  assert.equal(normalizeAdminInvite({ name: "Owner", role: "owner" }).error, "invalid_admin_role");
+  assert.deepEqual(normalizeAdminInvite({
+    name: " Content Manager ", email: "EDITOR@EXAMPLE.COM", role: "editor"
+  }).value, {
+    name: "Content Manager", email: "editor@example.com", role: "editor"
+  });
+});
+
+test("campaigns validate date order, integer UZS budget and status", () => {
+  assert.equal(normalizeCampaign({ name: "Launch", startsAt: "2026-12-10", endsAt: "2026-12-01" }).error, "campaign_date_order_invalid");
+  assert.equal(normalizeCampaign({ name: "Launch", budgetUZS: 100.5 }).error, "invalid_campaign_budget");
+  assert.equal(normalizeCampaign({ name: "Launch", budgetUZS: -1 }).error, "invalid_campaign_budget");
+  const value = normalizeCampaign({
+    name: " Winter launch ", goal: "Introduce winter skincare",
+    startsAt: "2026-12-10T08:00:00+05:00", endsAt: "2026-12-20T20:00:00+05:00",
+    budgetUZS: 2500000, status: "active"
+  });
+  assert.equal(value.ok, true);
+  assert.equal(value.value.name, "Winter launch");
+  assert.equal(value.value.budgetUZS, 2500000);
+  assert.equal(value.value.status, "active");
+});
+
+test("competitor tracker accepts only supported platforms and HTTPS public references", () => {
+  assert.equal(normalizeCompetitor({ platform: "tiktok", handle: "brand" }).error, "invalid_competitor_platform");
+  assert.equal(normalizeCompetitor({ platform: "instagram", handle: "brand", url: "http://instagram.com/brand" }).error, "competitor_url_must_be_https");
+  const value = normalizeCompetitor({ platform: "instagram", handle: "@glowexample", url: "https://instagram.com/glowexample", notes: "Public profile" });
+  assert.equal(value.ok, true);
+  assert.equal(value.value.handle, "glowexample");
+  assert.equal(normalizeObservation({ likes: -1 }).error, "invalid_public_metric");
+  assert.equal(normalizeObservation({ contentUrl: "javascript:alert(1)" }).error, "observation_url_must_be_https");
+  const observation = normalizeObservation({ likes: "25", comments: 3, views: "", note: "Public post" });
+  assert.equal(observation.ok, true);
+  assert.equal(observation.value.likes, 25);
+  assert.equal(observation.value.views, null);
+});
+
+test("hashtag sets normalize duplicate tags and enforce safe limits", () => {
+  const normalized = normalizeHashtagSet({ name: "K-Beauty", tags: "#kbeauty #GlowRush #glowrush #skincare" });
+  assert.equal(normalized.ok, true);
+  assert.deepEqual(normalized.value.tags, ["#kbeauty", "#GlowRush", "#skincare"]);
+  assert.equal(normalizeHashtagSet({ name: "Empty", tags: [] }).error, "hashtag_count_invalid");
+  assert.equal(normalizeHashtagSet({ name: "Too many", tags: Array.from({ length: 31 }, (_, index) => "tag" + index) }).error, "hashtag_count_invalid");
+});
+
+test("schedule ranking is evidence-labelled and deterministic", () => {
+  const low = rankScheduleSlots([{ weekday: 1, hour: 12, posts: 3 }]);
+  assert.equal(low.confidence, "low");
+  assert.equal(low.basis, "published_post_volume");
+  const ranked = rankScheduleSlots([
+    { weekday: 5, hour: 12, posts: 3 },
+    { weekday: 2, hour: 18, posts: 8 },
+    { weekday: 2, hour: 9, posts: 8 }
+  ]);
+  assert.equal(ranked.samplePosts, 19);
+  assert.equal(ranked.confidence, "medium");
+  assert.equal(ranked.slots[0].time, "18:00");
+  assert.equal(formatWeekday(18, 2), "Вторник · 18:00");
+});
+
+test("AI content ideas prompt rejects invented product and medical claims", () => {
+  const messages = buildContentIdeasMessages({
+    productName: "Glow serum", productFacts: "Contains niacinamide per manufacturer label",
+    language: "ru", audience: "Sensitive skin", campaignGoal: "Education"
+  });
+  assert.match(messages[0].content, /Never invent ingredients/);
+  assert.match(messages[0].content, /medical effects/);
+  assert.match(messages[0].content, /price, discounts, stock or delivery promises/);
+  const ideas = normalizeContentIdeas({
+    response: JSON.stringify({ ideas: [
+      { title: "Routine", hook: "A simple routine", angle: "Explain daily use", format: "reel", cta: "See details" },
+      { title: "Texture", hook: "Look closer", angle: "Show product texture" },
+      { title: "Layering", hook: "How to layer", angle: "Demonstrate order", format: "story" }
+    ] })
+  });
+  assert.equal(ideas.ok, true);
+  assert.equal(ideas.value.length, 3);
+  assert.equal(normalizeContentIdeas({ response: "not-json" }).error, "invalid_ideas_response");
+});
+
+test("catalog normalizer returns public product facts only and rejects insecure images", () => {
+  const product = normalizeCatalogProduct({
+    id: "prod_123", slug: "hydrating-serum", name: "Hydrating Serum",
+    brand: { name: "Glow Brand" }, shortDescription: "Lightweight hydration",
+    imageUrl: "http://images.example/product.webp", stock: "in", available: 3,
+    price: 999999, password: "not-for-output"
+  });
+  assert.equal(product.imageUrl, null);
+  assert.equal(product.stock, "in");
+  assert.equal(product.productUrl, "https://glowrush.uz/ru/product/hydrating-serum");
+  assert.equal(Object.hasOwn(product, "price"), false);
+  assert.equal(Object.hasOwn(product, "password"), false);
+  assert.equal(normalizeCatalogProduct({ id: "1" }), null);
+});
+
+test("main Worker wires team, approvals, CRM and growth tools behind admin auth", async () => {
+  const { readFileSync } = await import("node:fs");
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(worker, /async function isAuthorized\(request, env\)/);
+  assert.match(worker, /async function authorizeAdminRoute\(request,url\)/);
+  assert.match(worker, /if \(url\.pathname\.startsWith\("\/admin\/"\)\)/);
+  for (const route of [
+    "/admin/team", "/admin/approvals", "/admin/campaigns", "/admin/competitors",
+    "/admin/hashtags", "/admin/schedule-insights", "/admin/catalog/search",
+    "/admin/ai/ideas", "/admin/integrations", "/admin/integrations/telegram/test"
+  ]) assert.ok(worker.includes(route), "Missing route " + route);
+  assert.match(worker, /approval_status && post\.approval_status !== "approved"/);
+  assert.match(worker, /COALESCE\(p\.approval_status,'approved'\)='approved'/);
+  assert.match(worker, /await sendTelegramMessage\(env,/);
+});
+
+test("Growth Hub is part of the existing inline dashboard", () => {
+  const marker = "const DASHBOARD_HTML = ";
+  const start = worker.indexOf(marker) + marker.length;
+  let escaped = false, end = -1;
+  for (let i = start + 1; i < worker.length; i++) {
+    const char = worker[i];
+    if (escaped) escaped = false;
+    else if (char === "\\") escaped = true;
+    else if (char === '"') { end = i + 1; break; }
+  }
+  assert.ok(end > start);
+  const html = new (require("node:vm").Script)(worker.slice(start, end)).runInNewContext();
+  assert.ok(html.includes('id="growthView"'));
+  assert.ok(html.includes('id="navGrowth"'));
+  assert.ok(html.includes('function loadGrowthWorkspace()'));
+  assert.ok(html.includes('api("/admin/ai/ideas"'));
+  assert.ok(html.includes('api("/admin/approvals/"'));
+});
