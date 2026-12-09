@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 
-const workerPath = new URL("./worker.js", import.meta.url);
-const source = readFileSync(workerPath, "utf8");
+const source = readFileSync(new URL("./worker.js", import.meta.url), "utf8");
 const marker = "const DASHBOARD_HTML = ";
 const assignment = source.indexOf(marker);
 
@@ -36,22 +35,34 @@ if (!closed) {
   throw new Error("DASHBOARD_HTML string literal is not terminated");
 }
 
-const literal = source.slice(literalStart, cursor);
 // Compile only the string-literal expression; do not execute Worker code.
+const literal = source.slice(literalStart, cursor);
 const html = new Script(literal, { filename: "worker.js:DASHBOARD_HTML" }).runInNewContext();
 if (typeof html !== "string") {
   throw new Error("DASHBOARD_HTML did not evaluate to a string");
 }
 
-const inlineScripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script\\s*>/gi)];
-if (inlineScripts.length === 0) {
+const scripts = [];
+let searchFrom = 0;
+while (true) {
+  const openTag = html.indexOf("<script", searchFrom);
+  if (openTag === -1) break;
+  const tagEnd = html.indexOf(">", openTag + 7);
+  if (tagEnd === -1) throw new Error("Unterminated inline script opening tag");
+  const closeTag = html.indexOf("</script>", tagEnd + 1);
+  if (closeTag === -1) throw new Error("Unterminated inline script body");
+  scripts.push(html.slice(tagEnd + 1, closeTag));
+  searchFrom = closeTag + "</script>".length;
+}
+
+if (scripts.length === 0) {
   throw new Error("No inline scripts found in DASHBOARD_HTML");
 }
 
-for (let index = 0; index < inlineScripts.length; index++) {
-  const body = inlineScripts[index][1].trim();
+for (let index = 0; index < scripts.length; index++) {
+  const body = scripts[index].trim();
   if (!body) continue;
   new Script(body, { filename: `worker.js:inline-script-${index + 1}` });
 }
 
-console.log(`Checked ${inlineScripts.length} inline script(s) in DASHBOARD_HTML.`);
+console.log(`Checked ${scripts.length} inline script(s) in DASHBOARD_HTML.`);
