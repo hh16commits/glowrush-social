@@ -67,8 +67,8 @@ function authorizeAdminRoute(request,url) {
   const identity=adminContext(request),role=identity.role,method=request.method,path=url.pathname;
   if(role==="owner")return null;
   if(path.startsWith("/admin/team")){
-    if(method==="GET")return null;
-    return json({ok:false,error:"forbidden",message:"Only the owner can manage team access."},403);
+    if(method==="GET"&&role==="admin")return null;
+    return json({ok:false,error:"forbidden",message:"Team access is visible only to the owner and administrators; only the owner can change it."},403);
   }
   if(path.startsWith("/admin/approvals")){
     if(method==="GET"||(["admin","approver"].includes(role)&&method==="POST"))return null;
@@ -87,6 +87,9 @@ function authorizeAdminRoute(request,url) {
       /^\/admin\/posts\/[0-9a-f-]{36}\/recycle$/i.test(path)
     ))return null;
     if(method==="PUT"&&/^\/admin\/video\/[0-9a-f-]{36}\/part\/\d+$/i.test(path))return null;
+    if(method==="POST"&&/^\/admin\/video\/[0-9a-f-]{36}\/(complete|abort)$/i.test(path))return null;
+    if(method==="PUT"&&/^\/admin\/posts\/[0-9a-f-]{36}$/i.test(path))return null;
+    if(method==="PUT"&&(/^\/admin\/competitors\/[0-9a-f-]{36}$/i.test(path)||/^\/admin\/hashtags\/[0-9a-f-]{36}$/i.test(path)))return null;
     return json({ok:false,error:"forbidden",message:"Editors can create content and submit it for approval, but cannot publish, approve, or delete."},403);
   }
   return json({ok:false,error:"forbidden"},403);
