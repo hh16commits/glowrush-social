@@ -120,6 +120,10 @@ test("main Worker wires team, approvals, CRM and growth tools behind admin auth"
   assert.match(worker, /async function isAuthorized\(request, env\)/);
   assert.match(worker, /function authorizeAdminRoute\(request,url\)/);
   assert.match(worker, /if \(url\.pathname\.startsWith\("\/admin\/"\)\)/);
+  assert.match(worker, /social_admin_users WHERE key_hash=\?/);
+  assert.match(worker, /SOCIAL_ADMIN_API_KEY/);
+  assert.match(worker, /method==="POST"&&\^\\\\\/admin\\\\\/competitors/);
+  assert.match(worker, /method==="POST"&&\^\\\\\/admin\\\\\/hashtags/);
   for (const route of [
     "/admin/team", "/admin/approvals", "/admin/campaigns", "/admin/competitors",
     "/admin/hashtags", "/admin/schedule-insights", "/admin/catalog/search",
@@ -145,7 +149,11 @@ test("Growth Hub is part of the existing inline dashboard", () => {
   assert.ok(html.includes('id="growthView"'));
   assert.ok(html.includes('id="navGrowth"'));
   assert.ok(html.includes('function loadGrowthWorkspace()'));
+  assert.ok(html.includes('api("/admin/session"'));
   assert.ok(html.includes('api("/admin/ai/ideas"'));
+  assert.ok(html.includes('api("/admin/ai/caption"'));
+  assert.ok(html.includes('id="growthCaptionFormat"'));
+  assert.ok(html.includes('id="growthGenerateCaption"'));
   assert.ok(html.includes('api("/admin/approvals/"'));
 });
 
