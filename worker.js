@@ -83,6 +83,8 @@ function authorizeAdminRoute(request,url) {
       path==="/admin/posts"||path==="/admin/media"||path==="/admin/video/start"||
       path==="/admin/planner"||path==="/admin/ai/caption"||path==="/admin/ai/ideas"||
       path==="/admin/campaigns"||path==="/admin/competitors"||path==="/admin/hashtags"||
+      /^\/admin\/competitors\/[0-9a-f-]{36}\/observations$/i.test(path)||
+      /^\/admin\/hashtags\/[0-9a-f-]{36}\/use$/i.test(path)||
       /^\/admin\/campaigns\/[0-9a-f-]{36}\/posts$/i.test(path)||
       /^\/admin\/posts\/[0-9a-f-]{36}\/recycle$/i.test(path)
     ))return null;
