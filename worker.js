@@ -279,6 +279,84 @@ function gridMediaPreview(item){
     childCount:children.length
   };
 }
+async function recordActivity(env,event){
+  if(!env?.DB)return;
+  const action=String(event?.action||"unknown").slice(0,80);
+  const entityType=String(event?.entityType||"system").slice(0,40);
+  const entityId=event?.entityId?String(event.entityId).slice(0,80):null;
+  const summary=String(event?.summary||"").slice(0,240);
+  let metadata="{}";
+  try{
+    const raw=JSON.stringify(event?.metadata&&typeof event.metadata==="object"?event.metadata:{});
+    if(raw&&raw.length<=1800)metadata=raw;
+  }catch{}
+  try{
+    await env.DB.prepare(
+      "INSERT INTO social_activity_log(id,actor,action,entity_type,entity_id,summary,metadata_json) VALUES(?,?,?,?,?,?,?)"
+    ).bind(uuid(),"admin_api",action,entityType,entityId,summary,metadata).run();
+  }catch(_error){}
+}
+async function createAdminNotification(env,notification){
+  if(!env?.DB)return;
+  const type=String(notification?.type||"info").slice(0,60);
+  const title=String(notification?.title||"GlowRush Social").slice(0,120);
+  const message=String(notification?.message||"").slice(0,320);
+  const entityType=notification?.entityType?String(notification.entityType).slice(0,40):null;
+  const entityId=notification?.entityId?String(notification.entityId).slice(0,80):null;
+  let metadata="{}";
+  try{
+    const raw=JSON.stringify(notification?.metadata&&typeof notification.metadata==="object"?notification.metadata:{});
+    if(raw&&raw.length<=1200)metadata=raw;
+  }catch{}
+  try{
+    await env.DB.prepare(
+      "INSERT INTO social_notifications(id,notification_type,title,message,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?,?)"
+    ).bind(uuid(),type,title,message,entityType,entityId,metadata).run();
+  }catch(_error){}
+}
+async function listActivity(url,env){
+  const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)||50));
+  const offset=Math.min(5000,Math.max(0,Number(url.searchParams.get("offset")||0)||0));
+  const result=await env.DB.prepare(
+    "SELECT id,actor,action,entity_type,entity_id,summary,metadata_json,created_at FROM social_activity_log ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?"
+  ).bind(limit,offset).all();
+  const entries=(result.results||[]).map(row=>{
+    let metadata={};try{metadata=JSON.parse(row.metadata_json||"{}")}catch{}
+    return {...row,metadata};
+  });
+  return json({ok:true,entries,limit,offset,hasMore:entries.length===limit});
+}
+async function listAdminNotifications(url,env){
+  const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||30)||30));
+  const offset=Math.min(5000,Math.max(0,Number(url.searchParams.get("offset")||0)||0));
+  const unreadOnly=url.searchParams.get("unread")==="1";
+  const where=unreadOnly?"WHERE read_at IS NULL":"";
+  const [items,count]=await Promise.all([
+    env.DB.prepare(
+      "SELECT id,notification_type,title,message,entity_type,entity_id,metadata_json,read_at,created_at FROM social_notifications "+
+      where+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?"
+    ).bind(limit,offset).all(),
+    env.DB.prepare("SELECT COUNT(*) AS unread_count FROM social_notifications WHERE read_at IS NULL").first()
+  ]);
+  const notifications=(items.results||[]).map(row=>{
+    let metadata={};try{metadata=JSON.parse(row.metadata_json||"{}")}catch{}
+    return {...row,metadata,unread:!row.read_at};
+  });
+  return json({ok:true,notifications,unreadCount:Number(count?.unread_count||0),limit,offset,hasMore:notifications.length===limit});
+}
+async function markNotificationRead(notificationId,env){
+  const result=await env.DB.prepare(
+    "UPDATE social_notifications SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE id=?"
+  ).bind(notificationId).run();
+  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"notification_not_found"},404);
+  const count=await env.DB.prepare("SELECT COUNT(*) AS unread_count FROM social_notifications WHERE read_at IS NULL").first();
+  return json({ok:true,read:true,unreadCount:Number(count?.unread_count||0)});
+}
+async function markAllNotificationsRead(env){
+  const result=await env.DB.prepare("UPDATE social_notifications SET read_at=CURRENT_TIMESTAMP WHERE read_at IS NULL").run();
+  return json({ok:true,updated:Number(result.meta?.changes||0),unreadCount:0});
+}
+
 async function generateCaption(request,env){
   let input;
   try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
@@ -1306,6 +1384,11 @@ export default {
         if (request.method === "POST" && url.pathname === "/admin/ai/caption") {
           return await generateCaption(request,env);
         }
+        if(request.method==="GET"&&url.pathname==="/admin/activity")return await listActivity(url,env);
+        if(request.method==="GET"&&url.pathname==="/admin/notifications")return await listAdminNotifications(url,env);
+        if(request.method==="POST"&&url.pathname==="/admin/notifications/read-all")return await markAllNotificationsRead(env);
+        const notificationMatch=url.pathname.match(/^\\/admin\\/notifications\\/([0-9a-f-]{36})\\/read$/i);
+        if(notificationMatch&&request.method==="PUT")return await markNotificationRead(notificationMatch[1],env);
         if (request.method === "GET" && url.pathname === "/admin/analytics") {
           return await getInstagramAnalytics(url, env);
         }
