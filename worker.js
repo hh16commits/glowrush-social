@@ -1225,15 +1225,14 @@ async function publishDraft(postId, env) {
     if (!published.id) throw new Error("Meta did not return the published media ID.");
     outcome = "published";
     responseSummary = "instagram_media_id:" + String(published.id);
-    await recordActivity(env,{action:"post.published",entityType:"post",entityId:postId,summary:"Публикация успешно отправлена в Instagram",metadata:{postType:post.post_type}});
-    await createAdminNotification(env,{type:"post.published",title:"Публикация опубликована",message:"Пост GlowRush успешно опубликован в Instagram.",entityType:"post",entityId:postId});
-
     await env.DB.prepare(
       "UPDATE social_post_targets SET external_post_id=?, status='published', published_at=CURRENT_TIMESTAMP, error_message=NULL, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
     ).bind(String(published.id), post.target_id, lockToken).run();
     await env.DB.prepare(
       "UPDATE social_posts SET status='published', published_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=?"
     ).bind(postId).run();
+    await recordActivity(env,{action:"post.published",entityType:"post",entityId:postId,summary:"Публикация успешно отправлена в Instagram",metadata:{postType:post.post_type}});
+    await createAdminNotification(env,{type:"post.published",title:"Публикация опубликована",message:"Пост GlowRush успешно опубликован в Instagram.",entityType:"post",entityId:postId});
 
     return json({
       ok: true, published: true, postId,
