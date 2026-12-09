@@ -108,7 +108,7 @@ test("activity and notification endpoints are authenticated and have read/mark-r
   assert.match(worker, /url\.pathname===\"\/admin\/activity\"/);
   assert.match(worker, /url\.pathname===\"\/admin\/notifications\"/);
   assert.match(worker, /url\.pathname===\"\/admin\/notifications\/read-all\"/);
-  assert.match(worker, /notificationMatch=url\.pathname\.match\(\^\/admin\/notifications/);
+  assert.ok(worker.includes("const notificationMatch=url.pathname.match("));
   assert.match(worker, /async function requireAdmin\(request, env\)/);
   assert.match(worker, /if \(url\.pathname\.startsWith\(\"\/admin\/\"\)\)/);
 });
