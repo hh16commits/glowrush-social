@@ -537,6 +537,13 @@ async function getGlowRushProduct(productId,locale="ru"){
 async function generateCaption(request,env){
   let input;
   try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  let catalogProduct=null;
+  if(input&&typeof input.productId==="string"){
+    catalogProduct=await getGlowRushProduct(input.productId,input.language||"ru");
+    if(!catalogProduct)return json({ok:false,error:"catalog_product_not_found",message:"Товар не найден в актуальном каталоге GlowRush."},404);
+    input={...input,productName:catalogProduct.brand?catalogProduct.brand+" "+catalogProduct.name:catalogProduct.name,
+      details:[catalogProduct.shortDescription,String(input.details||"").trim()].filter(Boolean).join("\n").slice(0,1500)};
+  }
   const normalized=normalizeCaptionRequest(input);
   if(!normalized.ok){
     const messages={
@@ -561,7 +568,7 @@ async function generateCaption(request,env){
     });
     const parsed=normalizeCaptionModelOutput(result,normalized.value.format);
     if(!parsed.ok)return json({ok:false,error:"ai_response_invalid",message:"Модель вернула пустой или некорректный текст. Попробуйте ещё раз."},502);
-    await recordActivity(env,{action:"ai.caption.generated",entityType:"ai_caption",summary:"Создана подпись с помощью AI",metadata:{language:normalized.value.language,format:normalized.value.format,tone:normalized.value.tone,model:"@cf/zai-org/glm-4.7-flash"}});
+    await recordActivity(env,{action:"ai.caption.generated",entityType:"ai_caption",summary:"Создана подпись с помощью AI",metadata:{language:normalized.value.language,format:normalized.value.format,tone:normalized.value.tone,model:"@cf/zai-org/glm-4.7-flash",productId:catalogProduct?.id||null}});
     return json({
       ok:true,
       model:"@cf/zai-org/glm-4.7-flash",
@@ -570,7 +577,8 @@ async function generateCaption(request,env){
       generatedAt:new Date().toISOString(),
       caption:parsed.value.caption,
       hashtags:parsed.value.hashtags,
-      storyOverlay:parsed.value.storyOverlay
+      storyOverlay:parsed.value.storyOverlay,
+      catalogProduct:catalogProduct?{id:catalogProduct.id,name:catalogProduct.name,brand:catalogProduct.brand,productUrl:catalogProduct.productUrl}:null
     });
   }catch(_error){
     return json({ok:false,error:"ai_generation_failed",message:"Не удалось создать подпись. Проверьте доступность Workers AI и повторите попытку."},502);
