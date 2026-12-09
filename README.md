@@ -41,7 +41,7 @@ The admin studio includes a month view in the `Календарь` workspace. It
 
 The admin studio includes a live Instagram analytics workspace with 7-, 30-, and 90-day ranges. The protected `GET /admin/analytics?days=30` endpoint reads account insights and the latest eight media items directly from Meta Graph API v27.0. Account summary metrics include reach, views, accounts engaged, and total interactions; a daily series powers the trend chart. Media results are ranked by total interactions and include an engagement rate calculated as `total_interactions / reach × 100`.
 
-Analytics are fetched on demand and are not stored in D1. This avoids treating an incomplete local publishing history as the full Instagram account history. If Meta does not provide a range-level reach value, the dashboard does not sum daily reach values, because the same account may be reached on more than one day. Views and interactions may be summed from the daily series when a range-level response is unavailable.
+Core analytics and content insights are fetched on demand from Meta. Daily account observations are also stored in `social_analytics_daily_snapshots` and merged with live daily data to preserve a rolling history between requests. Snapshot upserts are limited to once per hour per Instagram account and date; history begins accumulating only after this feature is deployed, so it is not a backfill of older data beyond what Meta currently returns. If Meta does not provide a range-level reach value, the dashboard does not sum daily reach values, because the same account may be reached on more than one day. Views, accounts engaged and total interactions may be summed from daily observations when a range-level response is unavailable.
 
 The connected Meta app and token must have the Instagram Insights permission required by the app's authentication flow (for example, `instagram_manage_insights` or `instagram_business_manage_insights`). The account must be eligible for Instagram Professional Insights. The dashboard uses `views`, not the deprecated `impressions` or `plays` metrics. See [Meta Insights API overview](https://developers.facebook.com/docs/insights/overview), [IG User Insights v27.0](https://developers.facebook.com/docs/graph-api/reference/shadow-ig-user/insights), and [Meta Graph API changelog](https://developers.facebook.com/docs/graph-api/changelog/v27.0).
 
@@ -77,6 +77,12 @@ The reconciliation endpoints are admin-only:
 - `POST /admin/posts/:id/reconcile` with JSON `{"mediaId":"<verified Instagram media ID>"}` — confirm one selected item.
 
 The latest-50-media lookup is intentionally bounded. If the post is older than the account's latest 50 items, the endpoint may not find it; do not interpret that as proof that publishing failed.
+
+## GlowRush Social 2.0 modules
+
+The isolated Social 2.0 branch adds Calendar 2.0 (month/week/day), a searchable media library, Instagram grid preview, a server-side AI caption assistant, and a separate Carousel/Stories planner. Carousel and Story plans remain planning records and are not automatically published by the existing photo/Reels scheduler. The activity log and notification inbox record supported administrative and publishing events. Until individual admin authentication exists, activity events identify the shared admin credential as `admin_api`, not a specific person.
+
+The 2.0 D1 migrations are additive: `0002_media_library.sql`, `0003_carousel_stories_planner.sql`, `0004_activity_notifications.sql`, and `0005_analytics_snapshots.sql`. The staging environment uses its own isolated D1/R2/Worker resources and must not be pointed at Production. Review each migration against the live database and back up Production before any eventual Production rollout.
 
 ### D1 migration
 The dedicated Wrangler migration directory is `db/migrations` (the historical schema snapshot in `migrations/` is documentation only). Migration `0001_publish_safety.sql` adds the lease, attempt-count, and ambiguous-result fields required by the current Worker.

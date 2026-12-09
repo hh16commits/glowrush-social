@@ -71,7 +71,7 @@ class FakeElement {
   replaceChildren(...children) { this.children = [...children]; }
 }
 
-function calendarHarness({ timeZone = "UTC", posts = [], offset = 0 } = {}) {
+function calendarHarness({ timeZone = "UTC", posts = [], offset = 0, mode = "month" } = {}) {
   const previousTimeZone = process.env.TZ;
   process.env.TZ = timeZone;
   try {
@@ -83,7 +83,7 @@ function calendarHarness({ timeZone = "UTC", posts = [], offset = 0 } = {}) {
     }
 
     const ids = [
-      "calendarGrid", "calendarMonth", "calendarCount",
+      "calendarGrid", "calendarMonth", "calendarCount", "calendarWeekdays",
       "calendarPrev", "calendarNext", "calendarToday"
     ];
     const elements = new Map(ids.map(id => [id, new FakeElement()]));
@@ -99,6 +99,7 @@ function calendarHarness({ timeZone = "UTC", posts = [], offset = 0 } = {}) {
       $: id => elements.get(id),
       posts,
       calendarOffset: offset,
+      calendarViewMode: mode,
       document: { createElement: () => new FakeElement() },
       Date: FixedDate,
       Intl,
@@ -237,4 +238,87 @@ test("calendar status resolution preserves exceptional target states", () => {
   assert.match(eventFor(calendar, "failed-post").event.className, /failed/);
   assert.match(eventFor(calendar, "publishing-post").event.className, /publishing/);
   assert.match(eventFor(calendar, "review-post").event.className, /unknown/);
+});
+
+test("week view renders seven days with 24 Tashkent time slots", () => {
+  const posts = [{
+    id: "week-reel", caption: "week-view-reel", post_type: "reel",
+    status: "scheduled", target_status: "pending",
+    scheduled_at: "2027-01-02T07:00:00.000Z",
+    created_at: "2026-12-31T08:00:00.000Z"
+  }];
+  const calendar = calendarHarness({ posts, mode: "week" });
+  assert.match(calendar.month, /янв/);
+  assert.match(calendar.count, /1 материалов за неделю/);
+  assert.equal(calendar.cells.length, 200);
+  assert.equal(calendar.elements.get("calendarWeekdays").hidden, true);
+  const event = calendar.cells.flatMap(slot => slot.children).find(child =>
+    child.textContent.includes("week-view-reel")
+  );
+  assert.ok(event);
+  assert.match(event.className, /calendar-time-event/);
+});
+
+test("day view renders a single 24-hour timeline", () => {
+  const posts = [{
+    id: "day-photo", caption: "day-view-photo", post_type: "image",
+    status: "draft", target_status: "pending",
+    created_at: "2027-01-01T08:00:00.000Z"
+  }];
+  const calendar = calendarHarness({ posts, mode: "day" });
+  assert.match(calendar.month.toLowerCase(), /пятниц/);
+  assert.match(calendar.count, /1 материалов за день/);
+  assert.equal(calendar.cells.length, 50);
+  assert.equal(calendar.elements.get("calendarWeekdays").hidden, true);
+  const event = calendar.cells.flatMap(slot => slot.children).find(child =>
+    child.textContent.includes("day-view-photo")
+  );
+  assert.ok(event);
+  assert.match(event.className, /calendar-time-event/);
+});
+
+test("calendar date conversion and demo drag-and-drop use Tashkent UTC+5", async () => {
+  const script = readDashboardScript();
+  const converter = functionSource(script, "function calendarTashkentIso(");
+  const safeGuard = functionSource(script, "function canManagePost(");
+  const active = functionSource(script, "function activePosts()");
+  const move = functionSource(script, "async function calendarMovePost(");
+  const context = {
+    Date,
+    Intl,
+    Number,
+    String,
+    Set,
+    demoPosts: [{
+      id: "demo-drag",
+      caption: "demo-drag-caption",
+      post_type: "reel",
+      status: "scheduled",
+      target_status: "pending",
+      scheduled_at: "2027-01-02T07:00:00.000Z",
+      created_at: "2027-01-01T08:00:00.000Z",
+      isDemo: true
+    }],
+    posts: [],
+    trialMode: true,
+    calendarMoveIds: new Set(),
+    renderStats() {},
+    renderHistory() {},
+    renderCalendar() {},
+    notify() {},
+    say() {}
+  };
+  new vm.Script(
+    converter + "\n" + safeGuard + "\n" + active +
+    "\nconst calendarMoveIds = new Set();" + "\n" + move
+  ).runInNewContext(context);
+  const iso = vm.runInNewContext(
+    "calendarTashkentIso('2027-01-03',14,30)", context
+  );
+  assert.equal(iso, "2027-01-03T09:30:00.000Z");
+  await vm.runInNewContext(
+    "calendarMovePost('demo-drag','2027-01-03',14)", context
+  );
+  assert.equal(context.demoPosts[0].scheduled_at, "2027-01-03T09:00:00.000Z");
+  assert.equal(context.demoPosts[0].status, "scheduled");
 });
