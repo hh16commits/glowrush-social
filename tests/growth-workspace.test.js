@@ -8,6 +8,7 @@ const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 const growthSource = readFileSync(new URL("../growth-workspace.js", import.meta.url), "utf8");
 import {
   normalizeAdminInvite,
+  normalizeAdminRoleUpdate,
   normalizeCampaign,
   normalizeCompetitor,
   normalizeObservation,
@@ -30,6 +31,12 @@ test("admin invites validate identity and only allow supported staff roles", () 
   }).value, {
     name: "Content Manager", email: "editor@example.com", role: "editor"
   });
+});
+
+test("admin role updates accept only supported staff roles",()=>{
+  assert.equal(normalizeAdminRoleUpdate(null).error,"invalid_admin_role_update");
+  assert.equal(normalizeAdminRoleUpdate({role:"owner"}).error,"invalid_admin_role");
+  assert.deepEqual(normalizeAdminRoleUpdate({role:"approver"}).value,{role:"approver"});
 });
 
 test("campaigns validate date order, integer UZS budget and status", () => {
@@ -170,6 +177,9 @@ test("admin route policy enforces the owner, admin, editor, approver and viewer 
   const cases=[
     ["owner","DELETE","/admin/team/"+id,true],
     ["owner","POST","/admin/posts/"+id+"/publish",true],
+    ["owner","PUT","/admin/team/"+id,true],
+    ["admin","PUT","/admin/team/"+id,false],
+    ["editor","PUT","/admin/team/"+id,false],
     ["admin","GET","/admin/team",true],
     ["admin","POST","/admin/team",false],
     ["admin","POST","/admin/posts/"+id+"/publish",true],

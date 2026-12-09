@@ -1,7 +1,7 @@
 import { isSupportedVideoHeader } from "./video-validation.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput } from "./caption-assistant.js";
-import { canAccessAdminRoute, normalizeAdminInvite, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct } from "./growth-workspace.js";
+import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct } from "./growth-workspace.js";
 const PWA_MANIFEST = "{\"id\":\"/\",\"name\":\"GlowRush Social\",\"short_name\":\"GlowRush\",\"description\":\"Планирование и автопубликация контента GlowRush в Instagram\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"display_override\":[\"standalone\",\"minimal-ui\"],\"orientation\":\"portrait\",\"background_color\":\"#fff6fa\",\"theme_color\":\"#d94387\",\"categories\":[\"business\",\"productivity\",\"social\"],\"icons\":[{\"src\":\"/icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"},{\"src\":\"/icon.svg\",\"sizes\":\"192x192\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"},{\"src\":\"/icon.svg\",\"sizes\":\"512x512\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"}]}";
 const PWA_SERVICE_WORKER = "const CACHE=\"glowrush-social-shell-v2\";\nconst SHELL=[\"/\",\"/manifest.webmanifest\",\"/icon.svg\"];\nself.addEventListener(\"install\",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));\nself.addEventListener(\"activate\",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(\"glowrush-social-\")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\nself.addEventListener(\"fetch\",e=>{const r=e.request,u=new URL(r.url);if(r.method!==\"GET\"||u.origin!==self.location.origin)return;if(u.pathname.startsWith(\"/admin/\")||u.pathname.startsWith(\"/media/\")||u.pathname===\"/health\")return;if(SHELL.includes(u.pathname)){e.respondWith(fetch(r).then(x=>{caches.open(CACHE).then(c=>c.put(r,x.clone()));return x;}).catch(()=>caches.match(r).then(x=>x||caches.match(\"/\"))));}});";
 const PWA_ICON = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\"><defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop stop-color=\"#f78fbd\"/><stop offset=\"1\" stop-color=\"#cf287d\"/></linearGradient></defs><rect width=\"512\" height=\"512\" rx=\"116\" fill=\"url(#g)\"/><circle cx=\"256\" cy=\"256\" r=\"174\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".25\" stroke-width=\"12\"/><path d=\"M346 176c-24-25-55-38-92-38-76 0-132 54-132 130 0 77 57 131 134 131 39 0 70-11 96-35v-91H248v54h44v12c-10 8-23 12-39 12-43 0-72-33-72-83 0-49 29-82 72-82 23 0 42 8 58 24z\" fill=\"#fff\"/><path d=\"M366 110l10 30 30 10-30 10-10 30-10-30-30-10 30-10z\" fill=\"#fff\"/></svg>";
@@ -706,6 +706,19 @@ async function createTeamMember(request,env){
   await recordActivity(env,{actor:identity.name||identity.actor,action:"team.member.created",entityType:"admin",entityId:id,summary:"Добавлен участник команды",metadata:{role:v.role}});
   return json({ok:true,member:{id,name:v.name,email:v.email,role:v.role,keyPrefix:prefix},token,warning:"Ключ показывается только один раз. Скопируйте его сейчас."},201);
 }
+async function updateTeamMember(request,memberId,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizeAdminRoleUpdate(input);if(!normalized.ok)return json({ok:false,error:normalized.error},400);
+  const current=await env.DB.prepare("SELECT id,name,email,role,revoked_at FROM social_admin_users WHERE id=? LIMIT 1").bind(memberId).first();
+  if(!current||current.revoked_at)return json({ok:false,error:"team_member_not_found"},404);
+  if(current.role===normalized.value.role)return json({ok:true,changed:false,member:{id:current.id,name:current.name,email:current.email,role:current.role}});
+  const result=await env.DB.prepare("UPDATE social_admin_users SET role=? WHERE id=? AND revoked_at IS NULL").bind(normalized.value.role,memberId).run();
+  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"team_member_not_found"},404);
+  const identity=adminContext(request);
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"team.member.role_updated",entityType:"admin",entityId:memberId,summary:"Изменена роль участника команды",metadata:{from:current.role,to:normalized.value.role}});
+  return json({ok:true,changed:true,member:{id:current.id,name:current.name,email:current.email,role:normalized.value.role}});
+}
+
 async function revokeTeamMember(memberId,request,env){
   const identity=adminContext(request);
   const result=await env.DB.prepare("UPDATE social_admin_users SET revoked_at=COALESCE(revoked_at,CURRENT_TIMESTAMP) WHERE id=? AND revoked_at IS NULL").bind(memberId).run();
@@ -746,9 +759,13 @@ async function reviewApproval(request,requestId,env){
 
 async function listCampaigns(env){
   const result=await env.DB.prepare(
-    "SELECT c.*,COUNT(cp.post_id) AS post_count FROM social_campaigns c LEFT JOIN social_campaign_posts cp ON cp.campaign_id=c.id GROUP BY c.id ORDER BY CASE c.status WHEN 'active' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END,c.created_at DESC LIMIT 100"
+    "SELECT c.*,COUNT(cp.post_id) AS post_count,(SELECT json_group_array(json_object('id',p.id,'caption',p.caption,'status',p.status,'post_type',p.post_type)) FROM social_campaign_posts cpx JOIN social_posts p ON p.id=cpx.post_id WHERE cpx.campaign_id=c.id) AS linked_posts_json FROM social_campaigns c LEFT JOIN social_campaign_posts cp ON cp.campaign_id=c.id GROUP BY c.id ORDER BY CASE c.status WHEN 'active' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END,c.created_at DESC LIMIT 100"
   ).all();
-  return json({ok:true,campaigns:result.results||[]});
+  const campaigns=(result.results||[]).map(row=>{
+    let linkedPosts=[];try{linkedPosts=JSON.parse(row.linked_posts_json||"[]")}catch{}
+    return {...row,linked_posts:Array.isArray(linkedPosts)?linkedPosts:[]};
+  });
+  return json({ok:true,campaigns});
 }
 async function createCampaign(request,env){
   let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
@@ -804,9 +821,13 @@ async function unlinkCampaignPost(campaignId,postId,env){
 
 async function listCompetitors(env){
   const result=await env.DB.prepare(
-    "SELECT c.*,COUNT(o.id) AS observation_count,MAX(o.observed_at) AS last_observed_at FROM social_competitors c LEFT JOIN social_competitor_observations o ON o.competitor_id=c.id GROUP BY c.id ORDER BY c.created_at DESC LIMIT 100"
+    "SELECT c.*,COUNT(o.id) AS observation_count,MAX(o.observed_at) AS last_observed_at,(SELECT json_group_array(json_object('id',recent.id,'content_url',recent.content_url,'note',recent.note,'public_likes',recent.public_likes,'public_comments',recent.public_comments,'public_views',recent.public_views,'observed_at',recent.observed_at)) FROM (SELECT id,content_url,note,public_likes,public_comments,public_views,observed_at FROM social_competitor_observations WHERE competitor_id=c.id ORDER BY observed_at DESC LIMIT 8) recent) AS observations_json FROM social_competitors c LEFT JOIN social_competitor_observations o ON o.competitor_id=c.id GROUP BY c.id ORDER BY c.created_at DESC LIMIT 100"
   ).all();
-  return json({ok:true,competitors:result.results||[]});
+  const competitors=(result.results||[]).map(row=>{
+    let observations=[];try{observations=JSON.parse(row.observations_json||"[]")}catch{}
+    return {...row,observations:Array.isArray(observations)?observations:[]};
+  });
+  return json({ok:true,competitors});
 }
 async function createCompetitor(request,env){
   let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
@@ -1829,6 +1850,7 @@ export default {
         if(request.method==="GET"&&url.pathname==="/admin/team")return await listTeamMembers(env);
         if(request.method==="POST"&&url.pathname==="/admin/team")return await createTeamMember(request,env);
         const teamMatch=url.pathname.match(/^\/admin\/team\/([0-9a-f-]{36})$/i);
+        if(teamMatch&&request.method==="PUT")return await updateTeamMember(request,teamMatch[1],env);
         if(teamMatch&&request.method==="DELETE")return await revokeTeamMember(teamMatch[1],request,env);
 
         if(request.method==="GET"&&url.pathname==="/admin/approvals")return await listApprovals(env);

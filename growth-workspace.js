@@ -12,6 +12,13 @@ export function normalizeAdminInvite(input) {
   return {ok:true,value:{name,email:email||null,role}};
 }
 
+export function normalizeAdminRoleUpdate(input) {
+  if(!input||typeof input!=="object"||Array.isArray(input))return {ok:false,error:"invalid_admin_role_update"};
+  const role=typeof input.role==="string"?input.role:"";
+  if(!VALID_ROLES.has(role))return {ok:false,error:"invalid_admin_role"};
+  return {ok:true,value:{role}};
+}
+
 export function normalizeCampaign(input) {
   if(!input||typeof input!=="object"||Array.isArray(input))return {ok:false,error:"invalid_campaign"};
   const name=typeof input.name==="string"?input.name.trim():"";
