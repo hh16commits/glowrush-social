@@ -6,8 +6,8 @@ Status reviewed: 2026-12-09 (UTC+5)
 
 - Repository: hh16commits/glowrush-social
 - Default branch: main
-- Current main commit: 8f1b4d2b16ff626aa32421e3a6e79653ecf7501fb24342df0862dfdda360fdde
-- Latest verified CI: run #227 (48284122453), conclusion: success.
+- Current main source commit: 24bd8d51e212be68b6e0c758add02589eda8faf4d90180d027e3f74cefa13554
+- Latest verified CI for the Worker code: run #229 (48285327866), conclusion: success.
 - All current code changes are committed directly to main. No feature branch or open pull request is part of the workflow.
 
 ## Runtime architecture
@@ -41,7 +41,7 @@ Status reviewed: 2026-12-09 (UTC+5)
 - Feed, Reels and Story formats; content ideas, captions, tones, audience and CTA.
 - Selected products can be retrieved from the public GlowRush catalogue; only public name, brand and short description are passed as product facts.
 - Prompts prohibit invented ingredients, medical effects, certifications, clinical claims, price, discount, stock and delivery promises.
-- Workers AI inference is metered; a live inference has not yet been validated in the current Staging build.
+- Workers AI inference is metered; a live inference has not yet been validated in Staging because no admin key is configured.
 
 ### Growth Hub — inside the same dashboard
 - Individual staff identities and bearer keys; only SHA-256 hashes and short prefixes are stored.
@@ -65,7 +65,7 @@ Status reviewed: 2026-12-09 (UTC+5)
 
 ## Automated verification
 
-- GitHub Actions run #227 / 48284122453 passed on current main commit.
+- GitHub Actions run #229 / 48285327866 passed on source commit 24bd8d51e212be68b6e0c758add02589eda8faf4d90180d027e3f74cefa13554.
 - npm run check passed.
 - npm test passed, including Growth Hub normalization, AI prompt constraints, catalogue sanitization, migration alignment and role permission matrix.
 - No open pull request is required; development proceeds directly on main.
@@ -77,7 +77,8 @@ Resources:
 - D1: glowrush-social-staging-db
 - R2: glowrush-social-staging-media
 - Config: wrangler.staging.jsonc
-- Staging Worker has DB, MEDIA and AI bindings; no Cron trigger.
+- Staging Worker has DB, MEDIA, AI and `PUBLIC_ORIGIN` bindings; no Cron trigger.
+- Staging URL: https://glowrush-social-staging.hh1676443.workers.dev
 - workers.dev subdomain is enabled; Preview URLs are disabled.
 
 Staging D1 migration history:
@@ -90,11 +91,15 @@ Staging D1 migration history:
 
 Migration 0006 was applied successfully to Staging on 2026-12-09 at 10:42 UTC+5. It created the team, approval, campaign, competitor, hashtag and recycling schema. The migration file in db/migrations matches db/staging-migrations byte-for-byte.
 
+Staging deployment (2026-12-09 10:51:41 UTC):
+- Worker deployment ID: `db694d2c-230a-4961-8c2c-81cb5b6ab5ed`.
+- Active version ID: `58b5725c-7cf9-4ded-80a9-8aca112327a7` at 100% Staging traffic.
+- Deployed source commit: `24bd8d51e212be68b6e0c758add02589eda8faf4d90180d027e3f74cefa13554`.
+- The staging-only `PUBLIC_ORIGIN` points to the Staging workers.dev hostname; Production still uses its existing default origin.
+
 Staging runtime limitations:
-- Last deployed Staging Worker version was created 2026-12-09T09:20:01Z, before the Growth Hub code changes later committed to main.
-- The Staging Worker has not yet been redeployed with current main.
-- No SOCIAL_ADMIN_API_KEY or SOCIAL_ADMIN_TOKEN is configured on Staging.
-- Authenticated API smoke tests and live Workers AI inference are therefore pending.
+- Staging Secrets list is empty: no SOCIAL_ADMIN_API_KEY, SOCIAL_ADMIN_TOKEN, META_SYSTEM_USER_ACCESS_TOKEN or Telegram credentials are configured.
+- The `/health` route therefore reports `meta_token_missing` and `adminTokenConfigured: false` by its current implementation; a live Workers AI inference and authenticated API smoke tests remain pending.
 - A Cloudflare API attempt to write the staging secret was blocked; no attempt was made to bypass the security control.
 
 ## Production — read-only audit
@@ -114,13 +119,12 @@ No Production D1 writes/migrations, R2 changes, secret reads or writes, Worker d
 
 ## Remaining release sequence
 
-1. Configure a unique Staging admin secret through Cloudflare Dashboard (do not reuse Production credentials).
-2. Deploy current main code to Staging, preserving Staging-only DB/R2/AI bindings and no Cron.
-3. Run authenticated smoke tests for team roles, approvals, campaigns, competitors, hashtags, content recycling, media, calendar, planner and analytics.
-4. Test one Workers AI request on Staging and inspect metered usage.
-5. Verify Meta API permissions and responses for Instagram Grid and Insights.
-6. For Production release: back up Production D1, review migrations 0002–0006 against live schema, apply in order, verify all tables/columns/indexes, then deploy current main with the Production bindings and existing secrets.
-7. Keep Production Cron unchanged and do not create or publish test Instagram content during smoke tests.
-8. Treat Facebook/Threads publishing and automated Carousel/Stories publishing as separate future integrations requiring permission and behavior verification.
+1. Configure a unique Staging admin secret through Cloudflare Dashboard (do not reuse Production credentials); configure separate Meta credentials only if Meta integration tests are required.
+2. Run authenticated smoke tests for team roles, approvals, campaigns, competitors, hashtags, content recycling, media, calendar, planner and analytics.
+3. Test one Workers AI request on Staging and inspect metered usage.
+4. Verify Meta API permissions and responses for Instagram Grid and Insights.
+5. For Production release: back up Production D1, review migrations 0002–0006 against live schema, apply in order, verify all tables/columns/indexes, then deploy current main with the Production bindings and existing secrets.
+6. Keep Production Cron unchanged and do not create or publish test Instagram content during smoke tests.
+7. Treat Facebook/Threads publishing and automated Carousel/Stories publishing as separate future integrations requiring permission and behavior verification.
 
 Never apply db/staging-migrations/0001_staging_baseline.sql to Production. Never copy Production credentials or tokens into Staging. Production rollout requires explicit approval.
