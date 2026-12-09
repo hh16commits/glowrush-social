@@ -59,7 +59,7 @@ test("scheduler skips targets with ambiguous publish outcomes", () => {
 });
 
 test("content plan labels ambiguous publish outcomes for manual review", () => {
-  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8") + "\n" + DASHBOARD_HTML;
   assert.match(worker, /Нужна ручная проверка · не повторять/);
 });
 
@@ -75,9 +75,9 @@ test("manual reconciliation only accepts a verified media item from the connecte
 });
 
 test("reconciliation UI requires a human to inspect and confirm the Instagram permalink", () => {
-  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8") + "\n" + DASHBOARD_HTML;
   assert.match(worker, /Сверить Instagram/);
-  assert.match(worker, /Подтверждаете, что это именно публикация GlowRush/);
+  assert.match(worker, /Подтверждаете, что открыли ссылку/);
 });
 
 test("publish_unknown is persisted before calling Instagram media_publish", () => {
