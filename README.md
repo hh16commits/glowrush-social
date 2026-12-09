@@ -122,3 +122,29 @@ Deleting a scheduled item removes its post and target records from D1 but delibe
 ### Local trial mode
 
 The **Пробный режим** button switches the studio into a local-only demo workspace with sample drafts and scheduled items. It allows users to test the responsive interface, editor, media previews, calendar, duplicate, edit and delete flows without uploading files, calling admin APIs, changing D1, or publishing to Instagram. Demo records and preview media stay in browser memory and are discarded when trial mode is exited or the page is reloaded.
+
+
+## Growth Hub — unified team and marketing workspace
+
+The Growth Hub is part of the existing GlowRush Social dashboard (not a separate app). It combines the following authenticated capabilities:
+
+- **Team access:** the master administrative key is the owner identity. Additional staff receive random individual bearer keys; only SHA-256 hashes and a short key prefix are stored. A new key is returned once on creation and can be revoked by the owner. Roles are `admin`, `editor`, `approver`, and `viewer`.
+- **Approval workflow:** content created by an editor is stored as a draft with `approval_status='pending'`; it is not eligible for direct publishing or Cron. An approver or administrator can approve or return the item. An editor can revise pending/returned drafts and resubmit them. Existing posts receive `approved` by the additive migration default.
+- **AI Content Studio:** creates six content ideas for Feed, Reels and Stories in Russian, Uzbek Latin or English. It can use a product ID from the live GlowRush catalogue APIs. Only the product's public name, brand and short description are supplied to the model. The assistant must not invent ingredients, medical effects, certifications, prices, discounts, stock or delivery promises.
+- **Campaign manager:** create, edit, archive and link existing posts to campaigns. Budgets are stored as integer UZS values. Campaign links do not change post publishing state.
+- **Competitor tracker:** stores public profile links and manually recorded observations. It does not scrape private data or automatically harvest Instagram profiles.
+- **Hashtag library:** create, edit, reuse and delete saved hashtag sets. The usage count measures copies requested from this library; it is not a hashtag reach or conversion metric.
+- **Schedule insights:** ranks weekday/hour buckets by the number of already published posts, using Asia/Tashkent time. It does not claim to predict engagement or guarantee reach; confidence is labelled according to sample volume.
+- **Content recycling:** creates a new draft from a previously published post while retaining the original media reference. The original publication is unchanged. Editors' recycled items require approval.
+- **Telegram notifications:** can send publish outcome messages when both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are configured as Worker Secrets. They are optional and must never be committed to the repository.
+- **Platform readiness:** the dashboard reports connected Facebook and Threads channel records where present, but this build does not claim automated Facebook or Threads publishing. Each requires separate Meta permission and API-behavior validation.
+
+### Growth Hub migration
+
+The additive migration `0006_growth_workspace.sql` is mirrored byte-for-byte in `db/migrations` and `db/staging-migrations`. It adds per-admin identities, approval state and requests, campaign data, manual competitor observations, hashtag sets and content recycling history. Existing posts default to approved for backwards compatibility. It does not delete or rewrite existing post/media records.
+
+### Release prerequisites
+
+The new Worker code requires Production D1 migration `0006_growth_workspace.sql` before deployment. At the last read-only audit, Production had only `0001_publish_safety.sql` applied; therefore do not deploy the new Worker until the additive Production migrations `0002` through `0006` have been reviewed, backed up, applied in order and verified. Staging D1 currently has migrations `0001` through `0005`; apply and verify staging migration `0006` before deploying the latest code to Staging. The staging Worker still has no separate admin secret, and authenticated staging tests remain pending.
+
+The latest repository changes are on `main`. CI runs syntax checks and the Node test suite; it does not deploy Worker code or apply D1 migrations. Production D1, R2, secrets, Cron and Instagram content must remain untouched until an explicit production-release approval.
