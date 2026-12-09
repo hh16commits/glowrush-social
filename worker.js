@@ -403,6 +403,24 @@ async function uploadMedia(request, env) {
   }, 201);
 }
 
+function canEditPost(post){
+  return !!post&&["draft","scheduled"].includes(post.status)&&
+    ["pending","failed"].includes(post.target_status)&&
+    !post.external_post_id&&!post.publish_lock_token&&!post.publish_lock_expires_at;
+}
+function validateSchedule(value){
+  if(value===undefined||value===null||value==="")return {ok:true,status:"draft",scheduledAt:null};
+  const scheduled=new Date(value);
+  if(Number.isNaN(scheduled.getTime()))return {ok:false,error:"invalid_scheduled_at"};
+  if(scheduled.getTime()<Date.now()+60_000)return {ok:false,error:"scheduled_at_must_be_at_least_1_minute_in_future"};
+  return {ok:true,status:"scheduled",scheduledAt:scheduled.toISOString()};
+}
+function isSupportedPostMedia(postType,mimeType){
+  if(postType==="reel")return mimeType==="video/mp4"||mimeType==="video/quicktime";
+  if(postType==="image")return mimeType==="image/jpeg";
+  return false;
+}
+
 async function createDraft(request, env) {
   let input;
   try { input = await request.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400); }
@@ -450,6 +468,70 @@ async function createDraft(request, env) {
     post: { id: postId, type: postType, status: postStatus, scheduledAt, caption },
     target: { id: targetId, platform: "instagram", username: channel.username }
   }, 201);
+}
+
+async function updatePost(request, postId, env) {
+  let input;
+  try { input = await request.json(); } catch { return json({ ok:false,error:"invalid_json" },400); }
+  const current=await env.DB.prepare(
+    "SELECT p.id,p.caption,p.post_type,p.status,p.scheduled_at,t.id AS target_id,t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at,t.media_ids_json FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id WHERE p.id=? LIMIT 1"
+  ).bind(postId).first();
+  if(!current)return json({ok:false,error:"post_not_found"},404);
+  if(!canEditPost(current))return json({ok:false,error:"post_not_editable",message:"Only drafts and scheduled posts that have not started publishing can be edited."},409);
+
+  const caption=typeof input.caption==="string"?input.caption.trim():String(current.caption||"");
+  if(caption.length>2200)return json({ok:false,error:"caption_too_long",maxLength:2200},400);
+  const postType=input.postType===undefined?current.post_type:input.postType;
+  if(!["image","reel"].includes(postType))return json({ok:false,error:"invalid_post_type"},400);
+  const schedule=validateSchedule(input.scheduledAt);
+  if(!schedule.ok)return json({ok:false,error:schedule.error,message:schedule.error==="invalid_scheduled_at"?"Указана некорректная дата.":"Время публикации должно быть минимум на минуту позже текущего."},400);
+
+  let originalMediaIds=[];
+  try{originalMediaIds=JSON.parse(current.media_ids_json||"[]")}catch{return json({ok:false,error:"post_media_reference_invalid"},409)}
+  const existingMediaId=Array.isArray(originalMediaIds)?String(originalMediaIds[0]||""):"";
+  const mediaId=typeof input.mediaId==="string"&&input.mediaId.trim()?input.mediaId.trim():existingMediaId;
+  if(!mediaId)return json({ok:false,error:"media_id_required"},400);
+  const media=await env.DB.prepare("SELECT id,mime_type FROM social_media WHERE id=? LIMIT 1").bind(mediaId).first();
+  if(!media)return json({ok:false,error:"media_not_found"},404);
+  if(!isSupportedPostMedia(postType,media.mime_type)){
+    return json({ok:false,error:postType==="reel"?"reel_video_required":"jpeg_required"},415);
+  }
+
+  const nextMediaIds=JSON.stringify([mediaId]);
+  const results=await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE social_posts SET caption=?,post_type=?,status=?,scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','scheduled') AND EXISTS (SELECT 1 FROM social_post_targets t WHERE t.id=? AND t.post_id=social_posts.id AND t.status IN ('pending','failed') AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL)"
+    ).bind(caption,postType,schedule.status,schedule.scheduledAt,postId,current.target_id),
+    env.DB.prepare(
+      "UPDATE social_post_targets SET media_ids_json=?,container_id=NULL,status='pending',error_message=NULL WHERE id=? AND post_id=? AND status IN ('pending','failed') AND external_post_id IS NULL AND publish_lock_token IS NULL AND publish_lock_expires_at IS NULL AND EXISTS (SELECT 1 FROM social_posts p WHERE p.id=? AND p.status IN ('draft','scheduled'))"
+    ).bind(nextMediaIds,current.target_id,postId,postId)
+  ]);
+  const parentChanges=Number(results?.[0]?.meta?.changes||0);
+  const targetChanges=Number(results?.[1]?.meta?.changes||0);
+  if(parentChanges!==1||targetChanges!==1){
+    return json({ok:false,error:"post_edit_conflict",message:"Публикация уже изменила статус или начала отправляться. Обновите контент-план и проверьте её состояние."},409);
+  }
+  return json({ok:true,updated:true,post:{id:postId,caption,postType,status:schedule.status,scheduledAt:schedule.scheduledAt,mediaId}});
+}
+
+async function deletePost(postId, env) {
+  const current=await env.DB.prepare(
+    "SELECT p.id,p.status,t.id AS target_id,t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id WHERE p.id=? LIMIT 1"
+  ).bind(postId).first();
+  if(!current)return json({ok:false,error:"post_not_found"},404);
+  if(!canEditPost(current))return json({ok:false,error:"post_not_deletable",message:"Only drafts and scheduled posts that have not started publishing can be deleted."},409);
+  const results=await env.DB.batch([
+    env.DB.prepare(
+      "DELETE FROM social_post_targets WHERE id=? AND post_id=? AND status IN ('pending','failed') AND external_post_id IS NULL AND publish_lock_token IS NULL AND publish_lock_expires_at IS NULL AND EXISTS (SELECT 1 FROM social_posts p WHERE p.id=? AND p.status IN ('draft','scheduled'))"
+    ).bind(current.target_id,postId,postId),
+    env.DB.prepare(
+      "DELETE FROM social_posts WHERE id=? AND status IN ('draft','scheduled') AND NOT EXISTS (SELECT 1 FROM social_post_targets t WHERE t.post_id=social_posts.id)"
+    ).bind(postId)
+  ]);
+  if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1){
+    return json({ok:false,error:"post_delete_conflict",message:"Публикация изменила состояние и не была удалена. Обновите список."},409);
+  }
+  return json({ok:true,deleted:true,postId});
 }
 
 async function getReconcileCandidates(postId, env) {
@@ -523,7 +605,7 @@ async function confirmReconcile(request, postId, env) {
 
 async function publishDraft(postId, env) {
   const post = await env.DB.prepare(
-    "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, t.publish_lock_expires_at, c.external_account_id, c.username, m.id AS media_id, m.r2_key, m.mime_type, m.alt_text FROM social_posts p JOIN social_post_targets t ON t.post_id = p.id JOIN social_channels c ON c.id = t.channel_id JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') WHERE p.id = ? AND c.platform = 'instagram' LIMIT 1"
+    "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, p.scheduled_at, t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, t.publish_lock_expires_at, c.external_account_id, c.username, m.id AS media_id, m.r2_key, m.mime_type, m.alt_text FROM social_posts p JOIN social_post_targets t ON t.post_id = p.id JOIN social_channels c ON c.id = t.channel_id JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') WHERE p.id = ? AND c.platform = 'instagram' LIMIT 1"
   ).bind(postId).first();
 
   if (!post) return json({ ok: false, error: "post_not_found_or_missing_media" }, 404);
@@ -540,8 +622,8 @@ async function publishDraft(postId, env) {
 
   const lockToken = uuid();
   const claim = await env.DB.prepare(
-    "UPDATE social_post_targets SET status='publishing', publish_lock_token=?, publish_lock_expires_at=datetime('now','+5 minutes'), publish_attempt_count=publish_attempt_count+1, error_message=NULL WHERE id=? AND external_post_id IS NULL AND status IN ('pending','failed','publishing') AND (publish_lock_expires_at IS NULL OR datetime(publish_lock_expires_at) <= datetime('now'))"
-  ).bind(lockToken, post.target_id).run();
+    "UPDATE social_post_targets SET status='publishing', publish_lock_token=?, publish_lock_expires_at=datetime('now','+5 minutes'), publish_attempt_count=publish_attempt_count+1, error_message=NULL WHERE id=? AND external_post_id IS NULL AND media_ids_json=? AND status IN ('pending','failed','publishing') AND (publish_lock_expires_at IS NULL OR datetime(publish_lock_expires_at) <= datetime('now')) AND EXISTS (SELECT 1 FROM social_posts p WHERE p.id=social_post_targets.post_id AND p.status=? AND p.caption=? AND p.post_type=? AND p.scheduled_at IS ?)"
+  ).bind(lockToken, post.target_id, post.media_ids_json, post.post_status, post.caption, post.post_type, post.scheduled_at).run();
   if (Number(claim.meta?.changes || 0) !== 1) {
     return json({ ok: false, error: "publish_already_in_progress", message: "Another publishing attempt owns this post, or the post requires manual reconciliation.", postId }, 409);
   }
@@ -753,6 +835,10 @@ export default {
           return await createDraft(request, env);
         }
 
+        const postMatch = url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})$/i);
+        if (request.method === "PUT" && postMatch) return await updatePost(request, postMatch[1], env);
+        if (request.method === "DELETE" && postMatch) return await deletePost(postMatch[1], env);
+
         const reconcileMatch = url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})\/reconcile$/i);
         if (reconcileMatch && request.method === "GET") {
           return await getReconcileCandidates(reconcileMatch[1], env);
@@ -772,7 +858,7 @@ export default {
 
         if (request.method === "GET" && url.pathname === "/admin/posts") {
           const result = await env.DB.prepare(
-            "SELECT p.id, p.caption, p.post_type, p.status, p.scheduled_at, p.published_at, p.created_at, t.status AS target_status, t.external_post_id, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
+            "SELECT p.id, p.caption, p.post_type, p.status, p.scheduled_at, p.published_at, p.created_at, t.status AS target_status, t.external_post_id, t.publish_lock_token, t.publish_lock_expires_at, t.media_ids_json, json_extract(t.media_ids_json, '$[0]') AS media_id, m.mime_type, m.original_filename, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
           ).all();
           return json({ ok: true, posts: result.results || [] });
         }
