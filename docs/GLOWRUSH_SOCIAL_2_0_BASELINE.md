@@ -1,154 +1,126 @@
-# GlowRush Social 2.0 — implementation and release baseline
+# GlowRush Social — implementation and release baseline
 
-Status reviewed: 2026-12-09 (UTC)
+Status reviewed: 2026-12-09 (UTC+5)
 
 ## Source of truth
 
 - Repository: hh16commits/glowrush-social
 - Default branch: main
-- Feature implementation merged by PR #5.
-- Merge commit: b9519d7e2f9f0e56e001c95cc0ea3722889ecd9c33fa1317e7dd00d858d00e12
-- Latest verified main CI at review time: run #189 (48270846390), conclusion: success.
-- User direction: continue development directly on main; do not create another feature branch.
+- Current main commit: 8f1b4d2b16ff626aa32421e3a6e79653ecf7501fb24342df0862dfdda360fdde
+- Latest verified CI: run #227 (48284122453), conclusion: success.
+- All current code changes are committed directly to main. No feature branch or open pull request is part of the workflow.
 
 ## Runtime architecture
 
 - Cloudflare Worker entrypoint: worker.js
-- Dashboard and PWA: inline HTML/CSS/JavaScript in DASHBOARD_HTML
-- Production D1 binding: DB → glowrush-social-db
-- Production R2 binding: MEDIA → glowrush-social-media
-- Meta Graph API integration: v27.0
-- Production Cron: every minute (* * * * *)
-- Wrangler production config: wrangler.jsonc
-- Workers AI binding name: AI (declared in main config for the next deployment)
-- Validation commands: npm run check, npm test
+- Dashboard/PWA: inline HTML/CSS/JavaScript in DASHBOARD_HTML.
+- Production D1 binding: DB → glowrush-social-db.
+- Production R2 binding: MEDIA → glowrush-social-media.
+- Meta Graph API: v27.0.
+- Production Cron: every minute (* * * * *).
+- Workers AI binding: AI, declared in wrangler.jsonc.
+- Main validation: npm run check and npm test.
+- CI is verification only; it does not deploy a Worker or apply D1 migrations.
 
-## Functionality merged into main
+## Implemented functionality in main
 
-### Calendar 2.0
-- Month, Week and Day views with a 24-hour timeline.
-- Drag-and-drop scheduling through the guarded post update API.
-- Asia/Tashkent timezone display.
-- Trial mode remains local-only.
+### Publishing studio and calendar
+- Photo and Reels creation, upload, scheduling, editing, duplicate and delete flows.
+- Calendar month/week/day views, 24-hour timeline and Asia/Tashkent timezone.
+- Trial mode is local-only and does not call authenticated APIs or publish.
 
-### Media Library
-- R2-backed images and videos with search, type/folder filters and pagination.
-- Folder management, favorites and tags.
-- Delete protection for assets referenced by posts or planner items.
-- Existing photo and Reels upload flows populate the library.
+### Media and planning
+- R2-backed Media Library with search, folders, favorites, tags and safe deletion checks.
+- Instagram current/planned grid preview; it does not reorder the live Instagram profile.
+- Separate Carousel/Stories planning records with ordered media and edit/delete.
+- Carousel and Story plans are not automatically published by the current Cron publisher.
 
-### Instagram Grid Preview
-- Current profile grid fetched through Meta Graph API.
-- Planned grid includes scheduled posts and optional drafts.
-- Safe HTTPS previews and partial-data messaging.
-- Preview does not change the ordering of the live Instagram profile.
+### AI content
+- AI Caption Assistant and Growth Hub AI Content Studio.
+- Russian, Uzbek Latin and English.
+- Feed, Reels and Story formats; content ideas, captions, tones, audience and CTA.
+- Selected products can be retrieved from the public GlowRush catalogue; only public name, brand and short description are passed as product facts.
+- Prompts prohibit invented ingredients, medical effects, certifications, clinical claims, price, discount, stock and delivery promises.
+- Workers AI inference is metered; a live inference has not yet been validated in the current Staging build.
 
-### AI Caption Assistant
-- Server-side Workers AI model: @cf/zai-org/glm-4.7-flash.
-- Uzbek Latin, Russian and English.
-- Feed, Reels and Story formats; five tone presets.
-- Prompt rules prohibit invented ingredients, certifications, clinical results, medical effects, prices, discounts, stock or delivery promises.
-- Trial mode does not call the model.
-- Live inference has not yet been validated; inference is metered.
-- The Production AI binding will become active only after the next Worker deployment.
+### Growth Hub — inside the same dashboard
+- Individual staff identities and bearer keys; only SHA-256 hashes and short prefixes are stored.
+- Roles: owner, admin, editor, approver, viewer.
+- Owner can issue and revoke staff keys; keys are shown once on creation.
+- Approval queue: editor-created and recycled content is held pending approval and is excluded from direct publishing and Cron until approved.
+- Campaign manager: create, edit, archive and link posts; budgets stored as integer UZS.
+- Competitor tracker: manually record public profile links and public observations; no scraping of private data.
+- Hashtag library: save, edit, reuse and delete sets; usage counts represent copy requests, not reach or conversions.
+- Schedule insights: weekday/hour frequency based on already published posts, using Asia/Tashkent time; not an engagement prediction.
+- Content recycling: create a new draft from an already published post while preserving the original media reference.
+- Telegram notifications and test send are optional and require TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID Worker Secrets.
+- Facebook and Threads are shown as channel readiness only. Automated publishing is not enabled without separate Meta permissions and integration validation.
+- Role policy is centralized in growth-workspace.js (canAccessAdminRoute) and tested for owner/admin/editor/approver/viewer permissions.
 
-### Carousel and Stories Planner
-- Separate planner tables, separate from publishable social_posts.
-- Carousel planning accepts 2–10 JPEG slides; Story planning accepts one supported image or video.
-- Ordered media, caption, planned time, edit and delete.
-- These plans are deliberately excluded from the automatic Cron publisher and publishDraft. Automated Carousel/Stories publishing is not implemented or claimed.
+### Activity and analytics
+- Activity log and notification inbox with mark-read operations.
+- 7/30/90-day account analytics and latest media insights.
+- Daily snapshots are retained after feature deployment; history is not backfilled.
+- Daily unique reach is never summed into a range-level unique reach metric.
 
-### Activity Log and Notifications
-- Authenticated activity feed and notification inbox.
-- Mark one notification or all notifications read.
-- Supported publishing outcomes create notifications.
-- Shared admin authentication means the actor is recorded as admin_api; individual administrators are not distinguished yet.
+## Automated verification
 
-### Expanded Analytics and History
-- 7/30/90-day reporting.
-- Account metrics include reach, views, accounts engaged and interactions.
-- Supplemental profile metrics are shown only when Meta supplies them.
-- Daily account snapshots are stored with a once-per-hour guard.
-- Daily unique reach is not summed to represent period-level unique reach.
-- Historical snapshots begin only after deployment; this is not a historical backfill.
-
-## CI verification
-
-At review time, main points to merge commit b9519d7e2f9f0e56e001c95cc0ea3722889ecd9c33fa1317e7dd00d858d00e12. GitHub Actions run #189 / 48270846390 completed successfully. The CI workflow runs npm run check and npm test; it does not deploy the Worker.
+- GitHub Actions run #227 / 48284122453 passed on current main commit.
+- npm run check passed.
+- npm test passed, including Growth Hub normalization, AI prompt constraints, catalogue sanitization, migration alignment and role permission matrix.
+- No open pull request is required; development proceeds directly on main.
 
 ## Staging environment
 
+Resources:
 - Worker: glowrush-social-staging
 - D1: glowrush-social-staging-db
 - R2: glowrush-social-staging-media
-- Staging config: wrangler.staging.jsonc
-- The staging Worker has DB, MEDIA and AI bindings.
-- Staging has no Cron trigger and is isolated from Production D1/R2 and Production Meta credentials.
-- Staging D1 migration history confirms 0001_staging_baseline.sql and migrations 0002 through 0005 are applied.
-- Staging tables include media folders/tags, planner records, activity log, notifications and analytics snapshots.
-- A staging-specific SOCIAL_ADMIN_API_KEY is not configured; authenticated dashboard/API smoke tests remain pending.
-- A live Workers AI inference has not been tested.
+- Config: wrangler.staging.jsonc
+- Staging Worker has DB, MEDIA and AI bindings; no Cron trigger.
+- workers.dev subdomain is enabled; Preview URLs are disabled.
 
-## Production environment — read-only audit
+Staging D1 migration history:
+1. 0001_staging_baseline.sql
+2. 0002_media_library.sql
+3. 0003_carousel_stories_planner.sql
+4. 0004_activity_notifications.sql
+5. 0005_analytics_snapshots.sql
+6. 0006_growth_workspace.sql
 
-Last active Production Worker deployment at review time:
-- Deployment created: 2026-12-09T07:23:54.740732Z
-- Worker: glowrush-social
-- Active version: c38296aa-3833-4d8b-ba69-950aadd33cfa
-- Traffic: 100%
+Migration 0006 was applied successfully to Staging on 2026-12-09 at 10:42 UTC+5. It created the team, approval, campaign, competitor, hashtag and recycling schema. The migration file in db/migrations matches db/staging-migrations byte-for-byte.
 
-Production D1 read-only inspection confirmed:
-- d1_migrations contains only 0001_publish_safety.sql.
-- The existing base post, target, channel, credential, media, upload, webhook and publish-attempt tables are present.
-- The new Media Library, Planner, Activity Log, Notifications and Analytics Snapshot tables are not yet present.
-- Therefore migrations 0002_media_library.sql through 0005_analytics_snapshots.sql must be applied to Production before deploying the new Worker.
+Staging runtime limitations:
+- Last deployed Staging Worker version was created 2026-12-09T09:20:01Z, before the Growth Hub code changes later committed to main.
+- The Staging Worker has not yet been redeployed with current main.
+- No SOCIAL_ADMIN_API_KEY or SOCIAL_ADMIN_TOKEN is configured on Staging.
+- Authenticated API smoke tests and live Workers AI inference are therefore pending.
+- A Cloudflare API attempt to write the staging secret was blocked; no attempt was made to bypass the security control.
 
-Production Worker settings inspection confirmed DB and MEDIA bindings and the existing secret bindings. The live Worker does not yet have an AI binding. Main now declares AI in wrangler.jsonc, but this does not alter the live Worker until deployment.
+## Production — read-only audit
 
-No Production D1 writes or migrations, R2 changes, secret reads/updates, Worker deployments, Cron changes or Instagram publications were performed during this audit.
+Production Worker:
+- Active version at last audit: c38296aa-3833-4d8b-ba69-950aadd33cfa
+- 100% of traffic.
+- Last deployment: 2026-12-09T07:23:54.740732Z.
+- Existing every-minute Cron remains configured.
 
-## Release blockers and required order
+Production D1:
+- Only 0001_publish_safety.sql is recorded in d1_migrations.
+- Migrations 0002_media_library.sql through 0006_growth_workspace.sql are not applied.
+- New Worker code depends on those migrations and must not be deployed before they are reviewed, backed up, applied in order and verified.
 
-1. Configure a unique staging admin secret, then run authenticated dashboard and API smoke tests against staging.
-2. Run a controlled Workers AI inference check on staging and review usage/metering.
-3. Verify Meta Graph API permissions and actual live responses for Grid and Insights using the connected professional account.
-4. Back up Production D1 and review each additive migration against the inspected live schema.
-5. Apply Production migrations 0002, 0003, 0004 and 0005 in order; verify migration history, table definitions and foreign keys.
-6. Deploy the Worker from main so the AI binding is attached; preserve existing Production DB/R2 bindings, secrets and the every-minute Cron.
-7. Run authenticated Production smoke tests and verify the dashboard and APIs. Do not create or publish an Instagram post as part of routine smoke testing.
-8. Treat actual Carousel/Stories publishing as a separate feature requiring explicit Meta permission and API behavior verification.
+No Production D1 writes/migrations, R2 changes, secret reads or writes, Worker deployments, Cron changes or Instagram publications were performed during this work. Production remains on its previous Worker version.
 
-Production deployment and Production migrations require separate explicit approval. Never apply db/staging-migrations/0001_staging_baseline.sql to Production. Never copy Production secrets or tokens into staging.
+## Remaining release sequence
 
+1. Configure a unique Staging admin secret through Cloudflare Dashboard (do not reuse Production credentials).
+2. Deploy current main code to Staging, preserving Staging-only DB/R2/AI bindings and no Cron.
+3. Run authenticated smoke tests for team roles, approvals, campaigns, competitors, hashtags, content recycling, media, calendar, planner and analytics.
+4. Test one Workers AI request on Staging and inspect metered usage.
+5. Verify Meta API permissions and responses for Instagram Grid and Insights.
+6. For Production release: back up Production D1, review migrations 0002–0006 against live schema, apply in order, verify all tables/columns/indexes, then deploy current main with the Production bindings and existing secrets.
+7. Keep Production Cron unchanged and do not create or publish test Instagram content during smoke tests.
+8. Treat Facebook/Threads publishing and automated Carousel/Stories publishing as separate future integrations requiring permission and behavior verification.
 
-## Growth Hub extension — implementation status (2026-12-09)
-
-The Growth Hub was added directly to `main` as part of the existing dashboard. It includes individual admin identities and roles, a post approval queue, AI content ideas with live GlowRush catalogue lookup, campaign management, manual public competitor observations, reusable hashtag sets, published-post time-frequency insights, content recycling and optional Telegram notifications.
-
-### Staff and approval safety
-
-- Staff keys are generated with 256 bits of randomness, returned once and stored as SHA-256 hashes; plaintext staff keys are not stored in D1.
-- Existing master secret remains the owner identity. It was not rotated or read.
-- Supported staff roles: `admin`, `editor`, `approver`, `viewer`.
-- Editors can create content and submit it for review. An editor cannot directly publish. The direct publish endpoint checks `approval_status`, and the scheduler query selects only posts with `approved` status.
-- Rejected/pending drafts can be revised by an editor and resubmitted. Video part uploads and upload completion/abort are included in editor permissions.
-- Team roster access is restricted to Owner and Admin. Only Owner can add or revoke staff keys.
-
-### Growth Hub limitations that remain explicit
-
-- Telegram delivery is optional and requires `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` Worker Secrets; they are not configured by this code change.
-- Competitor information is manually entered from public sources. No hidden scraping or automated competitor collection is implemented.
-- Schedule recommendations are frequency-based from published post timestamps, not performance predictions. Confidence depends on sample volume.
-- Hashtag usage counts track library copy actions, not impressions, conversions or hashtag ranking.
-- The catalogue adapter reads product names, brands and short descriptions from the public GlowRush shop endpoints. It deliberately omits prices and inventory from the AI prompt and does not treat short descriptions as verified clinical evidence.
-- Facebook and Threads are shown as channel-readiness/status only. Automated publishing to those services remains disabled pending their separate Meta permissions and integration verification.
-
-### Migration 0006
-
-- Added `db/migrations/0006_growth_workspace.sql` and an identical staging migration.
-- Adds `social_posts.approval_status` defaulting to `approved`, preserving old content behavior.
-- Adds staff, approval, campaign, competitor, hashtag and recycling tables/indexes.
-- Migration 0006 is in the repository only. It has not been applied to Staging or Production at this review point.
-- Production must not receive the new Worker before migrations 0002–0006 are backed up/reviewed/applied in order and schema verification completes.
-- Staging code must not be deployed until staging migration 0006 has been applied and verified.
-- No Production deploy, migration, R2 change, secret read/write, Cron change or Instagram publication was performed as part of this implementation.
+Never apply db/staging-migrations/0001_staging_baseline.sql to Production. Never copy Production credentials or tokens into Staging. Production rollout requires explicit approval.

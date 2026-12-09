@@ -145,6 +145,9 @@ The additive migration `0006_growth_workspace.sql` is mirrored byte-for-byte in 
 
 ### Release prerequisites
 
-The new Worker code requires Production D1 migration `0006_growth_workspace.sql` before deployment. At the last read-only audit, Production had only `0001_publish_safety.sql` applied; therefore do not deploy the new Worker until the additive Production migrations `0002` through `0006` have been reviewed, backed up, applied in order and verified. Staging D1 currently has migrations `0001` through `0005`; apply and verify staging migration `0006` before deploying the latest code to Staging. The staging Worker still has no separate admin secret, and authenticated staging tests remain pending.
+The new Worker code requires Production D1 migrations `0002` through `0006` before deployment. The latest read-only Production audit confirms only `0001_publish_safety.sql` is applied; do not deploy the new Worker until migrations `0002`–`0006` have been reviewed against the live schema, backed up, applied in order and verified. Staging D1 now has migrations `0001_staging_baseline.sql` and `0002` through `0006` applied and verified. The Staging Worker still runs an earlier build and has no separate admin secret configured, so authenticated end-to-end smoke tests and live Workers AI inference remain pending.
 
 The latest repository changes are on `main`. CI runs syntax checks and the Node test suite; it does not deploy Worker code or apply D1 migrations. Production D1, R2, secrets, Cron and Instagram content must remain untouched until an explicit production-release approval.
+
+
+Current main verification (2026-12-09): commit 8f1b4d2b16ff626aa32421e3a6e79653ecf7501fb24342df0862dfdda360fdde passed GitHub Actions run #227 (https://github.com/hh16commits/glowrush-social/actions/runs/48284122453). Growth Hub route permissions are centralized in canAccessAdminRoute() and covered by a role matrix test. This CI validates syntax and automated tests; it does not deploy Workers or apply database migrations.
