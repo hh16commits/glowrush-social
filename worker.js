@@ -1470,7 +1470,7 @@ async function createDraft(request, env) {
       "INSERT INTO social_post_targets (id,post_id,channel_id,media_ids_json,status) SELECT ?,?,?,?,'pending' WHERE EXISTS (SELECT 1 FROM social_media WHERE id=? AND is_deleting=0) AND EXISTS (SELECT 1 FROM social_posts WHERE id=?)"
     ).bind(targetId,postId,channel.id,JSON.stringify([mediaId]),mediaId,postId),
     env.DB.prepare("DELETE FROM social_posts WHERE id=? AND NOT EXISTS (SELECT 1 FROM social_post_targets WHERE post_id=?)").bind(postId,postId),
-    env.DB.prepare("INSERT INTO social_approval_requests(id,post_id,requested_by,status) SELECT ?,?,?,'pending' WHERE ?=1").bind(uuid(),postId,identity.name||identity.actor,needsApproval?1:0)
+    env.DB.prepare("INSERT INTO social_approval_requests(id,post_id,requested_by,status) SELECT ?,?,?,'pending' WHERE ?=1 AND EXISTS (SELECT 1 FROM social_posts WHERE id=?)").bind(uuid(),postId,identity.name||identity.actor,needsApproval?1:0,postId)
   ]);
   if(Number(created?.[1]?.meta?.changes||0)!==1)return json({ok:false,error:"media_unavailable",message:"Файл уже удаляется или недоступен. Обновите медиатеку."},409);
 
