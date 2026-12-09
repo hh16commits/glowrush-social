@@ -1407,7 +1407,7 @@ export default {
         if(request.method==="GET"&&url.pathname==="/admin/activity")return await listActivity(url,env);
         if(request.method==="GET"&&url.pathname==="/admin/notifications")return await listAdminNotifications(url,env);
         if(request.method==="POST"&&url.pathname==="/admin/notifications/read-all")return await markAllNotificationsRead(env);
-        const notificationMatch=url.pathname.match(/^\\/admin\\/notifications\\/([0-9a-f-]{36})\\/read$/i);
+        const notificationMatch=url.pathname.match(/^\/admin\/notifications\/([0-9a-f-]{36})\/read$/i);
         if(notificationMatch&&request.method==="PUT")return await markNotificationRead(notificationMatch[1],env);
         if (request.method === "GET" && url.pathname === "/admin/analytics") {
           return await getInstagramAnalytics(url, env);
