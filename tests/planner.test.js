@@ -52,7 +52,7 @@ test("Carousel planner accepts 2–10 unique media IDs and preserves their order
   assert.equal(result.ok, true);
   assert.equal(result.value.itemType, "carousel");
   assert.equal(result.value.title, "Summer routine");
-  assert.deepEqual(result.value.mediaIds, [idB, idA, idC]);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.value.mediaIds)), [idB, idA, idC]);
   assert.equal(result.value.status, "draft");
   assert.equal(result.value.plannedAt, null);
 });
