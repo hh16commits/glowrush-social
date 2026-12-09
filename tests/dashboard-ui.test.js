@@ -15,8 +15,8 @@ test("dashboard uses responsive navigation, accessible dialog and reduced-motion
 });
 
 test("dashboard IDs are unique and blocking native dialogs are absent",()=>{
-  const ids=[...DASHBOARD_HTML.matchAll(/\\bid="([^"]+)"/g)].map(match=>match[1]);
+  const ids=[...DASHBOARD_HTML.matchAll(/\bid="([^"]+)"/g);
   assert.deepEqual(ids.filter((id,index)=>ids.indexOf(id)!==index),[]);
-  assert.doesNotMatch(script,/\\b(?:window\\.)?(?:prompt|confirm|alert)\\s*\\(/);
-  for(const name of ["uiForm","uiPrompt","uiConfirm"])assert.match(script,new RegExp("function "+name+"\\("));
+  assert.doesNotMatch(script,/\b(?:window\.)?(?:prompt|confirm|alert)\s*\(/);
+  for(const name of ["uiForm","uiPrompt","uiConfirm"])assert.match(script,new RegExp("function "+name+"\\(");
 });
