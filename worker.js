@@ -507,6 +507,33 @@ async function markAllNotificationsRead(env){
   return json({ok:true,updated:Number(result.meta?.changes||0),unreadCount:0});
 }
 
+async function searchGlowRushCatalog(url){
+  const q=String(url.searchParams.get("q")||"").trim().slice(0,60);
+  const locale=["ru","uz","en"].includes(url.searchParams.get("locale"))?url.searchParams.get("locale"):"ru";
+  if(q.length<2)return json({ok:true,items:[]});
+  try{
+    const endpoint=new URL("https://glowrush.uz/api/search/suggest");
+    endpoint.searchParams.set("q",q);endpoint.searchParams.set("locale",locale);
+    const response=await fetch(endpoint.toString(),{headers:{accept:"application/json"}});
+    const body=await response.json().catch(()=>({}));
+    if(!response.ok||body.success!==true)return json({ok:false,error:"catalog_unavailable",message:"Каталог GlowRush временно недоступен."},502);
+    const products=Array.isArray(body.data?.products)?body.data.products:[];
+    return json({ok:true,items:products.slice(0,8).map(normalizeCatalogProduct).filter(Boolean)});
+  }catch(_error){return json({ok:false,error:"catalog_unavailable",message:"Не удалось связаться с каталогом GlowRush."},502);}
+}
+async function getGlowRushProduct(productId,locale="ru"){
+  if(typeof productId!=="string"||!/^[A-Za-z0-9_-]{1,40}$/.test(productId))return null;
+  try{
+    const endpoint=new URL("https://glowrush.uz/api/products/by-ids");
+    endpoint.searchParams.set("ids",productId);
+    endpoint.searchParams.set("locale",["ru","uz","en"].includes(locale)?locale:"ru");
+    const response=await fetch(endpoint.toString(),{headers:{accept:"application/json"}});
+    const body=await response.json().catch(()=>({}));
+    if(!response.ok||body.success!==true||!Array.isArray(body.data))return null;
+    return normalizeCatalogProduct(body.data[0]);
+  }catch(_error){return null;}
+}
+
 async function generateCaption(request,env){
   let input;
   try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
