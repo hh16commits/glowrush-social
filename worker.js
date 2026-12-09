@@ -711,12 +711,21 @@ async function updateTeamMember(request,memberId,env){
   const normalized=normalizeAdminRoleUpdate(input);if(!normalized.ok)return json({ok:false,error:normalized.error},400);
   const current=await env.DB.prepare("SELECT id,name,email,role,revoked_at FROM social_admin_users WHERE id=? LIMIT 1").bind(memberId).first();
   if(!current||current.revoked_at)return json({ok:false,error:"team_member_not_found"},404);
-  if(current.role===normalized.value.role)return json({ok:true,changed:false,member:{id:current.id,name:current.name,email:current.email,role:current.role}});
-  const result=await env.DB.prepare("UPDATE social_admin_users SET role=? WHERE id=? AND revoked_at IS NULL").bind(normalized.value.role,memberId).run();
-  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"team_member_not_found"},404);
-  const identity=adminContext(request);
-  await recordActivity(env,{actor:identity.name||identity.actor,action:"team.member.role_updated",entityType:"admin",entityId:memberId,summary:"Изменена роль участника команды",metadata:{from:current.role,to:normalized.value.role}});
-  return json({ok:true,changed:true,member:{id:current.id,name:current.name,email:current.email,role:normalized.value.role}});
+  const allowed=["name","email","role"],fields=allowed.filter(key=>Object.hasOwn(normalized.value,key));
+  if(!fields.length)return json({ok:false,error:"invalid_admin_role_update"},400);
+  if(fields.every(key=>(current[key]??null)===(normalized.value[key]??null)))return json({ok:true,changed:false,member:{id:current.id,name:current.name,email:current.email,role:current.role}});
+  const setClause=fields.map(key=>key+"=?").join(", "),params=fields.map(key=>normalized.value[key]);
+  try{
+    const result=await env.DB.prepare("UPDATE social_admin_users SET "+setClause+" WHERE id=? AND revoked_at IS NULL").bind(...params,memberId).run();
+    if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"team_member_not_found"},404);
+  }catch(error){
+    const message=error instanceof Error?error.message:"";
+    if(message.includes("UNIQUE constraint failed"))return json({ok:false,error:"admin_email_already_in_use"},409);
+    throw error;
+  }
+  const identity=adminContext(request),updated={...current,...normalized.value};
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"team.member.updated",entityType:"admin",entityId:memberId,summary:"Обновлён профиль участника команды",metadata:{changedFields:fields}});
+  return json({ok:true,changed:true,member:{id:updated.id,name:updated.name,email:updated.email,role:updated.role}});
 }
 
 async function revokeTeamMember(memberId,request,env){

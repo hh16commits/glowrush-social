@@ -37,6 +37,9 @@ test("admin role updates accept only supported staff roles",()=>{
   assert.equal(normalizeAdminRoleUpdate(null).error,"invalid_admin_role_update");
   assert.equal(normalizeAdminRoleUpdate({role:"owner"}).error,"invalid_admin_role");
   assert.deepEqual(normalizeAdminRoleUpdate({role:"approver"}).value,{role:"approver"});
+  assert.deepEqual(normalizeAdminRoleUpdate({name:" Editor Two ",email:"NEW@EXAMPLE.COM",role:"viewer"}).value,{name:"Editor Two",email:"new@example.com",role:"viewer"});
+  assert.equal(normalizeAdminRoleUpdate({name:"A"}).error,"invalid_admin_name");
+  assert.equal(normalizeAdminRoleUpdate({email:"not-an-email"}).error,"invalid_admin_email");
 });
 
 test("campaigns validate date order, integer UZS budget and status", () => {

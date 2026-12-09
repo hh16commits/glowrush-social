@@ -12,11 +12,26 @@ export function normalizeAdminInvite(input) {
   return {ok:true,value:{name,email:email||null,role}};
 }
 
-export function normalizeAdminRoleUpdate(input) {
+export export function normalizeAdminRoleUpdate(input) {
   if(!input||typeof input!=="object"||Array.isArray(input))return {ok:false,error:"invalid_admin_role_update"};
-  const role=typeof input.role==="string"?input.role:"";
-  if(!VALID_ROLES.has(role))return {ok:false,error:"invalid_admin_role"};
-  return {ok:true,value:{role}};
+  const value={};
+  if(Object.hasOwn(input,"name")){
+    const name=typeof input.name==="string"?input.name.trim():"";
+    if(name.length<2||name.length>80)return {ok:false,error:"invalid_admin_name"};
+    value.name=name;
+  }
+  if(Object.hasOwn(input,"email")){
+    const email=typeof input.email==="string"?input.email.trim().toLowerCase():"";
+    if(email&&(email.length>160||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))return {ok:false,error:"invalid_admin_email"};
+    value.email=email||null;
+  }
+  if(Object.hasOwn(input,"role")){
+    const role=typeof input.role==="string"?input.role:"";
+    if(!VALID_ROLES.has(role))return {ok:false,error:"invalid_admin_role"};
+    value.role=role;
+  }
+  if(!Object.keys(value).length)return {ok:false,error:"invalid_admin_role_update"};
+  return {ok:true,value};
 }
 
 export function normalizeCampaign(input) {
