@@ -8,6 +8,7 @@ CREATE TABLE social_admin_users (
  last_used_at TEXT, revoked_at TEXT
 );
 CREATE INDEX idx_social_admin_users_active ON social_admin_users(revoked_at,role,created_at);
+CREATE UNIQUE INDEX idx_social_admin_users_active_email ON social_admin_users(email COLLATE NOCASE) WHERE email IS NOT NULL AND revoked_at IS NULL;
 CREATE TABLE social_approval_requests (
  id TEXT PRIMARY KEY, post_id TEXT NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
  requested_by TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
