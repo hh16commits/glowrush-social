@@ -1,0 +1,123 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+
+function quotedLiteral(source, start) {
+  if (source[start] !== '"') throw new Error("Expected quoted DASHBOARD_HTML");
+  let escaped = false;
+  for (let index = start + 1; index < source.length; index++) {
+    const char = source[index];
+    if (escaped) escaped = false;
+    else if (char === "\\") escaped = true;
+    else if (char === '"') return source.slice(start, index + 1);
+  }
+  throw new Error("Unterminated DASHBOARD_HTML");
+}
+
+function functionSource(source, marker) {
+  const start = source.indexOf(marker);
+  if (start < 0) throw new Error("Function not found: " + marker);
+  const open = source.indexOf("{", start);
+  let depth = 0, state = "code", escaped = false;
+  for (let index = open; index < source.length; index++) {
+    const char = source[index], next = source[index + 1];
+    if (state === "single" || state === "double" || state === "template") {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if ((state === "single" && char === "'") ||
+               (state === "double" && char === '"') ||
+               (state === "template" && char === "`")) state = "code";
+      continue;
+    }
+    if (state === "line") { if (char === "\n") state = "code"; continue; }
+    if (state === "block") { if (char === "*" && next === "/") { state = "code"; index++; } continue; }
+    if (char === "/" && next === "/") { state = "line"; index++; continue; }
+    if (char === "/" && next === "*") { state = "block"; index++; continue; }
+    if (char === "'") { state = "single"; continue; }
+    if (char === '"') { state = "double"; continue; }
+    if (char === "`") { state = "template"; continue; }
+    if (char === "{") depth++;
+    else if (char === "}" && --depth === 0) return source.slice(start, index + 1);
+  }
+  throw new Error("Unbalanced function: " + marker);
+}
+
+function dashboard() {
+  const marker = "const DASHBOARD_HTML = ";
+  const assignment = worker.indexOf(marker);
+  assert.notEqual(assignment, -1);
+  const htmlStart = assignment + marker.length;
+  const html = new vm.Script(quotedLiteral(worker, htmlStart)).runInNewContext();
+  const match = html.match(/<script>([\s\S]*?)<\/script>/i);
+  assert.ok(match, "dashboard script should exist");
+  return { html, script: match[1] };
+}
+
+test("Media Library and Instagram Grid navigation, views and API handlers are wired", () => {
+  const { html, script } = dashboard();
+  for (const id of [
+    "navMedia", "mediaView", "mediaSearch", "mediaTypeFilter",
+    "mediaFolderFilter", "mediaFavoritesOnly", "mediaGrid", "mediaCreateFolder",
+    "navGrid", "gridView", "gridCurrentMode", "gridPlannedMode",
+    "gridIncludeDrafts", "instagramGrid", "gridRefresh"
+  ]) {
+    assert.ok(html.includes('id="' + id + '"'), "dashboard element missing: " + id);
+  }
+  for (const expected of [
+    '$("navMedia").onclick=()=>view("media")',
+    '$("navGrid").onclick=()=>view("grid")',
+    'api("/admin/media?"',
+    'api("/admin/grid"',
+    'function renderMedia()',
+    'function renderInstagramGrid()'
+  ]) {
+    assert.ok(script.includes(expected), "dashboard handler missing: " + expected);
+  }
+});
+
+test("Grid Preview chooses a safe image URL for image, video and carousel media", () => {
+  const fn = functionSource(worker, "function gridMediaPreview(item)");
+  const context = {};
+  new vm.Script(fn).runInNewContext(context);
+  const run = value => vm.runInNewContext("gridMediaPreview(" + JSON.stringify(value) + ")", context);
+
+  const image = run({
+    id: "image-1", media_type: "IMAGE",
+    media_url: "https://cdninstagram.example/image.jpg",
+    caption: "Product photo"
+  });
+  assert.equal(image.id, "image-1");
+  assert.equal(image.thumbnailUrl, "https://cdninstagram.example/image.jpg");
+  assert.equal(image.childCount, 0);
+
+  const video = run({
+    id: "video-1", media_type: "VIDEO",
+    media_url: "https://cdninstagram.example/video.mp4",
+    thumbnail_url: "https://cdninstagram.example/video-thumb.jpg"
+  });
+  assert.equal(video.thumbnailUrl, "https://cdninstagram.example/video-thumb.jpg");
+
+  const carousel = run({
+    id: "album-1", media_type: "CAROUSEL_ALBUM",
+    children: { data: [
+      { media_type: "IMAGE", media_url: "https://cdninstagram.example/slide-1.jpg" },
+      { media_type: "VIDEO", thumbnail_url: "https://cdninstagram.example/slide-2.jpg" }
+    ]}
+  });
+  assert.equal(carousel.thumbnailUrl, "https://cdninstagram.example/slide-1.jpg");
+  assert.equal(carousel.childCount, 2);
+});
+
+test("Grid Preview does not accept non-HTTPS media URLs", () => {
+  const fn = functionSource(worker, "function gridMediaPreview(item)");
+  const context = {};
+  new vm.Script(fn).runInNewContext(context);
+  const result = vm.runInNewContext(
+    "gridMediaPreview({id:'bad',media_type:'IMAGE',media_url:'javascript:alert(1)'})",
+    context
+  );
+  assert.equal(result.thumbnailUrl, null);
+});
