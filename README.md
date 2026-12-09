@@ -34,7 +34,7 @@ Review the diff and CI before deploying. Production already has live D1/R2 bindi
 
 ## Content calendar
 
-The admin studio includes a month view in the `Календарь` workspace. It groups draft, scheduled, published, failed, and manual-review items by their effective publication date, using the `Asia/Tashkent` timezone. The calendar is derived from the existing `/admin/posts` response and does not create a second scheduling store. Use the month navigation and `Сегодня` control to review the current publishing plan. The view is responsive and keeps the existing post status as the source of truth.
+The admin studio includes a month view in the `Календарь` workspace. It groups draft, scheduled, publishing, published, failed, and manual-review items by their effective date in the `Asia/Tashkent` timezone. Drafts use their creation date, scheduled and in-flight items use their planned date, and published items use the actual publication date. The parent post status remains authoritative when an Instagram target is only in the technical `pending` state; explicit target outcomes such as `published`, `failed`, `publishing`, and `publish_unknown` are preserved. The calendar is derived from the existing `/admin/posts` response and does not create a second scheduling store. Use the month navigation and `Сегодня` control to review the current publishing plan. The view is responsive and shows up to three items per day with an overflow count.
 
 ## Reels upload flow
 1. Browser creates an upload session.
