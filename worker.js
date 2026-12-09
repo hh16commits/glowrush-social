@@ -421,6 +421,7 @@ async function recordActivity(env,event){
   const entityType=String(event?.entityType||"system").slice(0,40);
   const entityId=event?.entityId?String(event.entityId).slice(0,80):null;
   const summary=String(event?.summary||"").slice(0,240);
+  const actor=String(event?.actor||"admin_api").slice(0,80);
   let metadata="{}";
   try{
     const raw=JSON.stringify(event?.metadata&&typeof event.metadata==="object"?event.metadata:{});
@@ -429,8 +430,20 @@ async function recordActivity(env,event){
   try{
     await env.DB.prepare(
       "INSERT INTO social_activity_log(id,actor,action,entity_type,entity_id,summary,metadata_json) VALUES(?,?,?,?,?,?,?)"
-    ).bind(uuid(),"admin_api",action,entityType,entityId,summary,metadata).run();
+    ).bind(uuid(),actor,action,entityType,entityId,summary,metadata).run();
   }catch(_error){}
+}
+async function sendTelegramMessage(env,message){
+  const token=env?.TELEGRAM_BOT_TOKEN,chatId=env?.TELEGRAM_CHAT_ID;
+  if(!token||!chatId)return {sent:false,reason:"not_configured"};
+  try{
+    const response=await fetch("https://api.telegram.org/bot"+token+"/sendMessage",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({chat_id:chatId,text:String(message||"").slice(0,3500),disable_web_page_preview:true})
+    });
+    const body=await response.json().catch(()=>({}));
+    return response.ok&&body.ok?{sent:true}:{sent:false,reason:"telegram_rejected"};
+  }catch(_error){return {sent:false,reason:"telegram_unavailable"};}
 }
 async function createAdminNotification(env,notification){
   if(!env?.DB)return;
@@ -448,6 +461,7 @@ async function createAdminNotification(env,notification){
     await env.DB.prepare(
       "INSERT INTO social_notifications(id,notification_type,title,message,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?,?)"
     ).bind(uuid(),type,title,message,entityType,entityId,metadata).run();
+    if(["post.published","post.publish_failed","post.publish_unknown"].includes(type))await sendTelegramMessage(env,"GlowRush Social · "+title+"\n"+message);
   }catch(_error){}
 }
 async function listActivity(url,env){
