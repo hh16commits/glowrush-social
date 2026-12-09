@@ -72,6 +72,15 @@ function calendarFunction() {
   return script.slice(start, findFunctionEnd(script, open));
 }
 
+function statusFunction() {
+  const script = dashboardScript();
+  const marker = "function effectivePostStatus(post)";
+  const start = script.indexOf(marker);
+  assert.notEqual(start, -1, "effectivePostStatus must exist");
+  const open = script.indexOf("{", start);
+  return script.slice(start, findFunctionEnd(script, open));
+}
+
 class FakeElement {
   constructor() {
     this.children = [];
@@ -112,7 +121,7 @@ function renderCalendarAt(timeZone, posts = []) {
       String,
       Number
     };
-    new vm.Script(calendarFunction() + "\nrenderCalendar();", {
+    new vm.Script(statusFunction() + "\n" + calendarFunction() + "\nrenderCalendar();", {
       filename: "dashboard-calendar-test.js"
     }).runInNewContext(context);
     return {
