@@ -14,7 +14,8 @@ import {
   formatWeekday,
   buildContentIdeasMessages,
   normalizeContentIdeas,
-  normalizeCatalogProduct
+  normalizeCatalogProduct,
+  canAccessAdminRoute
 } from "../growth-workspace.js";
 
 test("admin invites validate identity and only allow supported staff roles", () => {
@@ -169,4 +170,36 @@ test("migration 0006 stays aligned between Production and Staging", () => {
   assert.match(production, /approval_status TEXT NOT NULL DEFAULT 'approved'/);
   assert.match(production, /idx_social_admin_users_active_email/);
   assert.doesNotMatch(production, /\bDROP\s+(TABLE|COLUMN|INDEX)\b/i);
+});
+
+test("admin route policy enforces the owner, admin, editor, approver and viewer matrix", () => {
+  const id="123e4567-e89b-12d3-a456-426614174000";
+  const cases=[
+    ["owner","DELETE","/admin/team/"+id,true],
+    ["owner","POST","/admin/posts/"+id+"/publish",true],
+    ["admin","GET","/admin/team",true],
+    ["admin","POST","/admin/team",false],
+    ["admin","POST","/admin/posts/"+id+"/publish",true],
+    ["viewer","GET","/admin/analytics",true],
+    ["viewer","POST","/admin/posts",false],
+    ["viewer","POST","/admin/approvals/"+id,false],
+    ["approver","GET","/admin/approvals",true],
+    ["approver","POST","/admin/approvals/"+id,true],
+    ["approver","POST","/admin/posts",false],
+    ["approver","GET","/admin/team",false],
+    ["editor","POST","/admin/posts",true],
+    ["editor","PUT","/admin/posts/"+id,true],
+    ["editor","POST","/admin/posts/"+id+"/recycle",true],
+    ["editor","POST","/admin/competitors/"+id+"/observations",true],
+    ["editor","POST","/admin/hashtags/"+id+"/use",true],
+    ["editor","POST","/admin/campaigns/"+id+"/posts",true],
+    ["editor","POST","/admin/posts/"+id+"/publish",false],
+    ["editor","DELETE","/admin/posts/"+id,false],
+    ["editor","POST","/admin/approvals/"+id,false],
+    ["editor","POST","/admin/team",false],
+    ["unknown","GET","/admin/posts",false]
+  ];
+  for(const [role,method,path,expected] of cases){
+    assert.equal(canAccessAdminRoute(role,method,path),expected,role+" "+method+" "+path);
+  }
 });

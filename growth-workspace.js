@@ -124,3 +124,36 @@ export function normalizeCatalogProduct(product) {
     available:Number.isSafeInteger(product.available)?product.available:null,
     productUrl:typeof product.slug==="string"?"https://glowrush.uz/ru/product/"+encodeURIComponent(product.slug):null};
 }
+
+/**
+ * Central role policy for authenticated admin API routes.
+ * Keep this pure so the role matrix can be tested without a Worker runtime.
+ */
+export function canAccessAdminRoute(role, method, path) {
+  const verb=String(method||"").toUpperCase();
+  const route=String(path||"");
+  if(role==="owner")return true;
+  if(route.startsWith("/admin/team"))return verb==="GET"&&role==="admin";
+  if(route.startsWith("/admin/approvals"))return verb==="GET"||(["admin","approver"].includes(role)&&verb==="POST");
+  if(role==="admin")return true;
+  if(role==="viewer")return verb==="GET";
+  if(role==="approver")return verb==="GET";
+  if(role==="editor"){
+    if(verb==="GET")return true;
+    if(verb==="POST"&&(
+      route==="/admin/posts"||route==="/admin/media"||route==="/admin/video/start"||
+      route==="/admin/planner"||route==="/admin/ai/caption"||route==="/admin/ai/ideas"||
+      route==="/admin/campaigns"||route==="/admin/competitors"||route==="/admin/hashtags"||
+      /^\/admin\/competitors\/[0-9a-f-]{36}\/observations$/i.test(route)||
+      /^\/admin\/hashtags\/[0-9a-f-]{36}\/use$/i.test(route)||
+      /^\/admin\/campaigns\/[0-9a-f-]{36}\/posts$/i.test(route)||
+      /^\/admin\/posts\/[0-9a-f-]{36}\/recycle$/i.test(route)
+    ))return true;
+    if(verb==="PUT"&&/^\/admin\/video\/[0-9a-f-]{36}\/part\/\d+$/i.test(route))return true;
+    if(verb==="POST"&&/^\/admin\/video\/[0-9a-f-]{36}\/(complete|abort)$/i.test(route))return true;
+    if(verb==="PUT"&&/^\/admin\/posts\/[0-9a-f-]{36}$/i.test(route))return true;
+    if(verb==="PUT"&&(/^\/admin\/competitors\/[0-9a-f-]{36}$/i.test(route)||/^\/admin\/hashtags\/[0-9a-f-]{36}$/i.test(route)))return true;
+    return false;
+  }
+  return false;
+}
