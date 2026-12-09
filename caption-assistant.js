@@ -113,8 +113,8 @@ function normalizeHashtags(values) {
       tags.push("#" + tag);
     }
   }
-  if (!tags.some(tag => tag.toLocaleLowerCase() === "#glowrush")) tags.unshift("#GlowRush");
-  return tags.slice(0, 8);
+  const withoutBrand = tags.filter(tag => tag.toLocaleLowerCase() !== "#glowrush");
+  return ["#GlowRush", ...withoutBrand].slice(0, 8);
 }
 
 export function normalizeCaptionModelOutput(result, format = "feed") {
