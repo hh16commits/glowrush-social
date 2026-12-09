@@ -262,6 +262,108 @@ async function getInstagramAnalytics(url, env) {
   });
 }
 
+function gridMediaPreview(item){
+  const children=Array.isArray(item?.children?.data)?item.children.data:[];
+  const firstChild=children.find(child=>child&&typeof child==="object"&&typeof (child.media_url||child.thumbnail_url)==="string");
+  const isVideo=item?.media_type==="VIDEO"||item?.media_product_type==="REELS";
+  const thumbnail=isVideo?(item.thumbnail_url||firstChild?.thumbnail_url||firstChild?.media_url):(item.media_url||firstChild?.media_url||firstChild?.thumbnail_url);
+  return {
+    id:String(item?.id||""),
+    caption:String(item?.caption||""),
+    mediaType:String(item?.media_type||"UNKNOWN"),
+    productType:item?.media_product_type||null,
+    timestamp:item?.timestamp||null,
+    permalink:item?.permalink||null,
+    thumbnailUrl:typeof thumbnail==="string"&&thumbnail.startsWith("https://")?thumbnail:null,
+    childCount:children.length
+  };
+}
+async function getInstagramGrid(env){
+  const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
+  if(!token)return json({ok:false,error:"meta_token_missing",message:"Не настроен META_SYSTEM_USER_ACCESS_TOKEN."},503);
+  const channel=await env.DB.prepare(
+    "SELECT external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' ORDER BY created_at ASC LIMIT 1"
+  ).first();
+  if(!channel?.external_account_id)return json({ok:false,error:"instagram_channel_not_connected",message:"Сначала подключите Instagram-аккаунт."},409);
+
+  const local=await env.DB.prepare(
+    "SELECT p.id,p.caption,p.post_type,p.status,p.scheduled_at,p.created_at,"+
+    "t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at,"+
+    "json_extract(t.media_ids_json,'$[0]') AS media_id,m.mime_type,m.original_filename "+
+    "FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id=p.id "+
+    "LEFT JOIN social_media m ON m.id=json_extract(t.media_ids_json,'$[0]') "+
+    "WHERE p.status IN ('draft','scheduled') AND p.post_type!='story' "+
+    "AND COALESCE(t.status,'pending') IN ('pending','failed') "+
+    "AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL "+
+    "ORDER BY CASE WHEN p.status='scheduled' THEN 0 ELSE 1 END,p.scheduled_at ASC,p.created_at ASC LIMIT 100"
+  ).all();
+  const localItems=(local.results||[]).map(item=>({
+    id:item.id,
+    caption:item.caption||"",
+    postType:item.post_type,
+    status:item.status,
+    scheduledAt:item.scheduled_at||null,
+    createdAt:item.created_at,
+    targetStatus:item.target_status||"pending",
+    mediaId:item.media_id||null,
+    mimeType:item.mime_type||null,
+    filename:item.original_filename||null,
+    editable:true
+  }));
+  const scheduled=localItems.filter(item=>item.status==="scheduled");
+  const drafts=localItems.filter(item=>item.status==="draft");
+
+  let current=[];
+  let liveError=null;
+  try{
+    const edge="/"+encodeURIComponent(channel.external_account_id)+
+      "/media?fields=id,caption,media_type,media_product_type,timestamp,permalink,media_url,thumbnail_url,children{media_type,media_url,thumbnail_url}&limit=60";
+    let response;
+    try{
+      response=await graphGet(edge,token);
+    }catch(firstError){
+      // Some account/media combinations do not expose nested children on the edge.
+      // Keep the main feed usable and resolve album thumbnails individually below.
+      response=await graphGet(
+        "/"+encodeURIComponent(channel.external_account_id)+
+        "/media?fields=id,caption,media_type,media_product_type,timestamp,permalink,media_url,thumbnail_url&limit=60",
+        token
+      );
+      liveError=firstError instanceof Error?firstError.message:null;
+    }
+    const raw=Array.isArray(response.data)?response.data:[];
+    const carouselItems=raw.filter(item=>item?.media_type==="CAROUSEL_ALBUM"&&(!Array.isArray(item.children?.data)||!item.children.data.length));
+    for(let offset=0;offset<carouselItems.length;offset+=4){
+      const batch=carouselItems.slice(offset,offset+4);
+      const results=await Promise.allSettled(batch.map(item=>graphGet(
+        "/"+encodeURIComponent(String(item.id))+"/children?fields=id,media_type,media_url,thumbnail_url&limit=10",
+        token
+      )));
+      results.forEach((result,index)=>{
+        if(result.status==="fulfilled")batch[index].children=result.value;
+      });
+    }
+    current=raw.filter(item=>item&&item.id).map(gridMediaPreview);
+    current.sort((a,b)=>new Date(b.timestamp||0)-new Date(a.timestamp||0));
+  }catch(error){
+    liveError=error instanceof Error?error.message:"Не удалось получить текущую сетку Instagram.";
+  }
+  return json({
+    ok:true,
+    generatedAt:new Date().toISOString(),
+    account:{id:channel.external_account_id,username:channel.username||null},
+    current,
+    scheduled,
+    drafts,
+    liveError,
+    notes:{
+      current:"Текущая сетка получена из Instagram Graph API.",
+      planned:"В прогнозе запланированные публикации располагаются перед текущей сеткой в порядке будущего профиля.",
+      pinned:"Закреплённые в Instagram публикации и ручное изменение сетки не моделируются."
+    }
+  });
+}
+
 async function graphPost(path, token, params) {
   const body = new URLSearchParams(params);
   body.set("access_token", token);
@@ -1029,6 +1131,9 @@ export default {
 
         if (request.method === "GET" && url.pathname === "/admin/analytics") {
           return await getInstagramAnalytics(url, env);
+        }
+        if (request.method === "GET" && url.pathname === "/admin/grid") {
+          return await getInstagramGrid(env);
         }
 
         if (request.method === "GET" && url.pathname === "/admin/posts") {
