@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+const growthSource = readFileSync(new URL("../growth-workspace.js", import.meta.url), "utf8");
 import {
   normalizeAdminInvite,
   normalizeCampaign,
@@ -123,8 +124,9 @@ test("main Worker wires team, approvals, CRM and growth tools behind admin auth"
   assert.match(worker, /if \(url\.pathname\.startsWith\("\/admin\/"\)\)/);
   assert.match(worker, /social_admin_users WHERE key_hash=\?/);
   assert.match(worker, /SOCIAL_ADMIN_API_KEY/);
-  assert.ok(worker.includes("observations$/i.test(path)"), "Editors need competitor observation access");
-  assert.ok(worker.includes("use$/i.test(path)"), "Editors need hashtag reuse access");
+  assert.match(worker, /canAccessAdminRoute, normalizeAdminInvite/);
+  assert.ok(growthSource.includes("observations$/i.test(route)"), "Editors need competitor observation access");
+  assert.ok(growthSource.includes("use$/i.test(route)"), "Editors need hashtag reuse access");
   for (const route of [
     "/admin/team", "/admin/approvals", "/admin/campaigns", "/admin/competitors",
     "/admin/hashtags", "/admin/schedule-insights", "/admin/catalog/search",
