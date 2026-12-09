@@ -1840,6 +1840,7 @@ export default {
         const permissionDenied=authorizeAdminRoute(request,url);
         if(permissionDenied)return permissionDenied;
 
+        if(request.method==="GET"&&url.pathname==="/admin/session")return json({ok:true,user:adminContext(request)});
         if(request.method==="GET"&&url.pathname==="/admin/team")return await listTeamMembers(env);
         if(request.method==="POST"&&url.pathname==="/admin/team")return await createTeamMember(request,env);
         const teamMatch=url.pathname.match(/^\/admin\/team\/([0-9a-f-]{36})$/i);
