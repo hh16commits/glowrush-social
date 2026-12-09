@@ -844,6 +844,26 @@ async function addCompetitorObservation(request,competitorId,env){
     .bind(id,competitorId,v.contentUrl,v.note,v.likes,v.comments,v.views,identity.name||identity.actor).run();
   return json({ok:true,observation:{id,...v}},201);
 }
+async function updateCompetitor(request,competitorId,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const current=await env.DB.prepare("SELECT * FROM social_competitors WHERE id=?").bind(competitorId).first();
+  if(!current)return json({ok:false,error:"competitor_not_found"},404);
+  const normalized=normalizeCompetitor({
+    platform:input.platform===undefined?current.platform:input.platform,
+    handle:input.handle===undefined?current.handle:input.handle,
+    url:input.url===undefined?current.profile_url:input.url,
+    notes:input.notes===undefined?current.notes:input.notes
+  });
+  if(!normalized.ok)return json({ok:false,error:normalized.error},400);
+  const v=normalized.value;
+  try{
+    await env.DB.prepare("UPDATE social_competitors SET platform=?,handle=?,profile_url=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(v.platform,v.handle,v.url,v.notes,competitorId).run();
+  }catch(error){if(String(error?.message||error).toLowerCase().includes("unique"))return json({ok:false,error:"competitor_exists"},409);throw error;}
+  const identity=adminContext(request);
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"competitor.updated",entityType:"competitor",entityId:competitorId,summary:"Обновлён профиль конкурента"});
+  return json({ok:true,competitor:{id:competitorId,...v}});
+}
 async function deleteCompetitor(competitorId,env){
   const result=await env.DB.prepare("DELETE FROM social_competitors WHERE id=?").bind(competitorId).run();
   if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"competitor_not_found"},404);
@@ -862,6 +882,24 @@ async function createHashtagSet(request,env){
     .bind(id,v.name,v.category,JSON.stringify(v.tags),identity.name||identity.actor).run();
   await recordActivity(env,{actor:identity.name||identity.actor,action:"hashtags.created",entityType:"hashtag_set",entityId:id,summary:"Создан набор хештегов",metadata:{tagCount:v.tags.length}});
   return json({ok:true,set:{id,...v,uses_count:0}},201);
+}
+async function updateHashtagSet(request,setId,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const current=await env.DB.prepare("SELECT * FROM social_hashtag_sets WHERE id=?").bind(setId).first();
+  if(!current)return json({ok:false,error:"hashtag_set_not_found"},404);
+  let currentTags=[];try{currentTags=JSON.parse(current.tags_json||"[]")}catch{}
+  const normalized=normalizeHashtagSet({
+    name:input.name===undefined?current.name:input.name,
+    category:input.category===undefined?current.category:input.category,
+    tags:input.tags===undefined?currentTags:input.tags
+  });
+  if(!normalized.ok)return json({ok:false,error:normalized.error},400);
+  const v=normalized.value;
+  await env.DB.prepare("UPDATE social_hashtag_sets SET name=?,category=?,tags_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+    .bind(v.name,v.category,JSON.stringify(v.tags),setId).run();
+  const identity=adminContext(request);
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"hashtags.updated",entityType:"hashtag_set",entityId:setId,summary:"Обновлён набор хештегов"});
+  return json({ok:true,set:{id:setId,...v}});
 }
 async function useHashtagSet(setId,env){
   const result=await env.DB.prepare("UPDATE social_hashtag_sets SET uses_count=uses_count+1,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(setId).run();
@@ -1826,6 +1864,7 @@ export default {
         const competitorObservationMatch=url.pathname.match(/^\/admin\/competitors\/([0-9a-f-]{36})\/observations$/i);
         if(competitorObservationMatch&&request.method==="POST")return await addCompetitorObservation(request,competitorObservationMatch[1],env);
         const competitorMatch=url.pathname.match(/^\/admin\/competitors\/([0-9a-f-]{36})$/i);
+        if(competitorMatch&&request.method==="PUT")return await updateCompetitor(request,competitorMatch[1],env);
         if(competitorMatch&&request.method==="DELETE")return await deleteCompetitor(competitorMatch[1],env);
 
         if(request.method==="GET"&&url.pathname==="/admin/hashtags")return await listHashtagSets(env);
@@ -1833,6 +1872,7 @@ export default {
         const hashtagUseMatch=url.pathname.match(/^\/admin\/hashtags\/([0-9a-f-]{36})\/use$/i);
         if(hashtagUseMatch&&request.method==="POST")return await useHashtagSet(hashtagUseMatch[1],env);
         const hashtagMatch=url.pathname.match(/^\/admin\/hashtags\/([0-9a-f-]{36})$/i);
+        if(hashtagMatch&&request.method==="PUT")return await updateHashtagSet(request,hashtagMatch[1],env);
         if(hashtagMatch&&request.method==="DELETE")return await deleteHashtagSet(hashtagMatch[1],env);
 
         if(request.method==="GET"&&url.pathname==="/admin/schedule-insights")return await scheduleInsights(env);
