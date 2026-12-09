@@ -756,6 +756,168 @@ async function reviewApproval(request,requestId,env){
   return json({ok:true,decision,postId:pending.post_id});
 }
 
+async function listCampaigns(env){
+  const result=await env.DB.prepare(
+    "SELECT c.*,COUNT(cp.post_id) AS post_count FROM social_campaigns c LEFT JOIN social_campaign_posts cp ON cp.campaign_id=c.id GROUP BY c.id ORDER BY CASE c.status WHEN 'active' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END,c.created_at DESC LIMIT 100"
+  ).all();
+  return json({ok:true,campaigns:result.results||[]});
+}
+async function createCampaign(request,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const n=normalizeCampaign(input);if(!n.ok)return json({ok:false,error:n.error},400);
+  const id=uuid(),identity=adminContext(request),v=n.value;
+  await env.DB.prepare("INSERT INTO social_campaigns(id,name,goal,starts_at,ends_at,budget_uzs,status,created_by) VALUES(?,?,?,?,?,?,?,?)")
+    .bind(id,v.name,v.goal,v.startsAt,v.endsAt,v.budgetUZS,v.status,identity.name||identity.actor).run();
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"campaign.created",entityType:"campaign",entityId:id,summary:"Создана кампания",metadata:{status:v.status}});
+  return json({ok:true,campaign:{id,...v}},201);
+}
+async function linkCampaignPost(request,campaignId,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const postId=typeof input.postId==="string"?input.postId:"";
+  if(!/^[0-9a-f-]{36}$/i.test(postId))return json({ok:false,error:"invalid_post_id"},400);
+  const campaign=await env.DB.prepare("SELECT id FROM social_campaigns WHERE id=? AND status!='archived'").bind(campaignId).first();
+  if(!campaign)return json({ok:false,error:"campaign_not_found"},404);
+  const post=await env.DB.prepare("SELECT id FROM social_posts WHERE id=?").bind(postId).first();
+  if(!post)return json({ok:false,error:"post_not_found"},404);
+  await env.DB.prepare("INSERT OR IGNORE INTO social_campaign_posts(campaign_id,post_id) VALUES(?,?)").bind(campaignId,postId).run();
+  return json({ok:true,linked:true});
+}
+async function unlinkCampaignPost(campaignId,postId,env){
+  await env.DB.prepare("DELETE FROM social_campaign_posts WHERE campaign_id=? AND post_id=?").bind(campaignId,postId).run();
+  return json({ok:true,unlinked:true});
+}
+
+async function listCompetitors(env){
+  const result=await env.DB.prepare(
+    "SELECT c.*,COUNT(o.id) AS observation_count,MAX(o.observed_at) AS last_observed_at FROM social_competitors c LEFT JOIN social_competitor_observations o ON o.competitor_id=c.id GROUP BY c.id ORDER BY c.created_at DESC LIMIT 100"
+  ).all();
+  return json({ok:true,competitors:result.results||[]});
+}
+async function createCompetitor(request,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const n=normalizeCompetitor(input);if(!n.ok)return json({ok:false,error:n.error},400);
+  const v=n.value,id=uuid(),identity=adminContext(request);
+  try{
+    await env.DB.prepare("INSERT INTO social_competitors(id,platform,handle,profile_url,notes,created_by) VALUES(?,?,?,?,?,?)")
+      .bind(id,v.platform,v.handle,v.url,v.notes,identity.name||identity.actor).run();
+  }catch(error){if(String(error?.message||"").toLowerCase().includes("unique"))return json({ok:false,error:"competitor_exists"},409);throw error;}
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"competitor.created",entityType:"competitor",entityId:id,summary:"Добавлен профиль для ручного мониторинга",metadata:{platform:v.platform}});
+  return json({ok:true,competitor:{id,...v}},201);
+}
+async function addCompetitorObservation(request,competitorId,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const n=normalizeObservation(input);if(!n.ok)return json({ok:false,error:n.error},400);
+  const exists=await env.DB.prepare("SELECT id FROM social_competitors WHERE id=?").bind(competitorId).first();
+  if(!exists)return json({ok:false,error:"competitor_not_found"},404);
+  const v=n.value,id=uuid(),identity=adminContext(request);
+  await env.DB.prepare("INSERT INTO social_competitor_observations(id,competitor_id,content_url,note,public_likes,public_comments,public_views,created_by) VALUES(?,?,?,?,?,?,?,?)")
+    .bind(id,competitorId,v.contentUrl,v.note,v.likes,v.comments,v.views,identity.name||identity.actor).run();
+  return json({ok:true,observation:{id,...v}},201);
+}
+async function deleteCompetitor(competitorId,env){
+  const result=await env.DB.prepare("DELETE FROM social_competitors WHERE id=?").bind(competitorId).run();
+  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"competitor_not_found"},404);
+  return json({ok:true,deleted:true});
+}
+
+async function listHashtagSets(env){
+  const result=await env.DB.prepare("SELECT id,name,category,tags_json,uses_count,created_at,updated_at FROM social_hashtag_sets ORDER BY category,name LIMIT 200").all();
+  return json({ok:true,sets:(result.results||[]).map(row=>({...row,tags:JSON.parse(row.tags_json||"[]")}))});
+}
+async function createHashtagSet(request,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const n=normalizeHashtagSet(input);if(!n.ok)return json({ok:false,error:n.error},400);
+  const v=n.value,id=uuid(),identity=adminContext(request);
+  await env.DB.prepare("INSERT INTO social_hashtag_sets(id,name,category,tags_json,created_by) VALUES(?,?,?,?,?)")
+    .bind(id,v.name,v.category,JSON.stringify(v.tags),identity.name||identity.actor).run();
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"hashtags.created",entityType:"hashtag_set",entityId:id,summary:"Создан набор хештегов",metadata:{tagCount:v.tags.length}});
+  return json({ok:true,set:{id,...v,uses_count:0}},201);
+}
+async function useHashtagSet(setId,env){
+  const result=await env.DB.prepare("UPDATE social_hashtag_sets SET uses_count=uses_count+1,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(setId).run();
+  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"hashtag_set_not_found"},404);
+  const row=await env.DB.prepare("SELECT tags_json FROM social_hashtag_sets WHERE id=?").bind(setId).first();
+  return json({ok:true,tags:JSON.parse(row?.tags_json||"[]")});
+}
+async function deleteHashtagSet(setId,env){
+  const result=await env.DB.prepare("DELETE FROM social_hashtag_sets WHERE id=?").bind(setId).run();
+  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"hashtag_set_not_found"},404);
+  return json({ok:true,deleted:true});
+}
+
+async function scheduleInsights(env){
+  const result=await env.DB.prepare(
+    "SELECT CAST(strftime('%w',datetime(published_at,'+5 hours')) AS INTEGER) AS weekday,CAST(strftime('%H',datetime(published_at,'+5 hours')) AS INTEGER) AS hour,COUNT(*) AS posts FROM social_posts WHERE status='published' AND published_at IS NOT NULL GROUP BY weekday,hour ORDER BY posts DESC LIMIT 50"
+  ).all();
+  return json({ok:true,...rankScheduleSlots(result.results||[]),timezone:"Asia/Tashkent",
+    note:"Оценка основана на количестве уже опубликованных постов по времени, а не на гарантии охвата или вовлечённости."});
+}
+
+async function recyclePost(request,sourcePostId,env){
+  let input={};try{input=await request.json()}catch{}
+  const source=await env.DB.prepare(
+    "SELECT p.id,p.caption,p.post_type,p.status,t.channel_id,t.media_ids_json,json_extract(t.media_ids_json,'$[0]') AS media_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id WHERE p.id=? AND p.status='published' AND t.status='published' LIMIT 1"
+  ).bind(sourcePostId).first();
+  if(!source)return json({ok:false,error:"recycle_source_not_found"},404);
+  const media=await env.DB.prepare("SELECT id FROM social_media WHERE id=? AND is_deleting=0").bind(source.media_id).first();
+  if(!media)return json({ok:false,error:"recycle_media_unavailable",message:"Исходный медиафайл удалён или недоступен."},409);
+  const schedule=validateSchedule(input.scheduledAt);if(!schedule.ok)return json({ok:false,error:schedule.error},400);
+  const identity=adminContext(request),needsApproval=identity.role==="editor",postId=uuid(),targetId=uuid();
+  const caption=typeof input.caption==="string"?input.caption.trim():source.caption;
+  if(caption.length>2200)return json({ok:false,error:"caption_too_long"},400);
+  const status=needsApproval?"draft":schedule.status,approvalStatus=needsApproval?"pending":"approved";
+  const results=await env.DB.batch([
+    env.DB.prepare("INSERT INTO social_posts(id,caption,post_type,status,scheduled_at,approval_status) VALUES(?,?,?,?,?,?)")
+      .bind(postId,caption,source.post_type,status,schedule.scheduledAt,approvalStatus),
+    env.DB.prepare("INSERT INTO social_post_targets(id,post_id,channel_id,media_ids_json,status) VALUES(?,?,?,?,'pending')")
+      .bind(targetId,postId,source.channel_id,source.media_ids_json),
+    env.DB.prepare("INSERT INTO social_post_recycling(id,source_post_id,recycled_post_id,requested_by) VALUES(?,?,?,?)")
+      .bind(uuid(),sourcePostId,postId,identity.name||identity.actor),
+    env.DB.prepare("INSERT INTO social_approval_requests(id,post_id,requested_by,status) SELECT ?,?,?,'pending' WHERE ?=1")
+      .bind(uuid(),postId,identity.name||identity.actor,needsApproval?1:0)
+  ]);
+  if(Number(results?.[0]?.meta?.changes||0)!==1)return json({ok:false,error:"recycle_failed"},409);
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"post.recycled",entityType:"post",entityId:postId,summary:"Создан новый материал из опубликованного",metadata:{sourcePostId,approvalStatus}});
+  return json({ok:true,post:{id:postId,sourcePostId,status,approvalStatus,caption,scheduledAt:schedule.scheduledAt}},201);
+}
+
+async function generateContentIdeas(request,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const language=["ru","uz","en"].includes(input.language)?input.language:"ru";
+  let product=null;
+  if(input.productId){product=await getGlowRushProduct(input.productId,language);if(!product)return json({ok:false,error:"catalog_product_not_found"},404);}
+  const productName=String(product?(product.brand?product.brand+" "+product.name:product.name):(input.productName||"")).trim().slice(0,160);
+  const productFacts=String(product?.shortDescription||input.productFacts||"").trim().slice(0,1000);
+  const audience=String(input.audience||"").trim().slice(0,200);
+  const campaignGoal=String(input.campaignGoal||"").trim().slice(0,200);
+  const seasonalContext=String(input.seasonalContext||"").trim().slice(0,200);
+  if(!productName)return json({ok:false,error:"product_name_required"},400);
+  if(!env.AI||typeof env.AI.run!=="function")return json({ok:false,error:"ai_binding_missing"},503);
+  try{
+    const output=await env.AI.run("@cf/zai-org/glm-4.7-flash",{messages:buildContentIdeasMessages({productName,productFacts,audience,campaignGoal,seasonalContext,language}),max_completion_tokens:1200,temperature:0.7,stream:false});
+    const parsed=normalizeContentIdeas(output);if(!parsed.ok)return json({ok:false,error:parsed.error},502);
+    const identity=adminContext(request);
+    await recordActivity(env,{actor:identity.name||identity.actor,action:"ai.content_ideas.generated",entityType:"ai_ideas",summary:"Созданы идеи контента с AI",metadata:{language,productId:product?.id||null,count:parsed.value.length}});
+    return json({ok:true,ideas:parsed.value,product:product?{id:product.id,name:product.name,brand:product.brand,productUrl:product.productUrl}:null,generatedAt:new Date().toISOString()});
+  }catch(_error){return json({ok:false,error:"ai_generation_failed",message:"Не удалось создать идеи. Проверьте Workers AI и повторите попытку."},502);}
+}
+async function integrationStatus(env){
+  const result=await env.DB.prepare("SELECT id,platform,username,page_name,status,updated_at FROM social_channels ORDER BY platform,created_at").all();
+  return json({ok:true,telegram:{configured:Boolean(env.TELEGRAM_BOT_TOKEN&&env.TELEGRAM_CHAT_ID)},
+    catalog:{configured:true,origin:"https://glowrush.uz"},
+    channels:(result.results||[]).map(channel=>({...channel,
+      publishingSupported:channel.platform==="instagram"&&channel.status==="connected",
+      note:channel.platform==="instagram"?"Публикация фото и Reels включена.":channel.platform==="facebook"?"Подключение есть в схеме, но публикация в Facebook ещё не включена.":"Подключение есть в схеме, но публикация в Threads ещё не включена."
+    }))});
+}
+async function testTelegram(request,env){
+  const identity=adminContext(request);
+  if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return json({ok:false,error:"telegram_not_configured",message:"Добавьте TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID как Worker Secrets."},503);
+  const result=await sendTelegramMessage(env,"GlowRush Social · тестовое уведомление\nПроверка Telegram-интеграции: "+(identity.name||identity.actor)+".");
+  if(!result.sent)return json({ok:false,error:"telegram_delivery_failed",message:"Telegram Bot API не подтвердил отправку."},502);
+  return json({ok:true,sent:true});
+}
+
 async function requireAdmin(request, env) {
   if (!(env.SOCIAL_ADMIN_API_KEY || env.SOCIAL_ADMIN_TOKEN)) {
     return json({
