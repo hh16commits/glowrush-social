@@ -1,6 +1,5 @@
 -- Additive daily Instagram analytics history.
--- Per-day reach is unique within that day and must never be summed into a range total.
--- Apply only after reviewing the live D1 schema and backing up the target database.
+-- Per-day reach remains a daily unique value and must not be summed into a range total.
 CREATE TABLE social_analytics_daily_snapshots (
   instagram_user_id TEXT NOT NULL,
   snapshot_date TEXT NOT NULL,
