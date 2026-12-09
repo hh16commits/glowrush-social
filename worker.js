@@ -302,7 +302,7 @@ async function requireAdmin(request, env) {
 
 async function serveMedia(id, env, method) {
   const row = await env.DB.prepare(
-    "SELECT r2_key, mime_type, byte_size FROM social_media WHERE id = ? LIMIT 1"
+    "SELECT r2_key, mime_type, byte_size FROM social_media WHERE id = ? AND is_deleting=0 LIMIT 1"
   ).bind(id).first();
   if (!row) return json({ ok: false, error: "media_not_found" }, 404);
   const object = await env.MEDIA.get(row.r2_key);
@@ -403,6 +403,167 @@ async function uploadMedia(request, env) {
   }, 201);
 }
 
+function normalizeMediaFolderName(value){
+  const name=typeof value==="string"?value.replace(/\s+/g," ").trim():"";
+  if(!name||name.length>60||/[\u0000-\u001f/\\]/.test(name))return {ok:false,error:"invalid_folder_name"};
+  return {ok:true,name};
+}
+function normalizeMediaTags(value){
+  if(!Array.isArray(value)||value.length>12)return {ok:false,error:"invalid_tags"};
+  const tags=[],seen=new Set();
+  for(const raw of value){
+    if(typeof raw!=="string")return {ok:false,error:"invalid_tag"};
+    const name=raw.replace(/\s+/g," ").trim();
+    if(!name)continue;
+    if(name.length>32)return {ok:false,error:"tag_too_long"};
+    const key=name.toLocaleLowerCase("en-US");
+    if(!seen.has(key)){seen.add(key);tags.push(name)}
+  }
+  if(tags.length>12)return {ok:false,error:"too_many_tags"};
+  return {ok:true,tags};
+}
+function canDeleteMedia(usageCount,isDeleting){
+  return !isDeleting&&Number(usageCount||0)===0;
+}
+async function listMediaLibrary(url,env){
+  const query=(url.searchParams.get("q")||"").trim().slice(0,100);
+  const type=url.searchParams.get("type")||"all";
+  const folderId=url.searchParams.get("folderId")||"all";
+  const favoritesOnly=url.searchParams.get("favorite")==="1";
+  const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||60)||60));
+  const offset=Math.min(5000,Math.max(0,Number(url.searchParams.get("offset")||0)||0));
+  if(!["all","image","video"].includes(type))return json({ok:false,error:"invalid_media_type_filter"},400);
+  if(folderId!=="all"&&folderId!=="unfiled"&&!/^[0-9a-f-]{36}$/i.test(folderId))return json({ok:false,error:"invalid_folder_id"},400);
+
+  const where=["m.is_deleting=0"],params=[];
+  if(query){where.push("COALESCE(m.original_filename,'') LIKE ? COLLATE NOCASE");params.push("%"+query+"%")}
+  if(type==="image")where.push("m.mime_type LIKE 'image/%'");
+  if(type==="video")where.push("m.mime_type LIKE 'video/%'");
+  if(folderId==="unfiled")where.push("m.folder_id IS NULL");
+  else if(folderId!=="all"){where.push("m.folder_id=?");params.push(folderId)}
+  if(favoritesOnly)where.push("m.is_favorite=1");
+
+  const [mediaResult,folderResult]=await Promise.all([
+    env.DB.prepare(
+      "SELECT m.id,m.mime_type,m.byte_size,m.original_filename,m.alt_text,m.created_at,m.folder_id,m.is_favorite,f.name AS folder_name,"+
+      "COALESCE((SELECT json_group_array(tag.name) FROM social_media_tag_links link JOIN social_media_tags tag ON tag.id=link.tag_id WHERE link.media_id=m.id),'[]') AS tags_json,"+
+      "(SELECT COUNT(DISTINCT target.post_id) FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=m.id) AS usage_count "+
+      "FROM social_media m LEFT JOIN social_media_folders f ON f.id=m.folder_id WHERE "+where.join(" AND ")+
+      " ORDER BY m.is_favorite DESC,m.created_at DESC LIMIT ? OFFSET ?"
+    ).bind(...params,limit,offset).all(),
+    env.DB.prepare(
+      "SELECT f.id,f.name,f.created_at,COUNT(m.id) AS media_count FROM social_media_folders f "+
+      "LEFT JOIN social_media m ON m.folder_id=f.id AND m.is_deleting=0 GROUP BY f.id ORDER BY f.name COLLATE NOCASE"
+    ).all()
+  ]);
+  const media=(mediaResult.results||[]).map(row=>{
+    let tags=[];try{tags=JSON.parse(row.tags_json||"[]")}catch{}
+    return {...row,tags,is_favorite:Number(row.is_favorite)===1,usage_count:Number(row.usage_count||0)};
+  });
+  return json({
+    ok:true,media,folders:folderResult.results||[],offset,limit,
+    hasMore:media.length===limit
+  });
+}
+async function createMediaFolder(request,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizeMediaFolderName(input.name);
+  if(!normalized.ok)return json({ok:false,error:normalized.error,message:"Название папки должно содержать от 1 до 60 символов."},400);
+  const id=uuid();
+  try{
+    await env.DB.prepare("INSERT INTO social_media_folders(id,name) VALUES(?,?)").bind(id,normalized.name).run();
+  }catch(error){
+    if(String(error?.message||error).toLowerCase().includes("unique"))return json({ok:false,error:"folder_name_exists"},409);
+    throw error;
+  }
+  return json({ok:true,folder:{id,name:normalized.name,media_count:0}},201);
+}
+async function updateMediaFolder(request,folderId,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizeMediaFolderName(input.name);
+  if(!normalized.ok)return json({ok:false,error:normalized.error,message:"Название папки должно содержать от 1 до 60 символов."},400);
+  try{
+    const result=await env.DB.prepare("UPDATE social_media_folders SET name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(normalized.name,folderId).run();
+    if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"folder_not_found"},404);
+  }catch(error){
+    if(String(error?.message||error).toLowerCase().includes("unique"))return json({ok:false,error:"folder_name_exists"},409);
+    throw error;
+  }
+  return json({ok:true,folder:{id:folderId,name:normalized.name}});
+}
+async function deleteMediaFolder(folderId,env){
+  const results=await env.DB.batch([
+    env.DB.prepare("UPDATE social_media SET folder_id=NULL WHERE folder_id=?").bind(folderId),
+    env.DB.prepare("DELETE FROM social_media_folders WHERE id=?").bind(folderId)
+  ]);
+  if(Number(results?.[1]?.meta?.changes||0)!==1)return json({ok:false,error:"folder_not_found"},404);
+  return json({ok:true,deleted:true,folderId,movedToUnfiled:Number(results?.[0]?.meta?.changes||0)});
+}
+async function updateMediaItem(request,mediaId,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const current=await env.DB.prepare("SELECT id,folder_id,alt_text,is_favorite,is_deleting FROM social_media WHERE id=? LIMIT 1").bind(mediaId).first();
+  if(!current||Number(current.is_deleting)===1)return json({ok:false,error:"media_not_found"},404);
+  let folderId=current.folder_id;
+  if(Object.prototype.hasOwnProperty.call(input,"folderId")){
+    folderId=input.folderId===null||input.folderId===""?null:String(input.folderId);
+    if(folderId){
+      if(!/^[0-9a-f-]{36}$/i.test(folderId))return json({ok:false,error:"invalid_folder_id"},400);
+      const folder=await env.DB.prepare("SELECT id FROM social_media_folders WHERE id=? LIMIT 1").bind(folderId).first();
+      if(!folder)return json({ok:false,error:"folder_not_found"},404);
+    }
+  }
+  const altText=Object.prototype.hasOwnProperty.call(input,"altText")?String(input.altText||"").trim():String(current.alt_text||"");
+  if(altText.length>1000)return json({ok:false,error:"alt_text_too_long"},400);
+  const favorite=Object.prototype.hasOwnProperty.call(input,"isFavorite")?(input.isFavorite===true||input.isFavorite===1?1:input.isFavorite===false||input.isFavorite===0?0:null):Number(current.is_favorite||0);
+  if(favorite===null)return json({ok:false,error:"invalid_favorite_value"},400);
+  const result=await env.DB.prepare(
+    "UPDATE social_media SET folder_id=?,alt_text=?,is_favorite=? WHERE id=? AND is_deleting=0"
+  ).bind(folderId,altText||null,favorite,mediaId).run();
+  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"media_not_found"},404);
+  return json({ok:true,updated:true,mediaId,folderId,altText,isFavorite:Boolean(favorite)});
+}
+async function replaceMediaTags(request,mediaId,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizeMediaTags(input.tags);
+  if(!normalized.ok)return json({ok:false,error:normalized.error,message:"Разрешено до 12 тегов длиной до 32 символов."},400);
+  const media=await env.DB.prepare("SELECT id FROM social_media WHERE id=? AND is_deleting=0 LIMIT 1").bind(mediaId).first();
+  if(!media)return json({ok:false,error:"media_not_found"},404);
+  const statements=[env.DB.prepare("DELETE FROM social_media_tag_links WHERE media_id=?").bind(mediaId)];
+  for(const name of normalized.tags){
+    const tagId=uuid();
+    statements.push(env.DB.prepare("INSERT INTO social_media_tags(id,name) VALUES(?,?) ON CONFLICT(name) DO NOTHING").bind(tagId,name));
+    statements.push(env.DB.prepare(
+      "INSERT INTO social_media_tag_links(media_id,tag_id) SELECT ?,id FROM social_media_tags WHERE name=? COLLATE NOCASE ON CONFLICT(media_id,tag_id) DO NOTHING"
+    ).bind(mediaId,name));
+  }
+  await env.DB.batch(statements);
+  return json({ok:true,mediaId,tags:normalized.tags});
+}
+async function deleteMediaItem(mediaId,env){
+  const current=await env.DB.prepare("SELECT id,r2_key,is_deleting FROM social_media WHERE id=? LIMIT 1").bind(mediaId).first();
+  if(!current)return json({ok:false,error:"media_not_found"},404);
+  const lock=await env.DB.prepare(
+    "UPDATE social_media SET is_deleting=1 WHERE id=? AND is_deleting=0 AND NOT EXISTS ("+
+    "SELECT 1 FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=social_media.id)"
+  ).bind(mediaId).run();
+  if(Number(lock.meta?.changes||0)!==1){
+    const usage=await env.DB.prepare(
+      "SELECT COUNT(DISTINCT target.post_id) AS usage_count FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=?"
+    ).bind(mediaId).first();
+    if(Number(usage?.usage_count||0)>0)return json({ok:false,error:"media_in_use",usageCount:Number(usage.usage_count)},409);
+    return json({ok:false,error:"media_delete_conflict"},409);
+  }
+  try{
+    await env.MEDIA.delete(current.r2_key);
+  }catch(error){
+    await env.DB.prepare("UPDATE social_media SET is_deleting=0 WHERE id=? AND is_deleting=1").bind(mediaId).run();
+    throw error;
+  }
+  const deleted=await env.DB.prepare("DELETE FROM social_media WHERE id=? AND is_deleting=1").bind(mediaId).run();
+  if(Number(deleted.meta?.changes||0)!==1)return json({ok:false,error:"media_delete_finalize_failed"},500);
+  return json({ok:true,deleted:true,mediaId});
+}
+
 function canEditPost(post){
   return !!post&&["draft","scheduled"].includes(post.status)&&
     ["pending","failed"].includes(post.target_status)&&
@@ -442,7 +603,7 @@ async function createDraft(request, env) {
   }
 
   const media = await env.DB.prepare(
-    "SELECT id, mime_type FROM social_media WHERE id = ? LIMIT 1"
+    "SELECT id, mime_type, is_deleting FROM social_media WHERE id = ? AND is_deleting=0 LIMIT 1"
   ).bind(mediaId).first();
   if (!media) return json({ ok: false, error: "media_not_found" }, 404);
   const postType = input.postType === "reel" ? "reel" : "image";
@@ -456,12 +617,16 @@ async function createDraft(request, env) {
 
   const postId = uuid();
   const targetId = uuid();
-  await env.DB.prepare(
-    "INSERT INTO social_posts (id, caption, post_type, status, scheduled_at) VALUES (?, ?, ?, ?, ?)"
-  ).bind(postId, caption, postType, postStatus, scheduledAt).run();
-  await env.DB.prepare(
-    "INSERT INTO social_post_targets (id, post_id, channel_id, media_ids_json, status) VALUES (?, ?, ?, ?, 'pending')"
-  ).bind(targetId, postId, channel.id, JSON.stringify([mediaId])).run();
+  const created=await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO social_posts (id,caption,post_type,status,scheduled_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM social_media WHERE id=? AND is_deleting=0)"
+    ).bind(postId,caption,postType,postStatus,scheduledAt,mediaId),
+    env.DB.prepare(
+      "INSERT INTO social_post_targets (id,post_id,channel_id,media_ids_json,status) SELECT ?,?,?,?,'pending' WHERE EXISTS (SELECT 1 FROM social_media WHERE id=? AND is_deleting=0) AND EXISTS (SELECT 1 FROM social_posts WHERE id=?)"
+    ).bind(targetId,postId,channel.id,JSON.stringify([mediaId]),mediaId,postId),
+    env.DB.prepare("DELETE FROM social_posts WHERE id=? AND NOT EXISTS (SELECT 1 FROM social_post_targets WHERE post_id=?)").bind(postId,postId)
+  ]);
+  if(Number(created?.[1]?.meta?.changes||0)!==1)return json({ok:false,error:"media_unavailable",message:"Файл уже удаляется или недоступен. Обновите медиатеку."},409);
 
   return json({
     ok: true,
@@ -491,7 +656,7 @@ async function updatePost(request, postId, env) {
   const existingMediaId=Array.isArray(originalMediaIds)?String(originalMediaIds[0]||""):"";
   const mediaId=typeof input.mediaId==="string"&&input.mediaId.trim()?input.mediaId.trim():existingMediaId;
   if(!mediaId)return json({ok:false,error:"media_id_required"},400);
-  const media=await env.DB.prepare("SELECT id,mime_type FROM social_media WHERE id=? LIMIT 1").bind(mediaId).first();
+  const media=await env.DB.prepare("SELECT id,mime_type,is_deleting FROM social_media WHERE id=? AND is_deleting=0 LIMIT 1").bind(mediaId).first();
   if(!media)return json({ok:false,error:"media_not_found"},404);
   if(!isSupportedPostMedia(postType,media.mime_type)){
     return json({ok:false,error:postType==="reel"?"reel_video_required":"jpeg_required"},415);
@@ -500,11 +665,11 @@ async function updatePost(request, postId, env) {
   const nextMediaIds=JSON.stringify([mediaId]);
   const results=await env.DB.batch([
     env.DB.prepare(
-      "UPDATE social_posts SET caption=?,post_type=?,status=?,scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','scheduled') AND EXISTS (SELECT 1 FROM social_post_targets t WHERE t.id=? AND t.post_id=social_posts.id AND t.status IN ('pending','failed') AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL)"
-    ).bind(caption,postType,schedule.status,schedule.scheduledAt,postId,current.target_id),
+      "UPDATE social_posts SET caption=?,post_type=?,status=?,scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','scheduled') AND EXISTS (SELECT 1 FROM social_post_targets t WHERE t.id=? AND t.post_id=social_posts.id AND t.status IN ('pending','failed') AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL) AND EXISTS (SELECT 1 FROM social_media m WHERE m.id=? AND m.is_deleting=0)"
+    ).bind(caption,postType,schedule.status,schedule.scheduledAt,postId,current.target_id,mediaId),
     env.DB.prepare(
-      "UPDATE social_post_targets SET media_ids_json=?,container_id=NULL,status='pending',error_message=NULL WHERE id=? AND post_id=? AND status IN ('pending','failed') AND external_post_id IS NULL AND publish_lock_token IS NULL AND publish_lock_expires_at IS NULL AND EXISTS (SELECT 1 FROM social_posts p WHERE p.id=? AND p.status IN ('draft','scheduled'))"
-    ).bind(nextMediaIds,current.target_id,postId,postId)
+      "UPDATE social_post_targets SET media_ids_json=?,container_id=NULL,status='pending',error_message=NULL WHERE id=? AND post_id=? AND status IN ('pending','failed') AND external_post_id IS NULL AND publish_lock_token IS NULL AND publish_lock_expires_at IS NULL AND EXISTS (SELECT 1 FROM social_posts p WHERE p.id=? AND p.status IN ('draft','scheduled')) AND EXISTS (SELECT 1 FROM social_media m WHERE m.id=? AND m.is_deleting=0)"
+    ).bind(nextMediaIds,current.target_id,postId,postId,mediaId)
   ]);
   const parentChanges=Number(results?.[0]?.meta?.changes||0);
   const targetChanges=Number(results?.[1]?.meta?.changes||0);
@@ -830,6 +995,16 @@ export default {
         if (request.method === "POST" && url.pathname === "/admin/media") {
           return await uploadMedia(request, env);
         }
+        if (request.method === "GET" && url.pathname === "/admin/media") return await listMediaLibrary(url,env);
+        if (request.method === "POST" && url.pathname === "/admin/media/folders") return await createMediaFolder(request,env);
+        const mediaFolderMatch=url.pathname.match(/^\/admin\/media\/folders\/([0-9a-f-]{36})$/i);
+        if(mediaFolderMatch&&request.method==="PUT")return await updateMediaFolder(request,mediaFolderMatch[1],env);
+        if(mediaFolderMatch&&request.method==="DELETE")return await deleteMediaFolder(mediaFolderMatch[1],env);
+        const mediaTagsMatch=url.pathname.match(/^\/admin\/media\/([0-9a-f-]{36})\/tags$/i);
+        if(mediaTagsMatch&&request.method==="POST")return await replaceMediaTags(request,mediaTagsMatch[1],env);
+        const mediaItemMatch=url.pathname.match(/^\/admin\/media\/([0-9a-f-]{36})$/i);
+        if(mediaItemMatch&&request.method==="PUT")return await updateMediaItem(request,mediaItemMatch[1],env);
+        if(mediaItemMatch&&request.method==="DELETE")return await deleteMediaItem(mediaItemMatch[1],env);
 
         if (request.method === "POST" && url.pathname === "/admin/posts") {
           return await createDraft(request, env);
