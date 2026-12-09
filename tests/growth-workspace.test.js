@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+
+const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 import {
   normalizeAdminInvite,
   normalizeCampaign,
@@ -115,7 +117,6 @@ test("catalog normalizer returns public product facts only and rejects insecure 
 });
 
 test("main Worker wires team, approvals, CRM and growth tools behind admin auth", async () => {
-  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
   assert.match(worker, /async function isAuthorized\(request, env\)/);
   assert.match(worker, /function authorizeAdminRoute\(request,url\)/);
   assert.match(worker, /if \(url\.pathname\.startsWith\("\/admin\/"\)\)/);
