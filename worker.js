@@ -123,7 +123,7 @@ function insightsErrorMessage(error) {
 
 async function persistAnalyticsSnapshots(env,instagramUserId,points){
   if(!env?.DB||!instagramUserId||!Array.isArray(points)||!points.length)return {saved:0,error:null};
-  const valid=points.filter(point=>/^\\d{4}-\\d{2}-\\d{2}$/.test(String(point.date||"")));
+  const valid=points.filter(point=>/^\d{4}-\d{2}-\d{2}$/.test(String(point.date||"")));
   let saved=0;
   try{
     for(let offset=0;offset<valid.length;offset+=25){
