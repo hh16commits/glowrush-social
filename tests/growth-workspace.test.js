@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
 import {
   normalizeAdminInvite,
   normalizeCampaign,
@@ -113,10 +115,9 @@ test("catalog normalizer returns public product facts only and rejects insecure 
 });
 
 test("main Worker wires team, approvals, CRM and growth tools behind admin auth", async () => {
-  const { readFileSync } = await import("node:fs");
   const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
   assert.match(worker, /async function isAuthorized\(request, env\)/);
-  assert.match(worker, /async function authorizeAdminRoute\(request,url\)/);
+  assert.match(worker, /function authorizeAdminRoute\(request,url\)/);
   assert.match(worker, /if \(url\.pathname\.startsWith\("\/admin\/"\)\)/);
   for (const route of [
     "/admin/team", "/admin/approvals", "/admin/campaigns", "/admin/competitors",
@@ -139,7 +140,7 @@ test("Growth Hub is part of the existing inline dashboard", () => {
     else if (char === '"') { end = i + 1; break; }
   }
   assert.ok(end > start);
-  const html = new (require("node:vm").Script)(worker.slice(start, end)).runInNewContext();
+  const html = new vm.Script(worker.slice(start, end)).runInNewContext();
   assert.ok(html.includes('id="growthView"'));
   assert.ok(html.includes('id="navGrowth"'));
   assert.ok(html.includes('function loadGrowthWorkspace()'));
