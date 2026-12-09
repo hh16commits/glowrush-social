@@ -698,6 +698,64 @@ async function graphPost(path, token, params) {
   return data;
 }
 
+async function listTeamMembers(env){
+  const result=await env.DB.prepare("SELECT id,name,email,role,key_prefix,created_by,created_at,last_used_at,revoked_at FROM social_admin_users ORDER BY CASE WHEN revoked_at IS NULL THEN 0 ELSE 1 END,created_at DESC").all();
+  return json({ok:true,members:result.results||[]});
+}
+async function createTeamMember(request,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizeAdminInvite(input);if(!normalized.ok)return json({ok:false,error:normalized.error},400);
+  const identity=adminContext(request),bytes=new Uint8Array(32);crypto.getRandomValues(bytes);
+  const token=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+  const id=uuid(),hash=await digestAdminKey(token),prefix=token.slice(0,10),v=normalized.value;
+  try{
+    await env.DB.prepare("INSERT INTO social_admin_users(id,name,email,role,key_hash,key_prefix,created_by) VALUES(?,?,?,?,?,?,?)")
+      .bind(id,v.name,v.email,v.role,hash,prefix,identity.name||identity.actor).run();
+  }catch(error){
+    if(String(error?.message||"").toLowerCase().includes("unique"))return json({ok:false,error:"admin_email_exists",message:"Этот адрес уже используется."},409);
+    throw error;
+  }
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"team.member.created",entityType:"admin",entityId:id,summary:"Добавлен участник команды",metadata:{role:v.role}});
+  return json({ok:true,member:{id,name:v.name,email:v.email,role:v.role,keyPrefix:prefix},token,warning:"Ключ показывается только один раз. Скопируйте его сейчас."},201);
+}
+async function revokeTeamMember(memberId,request,env){
+  const identity=adminContext(request);
+  const result=await env.DB.prepare("UPDATE social_admin_users SET revoked_at=COALESCE(revoked_at,CURRENT_TIMESTAMP) WHERE id=? AND revoked_at IS NULL").bind(memberId).run();
+  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"team_member_not_found"},404);
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"team.member.revoked",entityType:"admin",entityId:memberId,summary:"Отозван доступ участника команды"});
+  return json({ok:true,revoked:true});
+}
+
+async function listApprovals(env){
+  const result=await env.DB.prepare(
+    "SELECT r.id AS request_id,r.requested_by,r.created_at AS requested_at,p.id AS post_id,p.caption,p.post_type,p.scheduled_at,p.created_at,"+
+    "json_extract(t.media_ids_json,'$[0]') AS media_id,m.mime_type,m.original_filename "+
+    "FROM social_approval_requests r JOIN social_posts p ON p.id=r.post_id "+
+    "LEFT JOIN social_post_targets t ON t.post_id=p.id LEFT JOIN social_media m ON m.id=json_extract(t.media_ids_json,'$[0]') "+
+    "WHERE r.status='pending' ORDER BY r.created_at ASC LIMIT 100"
+  ).all();
+  return json({ok:true,items:result.results||[]});
+}
+async function reviewApproval(request,requestId,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const decision=input.status==="approved"?"approved":input.status==="rejected"?"rejected":"";
+  if(!decision)return json({ok:false,error:"invalid_approval_decision"},400);
+  const note=typeof input.note==="string"?input.note.trim().slice(0,500):"";
+  const identity=adminContext(request);
+  const pending=await env.DB.prepare("SELECT id,post_id FROM social_approval_requests WHERE id=? AND status='pending'").bind(requestId).first();
+  if(!pending)return json({ok:false,error:"approval_not_pending"},409);
+  const result=await env.DB.batch([
+    env.DB.prepare("UPDATE social_approval_requests SET status=?,reviewed_by=?,note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'")
+      .bind(decision,identity.name||identity.actor,note,requestId),
+    env.DB.prepare("UPDATE social_posts SET approval_status=?,status=CASE WHEN ?='approved' AND scheduled_at IS NOT NULL AND datetime(scheduled_at)>datetime('now') THEN 'scheduled' ELSE 'draft' END,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(decision,decision,pending.post_id)
+  ]);
+  if(Number(result?.[0]?.meta?.changes||0)!==1)return json({ok:false,error:"approval_conflict"},409);
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"post.approval."+decision,entityType:"post",entityId:pending.post_id,summary:decision==="approved"?"Публикация одобрена":"Публикация возвращена на доработку",metadata:{note}});
+  await createAdminNotification(env,{type:"post.approval."+decision,title:decision==="approved"?"Публикация одобрена":"Публикация отклонена",message:note||"Статус согласования обновлён.",entityType:"post",entityId:pending.post_id});
+  return json({ok:true,decision,postId:pending.post_id});
+}
+
 async function requireAdmin(request, env) {
   if (!(env.SOCIAL_ADMIN_API_KEY || env.SOCIAL_ADMIN_TOKEN)) {
     return json({
