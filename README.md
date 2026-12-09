@@ -84,30 +84,12 @@ The merged Social 2.0 implementation on main includes Calendar 2.0 (month/week/d
 
 The Social 2.0 D1 migrations are additive: `0002_media_library.sql`, `0003_carousel_stories_planner.sql`, `0004_activity_notifications.sql`, `0005_analytics_snapshots.sql`, and `0006_growth_workspace.sql`. The staging environment uses its own isolated D1/R2/Worker resources and must not be pointed at Production. Review each migration against the live database and back up Production before any eventual Production rollout.
 
-Production release status (2026-12-09): the live Production D1 database has only migration 0001 recorded. Migrations 0002 through 0005 are present in main and confirmed on the isolated staging database, but are not yet applied to Production. The main Wrangler config declares the Workers AI binding for the next Worker deployment; the live Worker does not receive that binding until deployment. Do not deploy the new Worker before reviewing and applying the additive Production migrations in order, and do not deploy until explicitly approved.
+Production release completed (2026-12-09): migrations `0001_publish_safety.sql` through `0006_growth_workspace.sql` are applied and verified on the existing Production D1 database. The updated `glowrush-social` Worker is deployed at 100% traffic with its original Production D1 and R2 resources, the existing three secret bindings, and the new Workers AI binding. The existing every-minute Cron remains unchanged. No test posts were published. The pre-migration D1 export completed at Time Travel bookmark `0000001e-0000000a-0000513c-7f244256604ea3e0b389e18e0ffee053`.
 
 ### D1 migration
 The dedicated Wrangler migration directory is `db/migrations` (the historical schema snapshot in `migrations/` is documentation only). Migration `0001_publish_safety.sql` adds the lease, attempt-count, and ambiguous-result fields required by the current Worker.
 
-Before deployment:
-1. Inspect the live `social_post_targets` columns and confirm the migration has not already been applied.
-2. Back up the intended production D1 database.
-3. Review the migration and confirm the target database ID.
-4. Apply the migration and verify the four new columns.
-5. Only then deploy the Worker.
-
-PowerShell preflight:
-```powershell
-npx wrangler d1 migrations list glowrush-social-db --remote
-npx wrangler d1 execute glowrush-social-db --remote --command "PRAGMA table_info(social_post_targets)"
-```
-
-Apply only after the backup and review:
-```powershell
-npx wrangler d1 migrations apply glowrush-social-db --remote
-```
-
-Do not deploy the Worker until the migration has been reviewed and applied to the intended database. Do not apply the baseline schema to the existing production database.
+Production migration state (2026-12-09): migrations `0001_publish_safety.sql`, `0002_media_library.sql`, `0003_carousel_stories_planner.sql`, `0004_activity_notifications.sql`, `0005_analytics_snapshots.sql`, and `0006_growth_workspace.sql` are recorded in Production `d1_migrations` in order. `social_media` has its folder/favorite/deletion fields; `social_posts` has `approval_status` defaulting to `approved`; all new media, planner, activity, notification, analytics and Growth Hub tables are present. `PRAGMA foreign_key_check` returned no violations. Existing core table counts immediately after release were 1 media row, 1 channel row, 0 posts and 0 post targets. Future schema changes must be additive and use a new reviewed migration. Never apply `db/staging-migrations/0001_staging_baseline.sql` to Production.
 
 ## Security
 This repository is currently public. It contains application source and infrastructure identifiers, but must never contain credentials, access tokens, admin keys, `.dev.vars`, or production data. Change repository visibility to private if source confidentiality is required.
@@ -147,7 +129,7 @@ The additive migration `0006_growth_workspace.sql` is mirrored byte-for-byte in 
 
 The new Worker code requires Production D1 migrations `0002` through `0006` before deployment. The latest read-only Production audit confirms only `0001_publish_safety.sql` is applied; do not deploy the new Worker until migrations `0002`–`0006` have been reviewed against the live schema, backed up, applied in order and verified. Staging D1 has migrations `0001_staging_baseline.sql` and `0002` through `0006` applied and verified. The Staging Worker now runs the Growth Hub build from main code commit `24bd8d5` with isolated D1/R2/AI bindings, a Staging-only `PUBLIC_ORIGIN`, and no Cron. Its Secrets list is empty, so authenticated API smoke tests, Meta integration checks, Telegram delivery and live Workers AI inference remain pending.
 
-The latest repository changes are on `main`. CI runs syntax checks and the Node test suite; it does not deploy Worker code or apply D1 migrations. Production D1, R2, secrets, Cron and Instagram content must remain untouched until an explicit production-release approval.
+CI remains verification-only: it does not deploy Workers or apply D1 migrations. The 2026-12-09 Production deployment was performed explicitly after backup/export, schema review and successful CI. Keep the existing Production secrets and Cron intact during future releases; do not publish test content as part of smoke testing.
 
 
-Current main verification (2026-12-09): source commit `24bd8d51e212be68b6e0c758add02589eda8faf4d90180d027e3f74cefa13554` passed GitHub Actions run #229 (https://github.com/hh16commits/glowrush-social/actions/runs/48285327866). It includes environment-aware media URLs: Production retains its existing default origin, while Staging sets `PUBLIC_ORIGIN` to its own workers.dev host. CI validates syntax and automated tests; it does not deploy Workers or apply database migrations.
+Current main verification (2026-12-09): main commit `7bb566071a1204c5459cbef2d9bf186039441cfc80600b06b42931d69a59dd9b` passed GitHub Actions run #230 (https://github.com/hh16commits/glowrush-social/actions/runs/48285802704). Worker source uses environment-aware media URLs: Production retains its default origin, while Staging sets its own `PUBLIC_ORIGIN`. Production Worker version `b53f526c-9017-4983-87f1-5b53ba163a6a` was deployed at 100% traffic on 2026-12-09 11:16:33 UTC. A direct browser smoke test of `/health`, the dashboard and live AI inference remains pending.
