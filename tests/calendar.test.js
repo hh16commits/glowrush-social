@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
+import { DASHBOARD_HTML } from "../dashboard-ui.js";
 function extractQuotedString(source, start) {
   if (source[start] !== '"') throw new Error("Expected a double-quoted DASHBOARD_HTML literal");
   let escaped = false;
@@ -52,17 +53,10 @@ function findFunctionEnd(source, openBrace) {
 }
 
 function dashboardScript() {
-  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
-  const marker = "const DASHBOARD_HTML = ";
-  const assignment = worker.indexOf(marker);
-  assert.notEqual(assignment, -1, "DASHBOARD_HTML must exist");
-  const start = assignment + marker.length;
-  const html = new vm.Script(extractQuotedString(worker, start)).runInNewContext();
-  const match = html.match(/<script>([\s\S]*?)<\/script>/i);
+  const match = DASHBOARD_HTML.match(/<script>([\s\S]*?)<\/script>/i);
   assert.ok(match, "dashboard inline script must exist");
   return match[1];
 }
-
 function calendarFunction() {
   const script = dashboardScript();
   const marker = "function renderCalendar()";

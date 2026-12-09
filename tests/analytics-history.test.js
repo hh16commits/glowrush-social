@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
+import { DASHBOARD_HTML } from "../dashboard-ui.js";
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 
 function functionSource(source, marker) {
@@ -150,19 +151,7 @@ test("expanded analytics response and dashboard expose profile metrics and histo
   for (const field of ["followersCount", "mediaCount", "profile_views", "website_clicks", "profile_links_taps"]) {
     assert.ok(worker.includes(field), "worker response is missing " + field);
   }
-  const marker = "const DASHBOARD_HTML = ";
-  const assignment = worker.indexOf(marker);
-  assert.notEqual(assignment, -1);
-  const start = assignment + marker.length;
-  let escaped = false, finish = -1;
-  for (let index = start + 1; index < worker.length; index++) {
-    const char = worker[index];
-    if (escaped) escaped = false;
-    else if (char === "\\") escaped = true;
-    else if (char === '"') { finish = index + 1; break; }
-  }
-  assert.ok(finish > start);
-  const html = new vm.Script(worker.slice(start, finish)).runInNewContext();
+  const html = DASHBOARD_HTML;
   for (const id of [
     "analyticsFollowers", "analyticsMediaCount", "analyticsProfileViews",
     "analyticsWebsiteClicks", "analyticsProfileLinks", "analyticsHistoryStatus"

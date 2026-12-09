@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
+import { DASHBOARD_HTML } from "../dashboard-ui.js";
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 
 function quotedLiteral(source, start) {
@@ -46,16 +47,11 @@ function functionSource(source, marker) {
 }
 
 function dashboard() {
-  const marker = "const DASHBOARD_HTML = ";
-  const assignment = worker.indexOf(marker);
-  assert.notEqual(assignment, -1);
-  const htmlStart = assignment + marker.length;
-  const html = new vm.Script(quotedLiteral(worker, htmlStart)).runInNewContext();
+  const html = DASHBOARD_HTML;
   const match = html.match(/<script>([\s\S]*?)<\/script>/i);
   assert.ok(match, "dashboard script should exist");
   return { html, script: match[1] };
 }
-
 test("Media Library and Instagram Grid navigation, views and API handlers are wired", () => {
   const { html, script } = dashboard();
   for (const id of [

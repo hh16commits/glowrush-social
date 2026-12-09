@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
+import { DASHBOARD_HTML } from "../dashboard-ui.js";
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 
 function functionSource(source, marker) {
@@ -114,19 +115,7 @@ test("activity and notification endpoints are authenticated and have read/mark-r
 });
 
 test("dashboard exposes a notification inbox and an activity log view", () => {
-  const marker = "const DASHBOARD_HTML = ";
-  const assignment = worker.indexOf(marker);
-  assert.notEqual(assignment, -1);
-  const literalStart = assignment + marker.length;
-  let escaped = false, literalEnd = -1;
-  for (let index = literalStart + 1; index < worker.length; index++) {
-    const char = worker[index];
-    if (escaped) escaped = false;
-    else if (char === "\\") escaped = true;
-    else if (char === '"') { literalEnd = index + 1; break; }
-  }
-  assert.ok(literalEnd > literalStart);
-  const html = new vm.Script(worker.slice(literalStart,literalEnd)).runInNewContext();
+  const html = DASHBOARD_HTML;
   const script = html.match(/<script>([\s\S]*?)<\/script>/i)?.[1]||"";
   for (const id of ["notificationToggle","notificationPanel","notificationList","navActivity","activityView","activityList"]) {
     assert.ok(html.includes('id="' + id + '"'), "dashboard is missing "+id);

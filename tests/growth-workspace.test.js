@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
+import { DASHBOARD_HTML } from "../dashboard-ui.js";
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 const growthSource = readFileSync(new URL("../growth-workspace.js", import.meta.url), "utf8");
 import {
@@ -138,17 +139,7 @@ test("main Worker wires team, approvals, CRM and growth tools behind admin auth"
 });
 
 test("Growth Hub is part of the existing inline dashboard", () => {
-  const marker = "const DASHBOARD_HTML = ";
-  const start = worker.indexOf(marker) + marker.length;
-  let escaped = false, end = -1;
-  for (let i = start + 1; i < worker.length; i++) {
-    const char = worker[i];
-    if (escaped) escaped = false;
-    else if (char === "\\") escaped = true;
-    else if (char === '"') { end = i + 1; break; }
-  }
-  assert.ok(end > start);
-  const html = new vm.Script(worker.slice(start, end)).runInNewContext();
+  const html = DASHBOARD_HTML;
   assert.ok(html.includes('id="growthView"'));
   assert.ok(html.includes('id="navGrowth"'));
   assert.ok(html.includes('function loadGrowthWorkspace()'));
