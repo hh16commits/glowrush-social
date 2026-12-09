@@ -573,6 +573,131 @@ function normalizeMediaTags(value){
 function canDeleteMedia(usageCount,isDeleting){
   return !isDeleting&&Number(usageCount||0)===0;
 }
+function normalizePlannerRequest(input){
+  if(!input||typeof input!=="object"||Array.isArray(input))return {ok:false,error:"invalid_planner_input"};
+  const itemType=input.itemType==="story"?"story":input.itemType==="carousel"?"carousel":null;
+  const title=typeof input.title==="string"?input.title.trim():"";
+  const caption=typeof input.caption==="string"?input.caption.trim():"";
+  const rawIds=Array.isArray(input.mediaIds)?input.mediaIds:[];
+  const mediaIds=[],seen=new Set();
+  for(const value of rawIds){
+    if(typeof value!=="string"||!/^[0-9a-f-]{36}$/i.test(value))return {ok:false,error:"invalid_media_id"};
+    if(!seen.has(value)){seen.add(value);mediaIds.push(value)}
+  }
+  if(!itemType)return {ok:false,error:"invalid_planner_type"};
+  if(!title||title.length>120)return {ok:false,error:"invalid_planner_title"};
+  if(caption.length>2200)return {ok:false,error:"planner_caption_too_long"};
+  if(itemType==="carousel"&&(mediaIds.length<2||mediaIds.length>10))return {ok:false,error:"carousel_media_count_invalid"};
+  if(itemType==="story"&&mediaIds.length!==1)return {ok:false,error:"story_media_count_invalid"};
+  let plannedAt=null,status="draft";
+  if(input.plannedAt!==undefined&&input.plannedAt!==null&&input.plannedAt!==""){
+    const parsed=new Date(input.plannedAt);
+    if(Number.isNaN(parsed.getTime()))return {ok:false,error:"invalid_planned_at"};
+    if(parsed.getTime()<Date.now()+60_000)return {ok:false,error:"planned_at_must_be_at_least_1_minute_in_future"};
+    plannedAt=parsed.toISOString();status="planned";
+  }
+  return {ok:true,value:{itemType,title,caption,mediaIds,plannedAt,status}};
+}
+function plannerMediaFilterSql(ids){
+  return "SELECT COUNT(*) FROM social_media WHERE is_deleting=0 AND id IN ("+ids.map(()=>"?").join(",")+")";
+}
+async function validatePlannerMedia(env,itemType,mediaIds){
+  const result=await env.DB.prepare(
+    "SELECT id,mime_type,is_deleting FROM social_media WHERE id IN ("+mediaIds.map(()=>"?").join(",")+")"
+  ).bind(...mediaIds).all();
+  const rows=result.results||[];
+  if(rows.length!==mediaIds.length)return {ok:false,error:"planner_media_not_found"};
+  const byId=new Map(rows.map(row=>[row.id,row]));
+  for(const id of mediaIds){
+    const row=byId.get(id);
+    if(!row||Number(row.is_deleting)===1)return {ok:false,error:"planner_media_unavailable"};
+    if(itemType==="carousel"&&row.mime_type!=="image/jpeg")return {ok:false,error:"carousel_images_only"};
+    if(itemType==="story"&&!["image/jpeg","video/mp4","video/quicktime"].includes(row.mime_type))return {ok:false,error:"story_media_type_unsupported"};
+  }
+  return {ok:true,rows};
+}
+function plannerMediaExistsClause(ids){
+  return "("+plannerMediaFilterSql(ids)+") = "+ids.length;
+}
+async function listPlannerItems(env){
+  const [itemsResult,mediaResult]=await Promise.all([
+    env.DB.prepare("SELECT id,item_type,title,caption,planned_at,status,created_at,updated_at FROM social_planner_items ORDER BY CASE WHEN planned_at IS NULL THEN 1 ELSE 0 END,planned_at ASC,created_at DESC LIMIT 100").all(),
+    env.DB.prepare("SELECT pm.item_id,pm.media_id,pm.position,m.mime_type,m.byte_size,m.original_filename,m.alt_text FROM social_planner_media pm JOIN social_media m ON m.id=pm.media_id ORDER BY pm.item_id,pm.position").all()
+  ]);
+  const byItem=new Map();
+  for(const row of mediaResult.results||[]){
+    if(!byItem.has(row.item_id))byItem.set(row.item_id,[]);
+    byItem.get(row.item_id).push({
+      id:row.media_id,position:Number(row.position),mimeType:row.mime_type,
+      byteSize:Number(row.byte_size),filename:row.original_filename||"",altText:row.alt_text||""
+    });
+  }
+  const items=(itemsResult.results||[]).map(row=>({...row,media:byItem.get(row.id)||[]}));
+  return json({ok:true,items});
+}
+async function createPlannerItem(request,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizePlannerRequest(input);
+  if(!normalized.ok)return json({ok:false,error:normalized.error,message:"Проверьте название, формат, дату и количество выбранных файлов."},400);
+  const value=normalized.value;
+  const valid=await validatePlannerMedia(env,value.itemType,value.mediaIds);
+  if(!valid.ok)return json({ok:false,error:valid.error,message:"Один или несколько файлов недоступны или не подходят для выбранного формата."},409);
+  const id=uuid(),ids=value.mediaIds,placeholders=ids.map(()=>"?").join(",");
+  const allExists="(SELECT COUNT(*) FROM social_media WHERE is_deleting=0 AND id IN ("+placeholders+")) = "+ids.length;
+  const statements=[
+    env.DB.prepare(
+      "INSERT INTO social_planner_items(id,item_type,title,caption,planned_at,status) SELECT ?,?,?,?,?,? WHERE "+allExists
+    ).bind(id,value.itemType,value.title,value.caption,value.plannedAt,value.status,...ids)
+  ];
+  ids.forEach((mediaId,position)=>{
+    statements.push(env.DB.prepare(
+      "INSERT INTO social_planner_media(item_id,media_id,position) SELECT ?,id,? FROM social_media WHERE id=? AND is_deleting=0 AND "+allExists+" AND EXISTS(SELECT 1 FROM social_planner_items WHERE id=?)"
+    ).bind(id,position,mediaId,...ids,id));
+  });
+  const result=await env.DB.batch(statements);
+  const created=Number(result?.[0]?.meta?.changes||0)===1&&result.slice(1).every(item=>Number(item.meta?.changes||0)===1);
+  if(!created){
+    await env.DB.prepare("DELETE FROM social_planner_items WHERE id=?").bind(id).run();
+    return json({ok:false,error:"planner_media_race",message:"Один из файлов изменил состояние. Обновите медиатеку и повторите сохранение."},409);
+  }
+  return json({ok:true,created:true,item:{id,...value,media:valid.rows.map((row,index)=>({
+    id:row.id,position:index,mimeType:row.mime_type,byteSize:Number(row.byte_size),filename:row.original_filename||""
+  }))}},201);
+}
+async function updatePlannerItem(request,itemId,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizePlannerRequest(input);
+  if(!normalized.ok)return json({ok:false,error:normalized.error,message:"Проверьте название, формат, дату и количество выбранных файлов."},400);
+  const value=normalized.value;
+  const current=await env.DB.prepare("SELECT id FROM social_planner_items WHERE id=? LIMIT 1").bind(itemId).first();
+  if(!current)return json({ok:false,error:"planner_item_not_found"},404);
+  const valid=await validatePlannerMedia(env,value.itemType,value.mediaIds);
+  if(!valid.ok)return json({ok:false,error:valid.error,message:"Один или несколько файлов недоступны или не подходят для выбранного формата."},409);
+  const ids=value.mediaIds,placeholders=ids.map(()=>"?").join(",");
+  const allExists="(SELECT COUNT(*) FROM social_media WHERE is_deleting=0 AND id IN ("+placeholders+")) = "+ids.length;
+  const statements=[
+    env.DB.prepare("DELETE FROM social_planner_media WHERE item_id=? AND "+allExists).bind(itemId,...ids),
+    env.DB.prepare(
+      "UPDATE social_planner_items SET item_type=?,title=?,caption=?,planned_at=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND "+allExists
+    ).bind(value.itemType,value.title,value.caption,value.plannedAt,value.status,itemId,...ids)
+  ];
+  ids.forEach((mediaId,position)=>{
+    statements.push(env.DB.prepare(
+      "INSERT INTO social_planner_media(item_id,media_id,position) SELECT ?,id,? FROM social_media WHERE id=? AND is_deleting=0 AND "+allExists
+    ).bind(itemId,position,mediaId,...ids));
+  });
+  const result=await env.DB.batch(statements);
+  const updated=Number(result?.[1]?.meta?.changes||0)===1&&result.slice(2).every(item=>Number(item.meta?.changes||0)===1);
+  if(!updated)return json({ok:false,error:"planner_media_race",message:"Один из файлов изменил состояние. Обновите медиатеку и повторите сохранение."},409);
+  return json({ok:true,updated:true,item:{id:itemId,...value,media:valid.rows.map((row,index)=>({
+    id:row.id,position:index,mimeType:row.mime_type,byteSize:Number(row.byte_size),filename:row.original_filename||""
+  }))}});
+}
+async function deletePlannerItem(itemId,env){
+  const result=await env.DB.prepare("DELETE FROM social_planner_items WHERE id=?").bind(itemId).run();
+  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"planner_item_not_found"},404);
+  return json({ok:true,deleted:true,itemId});
+}
 async function listMediaLibrary(url,env){
   const query=(url.searchParams.get("q")||"").trim().slice(0,100);
   const type=url.searchParams.get("type")||"all";
