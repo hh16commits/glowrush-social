@@ -103,3 +103,14 @@ Do not deploy the Worker until the migration has been reviewed and applied to th
 
 ## Security
 This repository is currently public. It contains application source and infrastructure identifiers, but must never contain credentials, access tokens, admin keys, `.dev.vars`, or production data. Change repository visibility to private if source confidentiality is required.
+
+
+## Studio UX and planned post management
+
+The admin studio uses a compact responsive layout across desktop, tablet, and mobile. The content plan supports search, filtering by status and media type, media previews, and actions to edit, duplicate, or delete drafts and scheduled posts. Editing can update the caption, planned time, photo / Reel media, or convert a scheduled item back to a draft. The Worker rejects edit/delete requests after publishing has started, when a publish lease exists, or when Instagram has already received a media ID. Its scheduler claim also checks the exact post snapshot so a concurrent edit cannot cause an older media file or caption to be published.
+
+Deleting a scheduled item removes its post and target records from D1 but deliberately retains the uploaded media object in R2. This avoids deleting an asset that could be referenced elsewhere; orphan-media cleanup can be handled separately.
+
+### Local trial mode
+
+The **Пробный режим** button switches the studio into a local-only demo workspace with sample drafts and scheduled items. It allows users to test the responsive interface, editor, media previews, calendar, duplicate, edit and delete flows without uploading files, calling admin APIs, changing D1, or publishing to Instagram. Demo records and preview media stay in browser memory and are discarded when trial mode is exited or the page is reloaded.
