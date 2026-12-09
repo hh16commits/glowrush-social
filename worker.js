@@ -1211,6 +1211,10 @@ async function createDraft(request, env) {
     postStatus = "scheduled";
   }
 
+  const identity=adminContext(request),needsApproval=identity.role==="editor";
+  if(needsApproval)postStatus="draft";
+  const approvalStatus=needsApproval?"pending":"approved";
+
   const media = await env.DB.prepare(
     "SELECT id, mime_type, is_deleting FROM social_media WHERE id = ? AND is_deleting=0 LIMIT 1"
   ).bind(mediaId).first();
@@ -1228,19 +1232,21 @@ async function createDraft(request, env) {
   const targetId = uuid();
   const created=await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO social_posts (id,caption,post_type,status,scheduled_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM social_media WHERE id=? AND is_deleting=0)"
-    ).bind(postId,caption,postType,postStatus,scheduledAt,mediaId),
+      "INSERT INTO social_posts (id,caption,post_type,status,scheduled_at,approval_status) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM social_media WHERE id=? AND is_deleting=0)"
+    ).bind(postId,caption,postType,postStatus,scheduledAt,approvalStatus,mediaId),
     env.DB.prepare(
       "INSERT INTO social_post_targets (id,post_id,channel_id,media_ids_json,status) SELECT ?,?,?,?,'pending' WHERE EXISTS (SELECT 1 FROM social_media WHERE id=? AND is_deleting=0) AND EXISTS (SELECT 1 FROM social_posts WHERE id=?)"
     ).bind(targetId,postId,channel.id,JSON.stringify([mediaId]),mediaId,postId),
-    env.DB.prepare("DELETE FROM social_posts WHERE id=? AND NOT EXISTS (SELECT 1 FROM social_post_targets WHERE post_id=?)").bind(postId,postId)
+    env.DB.prepare("DELETE FROM social_posts WHERE id=? AND NOT EXISTS (SELECT 1 FROM social_post_targets WHERE post_id=?)").bind(postId,postId),
+    env.DB.prepare("INSERT INTO social_approval_requests(id,post_id,requested_by,status) SELECT ?,?,?,'pending' WHERE ?=1").bind(uuid(),postId,identity.name||identity.actor,needsApproval?1:0)
   ]);
   if(Number(created?.[1]?.meta?.changes||0)!==1)return json({ok:false,error:"media_unavailable",message:"Файл уже удаляется или недоступен. Обновите медиатеку."},409);
 
-  await recordActivity(env,{action:"post.created",entityType:"post",entityId:postId,summary:postStatus==="scheduled"?"Создана запланированная публикация":"Создан черновик публикации",metadata:{postType,status:postStatus}});
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"post.created",entityType:"post",entityId:postId,summary:needsApproval?"Материал отправлен на согласование":postStatus==="scheduled"?"Создана запланированная публикация":"Создан черновик публикации",metadata:{postType,status:postStatus,approvalStatus}});
+  if(needsApproval)await createAdminNotification(env,{type:"post.approval.pending",title:"Новая публикация ожидает согласования",message:"Контент-менеджер отправил материал на проверку.",entityType:"post",entityId:postId});
   return json({
     ok: true,
-    post: { id: postId, type: postType, status: postStatus, scheduledAt, caption },
+    post: { id: postId, type: postType, status: postStatus, approvalStatus, scheduledAt, caption },
     target: { id: targetId, platform: "instagram", username: channel.username }
   }, 201);
 }
