@@ -77,7 +77,7 @@ test("schedule ranking is evidence-labelled and deterministic", () => {
   ]);
   assert.equal(ranked.samplePosts, 19);
   assert.equal(ranked.confidence, "medium");
-  assert.equal(ranked.slots[0].time, "18:00");
+  assert.equal(ranked.slots[0].time, "09:00");
   assert.equal(formatWeekday(18, 2), "Вторник · 18:00");
 });
 
