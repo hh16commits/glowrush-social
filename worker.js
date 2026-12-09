@@ -436,7 +436,7 @@ async function listMediaLibrary(url,env){
   if(folderId!=="all"&&folderId!=="unfiled"&&!/^[0-9a-f-]{36}$/i.test(folderId))return json({ok:false,error:"invalid_folder_id"},400);
 
   const where=["m.is_deleting=0"],params=[];
-  if(query){where.push("COALESCE(m.original_filename,'') LIKE ? COLLATE NOCASE");params.push("%"+query+"%")}
+  if(query){where.push("(COALESCE(m.original_filename,'') LIKE ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM social_media_tag_links search_link JOIN social_media_tags search_tag ON search_tag.id=search_link.tag_id WHERE search_link.media_id=m.id AND search_tag.name LIKE ? COLLATE NOCASE))");params.push("%"+query+"%","%"+query+"%")}
   if(type==="image")where.push("m.mime_type LIKE 'image/%'");
   if(type==="video")where.push("m.mime_type LIKE 'video/%'");
   if(folderId==="unfiled")where.push("m.folder_id IS NULL");
