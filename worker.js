@@ -384,6 +384,7 @@ async function generateCaption(request,env){
     });
     const parsed=normalizeCaptionModelOutput(result,normalized.value.format);
     if(!parsed.ok)return json({ok:false,error:"ai_response_invalid",message:"Модель вернула пустой или некорректный текст. Попробуйте ещё раз."},502);
+    await recordActivity(env,{action:"ai.caption.generated",entityType:"ai_caption",summary:"Создана подпись с помощью AI",metadata:{language:normalized.value.language,format:normalized.value.format,tone:normalized.value.tone,model:"@cf/zai-org/glm-4.7-flash"}});
     return json({
       ok:true,
       model:"@cf/zai-org/glm-4.7-flash",
@@ -580,6 +581,7 @@ async function completeVideoUpload(env,id) {
   await env.DB.prepare("INSERT INTO social_media(id,r2_key,mime_type,byte_size,original_filename) VALUES(?,?,?,?,?)").bind(id,s.r2_key,s.mime_type,s.expected_size,s.original_filename).run();
   await env.DB.prepare("DELETE FROM social_upload_parts WHERE session_id=?").bind(id).run();
   await env.DB.prepare("DELETE FROM social_upload_sessions WHERE id=?").bind(id).run();
+  await recordActivity(env,{action:"media.uploaded",entityType:"media",entityId:id,summary:"Загружено видео в медиатеку",metadata:{mimeType:s.mime_type,sizeBytes:s.expected_size}});
   return json({ok:true,media:{id,type:s.mime_type,sizeBytes:s.expected_size,filename:s.original_filename,etag:done.httpEtag}},201);
 }
 async function abortVideoUpload(env,id) {
@@ -621,6 +623,7 @@ async function uploadMedia(request, env) {
   await env.DB.prepare(
     "INSERT INTO social_media (id, r2_key, mime_type, byte_size, original_filename, alt_text) VALUES (?, ?, 'image/jpeg', ?, ?, ?)"
   ).bind(id, key, bytes.byteLength, filename, altText || null).run();
+  await recordActivity(env,{action:"media.uploaded",entityType:"media",entityId:id,summary:"Загружено фото в медиатеку",metadata:{mimeType:"image/jpeg",sizeBytes:bytes.byteLength}});
 
   const publicUrl = PUBLIC_ORIGIN + "/media/" + id;
   return json({
@@ -738,6 +741,7 @@ async function createPlannerItem(request,env){
     await env.DB.prepare("DELETE FROM social_planner_items WHERE id=?").bind(id).run();
     return json({ok:false,error:"planner_media_race",message:"Один из файлов изменил состояние. Обновите медиатеку и повторите сохранение."},409);
   }
+  await recordActivity(env,{action:"planner.created",entityType:"planner_item",entityId:id,summary:"Создан план "+(value.itemType==="carousel"?"карусели":"Story"),metadata:{itemType:value.itemType,mediaCount:ids.length,status:value.status}});
   return json({ok:true,created:true,item:{id,...value,media:valid.rows.map((row,index)=>({
     id:row.id,position:index,mimeType:row.mime_type,byteSize:Number(row.byte_size),filename:row.original_filename||""
   }))}},201);
@@ -767,6 +771,7 @@ async function updatePlannerItem(request,itemId,env){
   const result=await env.DB.batch(statements);
   const updated=Number(result?.[1]?.meta?.changes||0)===1&&result.slice(2).every(item=>Number(item.meta?.changes||0)===1);
   if(!updated)return json({ok:false,error:"planner_media_race",message:"Один из файлов изменил состояние. Обновите медиатеку и повторите сохранение."},409);
+  await recordActivity(env,{action:"planner.updated",entityType:"planner_item",entityId:itemId,summary:"Обновлён план "+(value.itemType==="carousel"?"карусели":"Story"),metadata:{itemType:value.itemType,mediaCount:ids.length,status:value.status}});
   return json({ok:true,updated:true,item:{id:itemId,...value,media:valid.rows.map((row,index)=>({
     id:row.id,position:index,mimeType:row.mime_type,byteSize:Number(row.byte_size),filename:row.original_filename||""
   }))}});
@@ -774,6 +779,7 @@ async function updatePlannerItem(request,itemId,env){
 async function deletePlannerItem(itemId,env){
   const result=await env.DB.prepare("DELETE FROM social_planner_items WHERE id=?").bind(itemId).run();
   if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"planner_item_not_found"},404);
+  await recordActivity(env,{action:"planner.deleted",entityType:"planner_item",entityId:itemId,summary:"Удалён план карусели или Story"});
   return json({ok:true,deleted:true,itemId});
 }
 async function listMediaLibrary(url,env){
@@ -828,6 +834,7 @@ async function createMediaFolder(request,env){
     if(String(error?.message||error).toLowerCase().includes("unique"))return json({ok:false,error:"folder_name_exists"},409);
     throw error;
   }
+  await recordActivity(env,{action:"media.folder.created",entityType:"media_folder",entityId:id,summary:"Создана папка медиатеки"});
   return json({ok:true,folder:{id,name:normalized.name,media_count:0}},201);
 }
 async function updateMediaFolder(request,folderId,env){
@@ -841,6 +848,7 @@ async function updateMediaFolder(request,folderId,env){
     if(String(error?.message||error).toLowerCase().includes("unique"))return json({ok:false,error:"folder_name_exists"},409);
     throw error;
   }
+  await recordActivity(env,{action:"media.folder.renamed",entityType:"media_folder",entityId:folderId,summary:"Переименована папка медиатеки"});
   return json({ok:true,folder:{id:folderId,name:normalized.name}});
 }
 async function deleteMediaFolder(folderId,env){
@@ -849,6 +857,7 @@ async function deleteMediaFolder(folderId,env){
     env.DB.prepare("DELETE FROM social_media_folders WHERE id=?").bind(folderId)
   ]);
   if(Number(results?.[1]?.meta?.changes||0)!==1)return json({ok:false,error:"folder_not_found"},404);
+  await recordActivity(env,{action:"media.folder.deleted",entityType:"media_folder",entityId:folderId,summary:"Удалена папка медиатеки"});
   return json({ok:true,deleted:true,folderId,movedToUnfiled:Number(results?.[0]?.meta?.changes||0)});
 }
 async function updateMediaItem(request,mediaId,env){
@@ -872,6 +881,7 @@ async function updateMediaItem(request,mediaId,env){
     "UPDATE social_media SET folder_id=?,alt_text=?,is_favorite=? WHERE id=? AND is_deleting=0"
   ).bind(folderId,altText||null,favorite,mediaId).run();
   if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"media_not_found"},404);
+  await recordActivity(env,{action:"media.updated",entityType:"media",entityId:mediaId,summary:"Обновлены настройки медиафайла",metadata:{favorite:Boolean(favorite),inFolder:Boolean(folderId)}});
   return json({ok:true,updated:true,mediaId,folderId,altText,isFavorite:Boolean(favorite)});
 }
 async function replaceMediaTags(request,mediaId,env){
@@ -889,6 +899,7 @@ async function replaceMediaTags(request,mediaId,env){
     ).bind(mediaId,name));
   }
   await env.DB.batch(statements);
+  await recordActivity(env,{action:"media.tags.updated",entityType:"media",entityId:mediaId,summary:"Обновлены теги медиафайла",metadata:{tagCount:normalized.tags.length}});
   return json({ok:true,mediaId,tags:normalized.tags});
 }
 async function deleteMediaItem(mediaId,env){
@@ -915,6 +926,7 @@ async function deleteMediaItem(mediaId,env){
   }
   const deleted=await env.DB.prepare("DELETE FROM social_media WHERE id=? AND is_deleting=1").bind(mediaId).run();
   if(Number(deleted.meta?.changes||0)!==1)return json({ok:false,error:"media_delete_finalize_failed"},500);
+  await recordActivity(env,{action:"media.deleted",entityType:"media",entityId:mediaId,summary:"Удалён медиафайл"});
   return json({ok:true,deleted:true,mediaId});
 }
 
@@ -982,6 +994,7 @@ async function createDraft(request, env) {
   ]);
   if(Number(created?.[1]?.meta?.changes||0)!==1)return json({ok:false,error:"media_unavailable",message:"Файл уже удаляется или недоступен. Обновите медиатеку."},409);
 
+  await recordActivity(env,{action:"post.created",entityType:"post",entityId:postId,summary:postStatus==="scheduled"?"Создана запланированная публикация":"Создан черновик публикации",metadata:{postType,status:postStatus}});
   return json({
     ok: true,
     post: { id: postId, type: postType, status: postStatus, scheduledAt, caption },
@@ -1030,6 +1043,7 @@ async function updatePost(request, postId, env) {
   if(parentChanges!==1||targetChanges!==1){
     return json({ok:false,error:"post_edit_conflict",message:"Публикация уже изменила статус или начала отправляться. Обновите контент-план и проверьте её состояние."},409);
   }
+  await recordActivity(env,{action:"post.updated",entityType:"post",entityId:postId,summary:"Обновлена публикация",metadata:{postType,status:schedule.status}});
   return json({ok:true,updated:true,post:{id:postId,caption,postType,status:schedule.status,scheduledAt:schedule.scheduledAt,mediaId}});
 }
 
@@ -1050,6 +1064,7 @@ async function deletePost(postId, env) {
   if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1){
     return json({ok:false,error:"post_delete_conflict",message:"Публикация изменила состояние и не была удалена. Обновите список."},409);
   }
+  await recordActivity(env,{action:"post.deleted",entityType:"post",entityId:postId,summary:"Удалена публикация"});
   return json({ok:true,deleted:true,postId});
 }
 
@@ -1210,6 +1225,8 @@ async function publishDraft(postId, env) {
     if (!published.id) throw new Error("Meta did not return the published media ID.");
     outcome = "published";
     responseSummary = "instagram_media_id:" + String(published.id);
+    await recordActivity(env,{action:"post.published",entityType:"post",entityId:postId,summary:"Публикация успешно отправлена в Instagram",metadata:{postType:post.post_type}});
+    await createAdminNotification(env,{type:"post.published",title:"Публикация опубликована",message:"Пост GlowRush успешно опубликован в Instagram.",entityType:"post",entityId:postId});
 
     await env.DB.prepare(
       "UPDATE social_post_targets SET external_post_id=?, status='published', published_at=CURRENT_TIMESTAMP, error_message=NULL, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
@@ -1229,6 +1246,8 @@ async function publishDraft(postId, env) {
     outcome = publishRequestStarted ? "publish_unknown" : "failed";
     responseSummary = message.slice(0, 1000);
     if (publishRequestStarted) {
+      await recordActivity(env,{action:"post.publish_unknown",entityType:"post",entityId:postId,summary:"Результат публикации неоднозначен; требуется ручная сверка"});
+      await createAdminNotification(env,{type:"post.publish_unknown",title:"Проверьте результат публикации",message:"Instagram мог принять публикацию. Автоматический повтор заблокирован; выполните ручную сверку.",entityType:"post",entityId:postId});
       await env.DB.prepare(
         "UPDATE social_post_targets SET status='publish_unknown', publish_unknown_at=CURRENT_TIMESTAMP, error_message=?, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
       ).bind(message.slice(0, 1500), post.target_id, lockToken).run();
@@ -1241,6 +1260,8 @@ async function publishDraft(postId, env) {
     await env.DB.prepare(
       "UPDATE social_posts SET status='failed', updated_at=CURRENT_TIMESTAMP WHERE id=?"
     ).bind(postId).run();
+    await recordActivity(env,{action:"post.publish_failed",entityType:"post",entityId:postId,summary:"Не удалось опубликовать материал в Instagram"});
+    await createAdminNotification(env,{type:"post.publish_failed",title:"Не удалось опубликовать пост",message:"Проверьте статус и сообщение об ошибке в контент-плане.",entityType:"post",entityId:postId});
     return json({ ok:false, error:"instagram_publish_failed", message, postId }, 502);
   } finally {
     await env.DB.prepare(
