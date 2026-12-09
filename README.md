@@ -36,6 +36,15 @@ Review the diff and CI before deploying. Production already has live D1/R2 bindi
 
 The admin studio includes a month view in the `Календарь` workspace. It groups draft, scheduled, publishing, published, failed, and manual-review items by their effective date in the `Asia/Tashkent` timezone. Drafts use their creation date, scheduled and in-flight items use their planned date, and published items use the actual publication date. The parent post status remains authoritative when an Instagram target is only in the technical `pending` state; explicit target outcomes such as `published`, `failed`, `publishing`, and `publish_unknown` are preserved. The calendar is derived from the existing `/admin/posts` response and does not create a second scheduling store. Use the month navigation and `Сегодня` control to review the current publishing plan. The view is responsive and shows up to three items per day with an overflow count.
 
+
+## Instagram Analytics
+
+The admin studio includes a live Instagram analytics workspace with 7-, 30-, and 90-day ranges. The protected `GET /admin/analytics?days=30` endpoint reads account insights and the latest eight media items directly from Meta Graph API v27.0. Account summary metrics include reach, views, accounts engaged, and total interactions; a daily series powers the trend chart. Media results are ranked by total interactions and include an engagement rate calculated as `total_interactions / reach × 100`.
+
+Analytics are fetched on demand and are not stored in D1. This avoids treating an incomplete local publishing history as the full Instagram account history. If Meta does not provide a range-level reach value, the dashboard does not sum daily reach values, because the same account may be reached on more than one day. Views and interactions may be summed from the daily series when a range-level response is unavailable.
+
+The connected Meta app and token must have the Instagram Insights permission required by the app's authentication flow (for example, `instagram_manage_insights` or `instagram_business_manage_insights`). The account must be eligible for Instagram Professional Insights. The dashboard uses `views`, not the deprecated `impressions` or `plays` metrics. See [Meta Insights API overview](https://developers.facebook.com/docs/insights/overview), [IG User Insights v27.0](https://developers.facebook.com/docs/graph-api/reference/shadow-ig-user/insights), and [Meta Graph API changelog](https://developers.facebook.com/docs/graph-api/changelog/v27.0).
+
 ## Reels upload flow
 1. Browser creates an upload session.
 2. Browser uploads 16 MiB multipart parts.
