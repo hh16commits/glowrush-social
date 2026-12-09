@@ -51,7 +51,7 @@ const helperNames = [
   "function calculateEngagementRate(interactions, reach)",
   "function insightsErrorMessage(error)"
 ];
-const helpers = helperNames.map(name => extractFunction(worker, name)).join("\\n");
+const helpers = helperNames.map(name => extractFunction(worker, name)).join("\n");
 const context = {};
 new vm.Script(helpers, { filename: "instagram-analytics-helpers.js" }).runInNewContext(context);
 
