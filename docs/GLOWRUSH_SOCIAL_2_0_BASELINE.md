@@ -64,3 +64,7 @@ The staging Worker is not deployed yet. Do not deploy it until the staging schem
 7. Run `npm run check` and `npm test` for every implementation stage.
 8. Review each change in a Pull Request.
 9. Do not deploy to Production until explicitly approved after review.
+
+## Media Library implementation baseline
+
+The Media Library extends existing `social_media` rows and R2 objects. Its additive migration introduces folders, favorites, tags and a deletion-in-progress guard. The library API returns metadata and usage counts, not R2 keys. Assets referenced by any Instagram post target cannot be deleted. File deletion first marks a row as deleting so new draft creation or media replacement cannot attach an asset being removed. Existing photo and Reels upload workflows automatically populate the library. Production migrations must be reviewed and tested on staging before rollout; the staging migration lives in `db/staging-migrations`.
