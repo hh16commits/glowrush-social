@@ -148,3 +148,17 @@ test("Growth Hub is part of the existing inline dashboard", () => {
   assert.ok(html.includes('api("/admin/ai/ideas"'));
   assert.ok(html.includes('api("/admin/approvals/"'));
 });
+
+test("migration 0006 stays aligned between Production and Staging", () => {
+  const production = readFileSync(new URL("../db/migrations/0006_growth_workspace.sql", import.meta.url), "utf8");
+  const staging = readFileSync(new URL("../db/staging-migrations/0006_growth_workspace.sql", import.meta.url), "utf8");
+  assert.equal(production, staging);
+  for (const table of [
+    "social_admin_users", "social_approval_requests", "social_campaigns",
+    "social_campaign_posts", "social_competitors", "social_competitor_observations",
+    "social_hashtag_sets", "social_post_recycling"
+  ]) assert.match(production, new RegExp("CREATE TABLE " + table));
+  assert.match(production, /approval_status TEXT NOT NULL DEFAULT 'approved'/);
+  assert.match(production, /idx_social_admin_users_active_email/);
+  assert.doesNotMatch(production, /\bDROP\s+(TABLE|COLUMN|INDEX)\b/i);
+});
