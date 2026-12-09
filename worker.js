@@ -121,6 +121,45 @@ function insightsErrorMessage(error) {
   return message;
 }
 
+async function persistAnalyticsSnapshots(env,instagramUserId,points){
+  if(!env?.DB||!instagramUserId||!Array.isArray(points)||!points.length)return {saved:0,error:null};
+  const valid=points.filter(point=>/^\\d{4}-\\d{2}-\\d{2}$/.test(String(point.date||"")));
+  let saved=0;
+  try{
+    for(let offset=0;offset<valid.length;offset+=25){
+      const batch=valid.slice(offset,offset+25).map(point=>env.DB.prepare(
+        "INSERT INTO social_analytics_daily_snapshots(instagram_user_id,snapshot_date,reach,views,accounts_engaged,total_interactions) VALUES(?,?,?,?,?,?) "+
+        "ON CONFLICT(instagram_user_id,snapshot_date) DO UPDATE SET "+
+        "reach=COALESCE(excluded.reach,social_analytics_daily_snapshots.reach),"+
+        "views=COALESCE(excluded.views,social_analytics_daily_snapshots.views),"+
+        "accounts_engaged=COALESCE(excluded.accounts_engaged,social_analytics_daily_snapshots.accounts_engaged),"+
+        "total_interactions=COALESCE(excluded.total_interactions,social_analytics_daily_snapshots.total_interactions),"+
+        "sampled_at=CURRENT_TIMESTAMP WHERE social_analytics_daily_snapshots.sampled_at<datetime('now','-1 hour')"
+      ).bind(
+        instagramUserId,point.date,
+        Number.isFinite(point.reach)?Math.round(point.reach):null,
+        Number.isFinite(point.views)?Math.round(point.views):null,
+        Number.isFinite(point.accounts_engaged)?Math.round(point.accounts_engaged):null,
+        Number.isFinite(point.total_interactions)?Math.round(point.total_interactions):null
+      ));
+      const results=await env.DB.batch(batch);
+      saved+=(results||[]).reduce((sum,row)=>sum+Number(row.meta?.changes||0),0);
+    }
+    return {saved,error:null};
+  }catch(_error){return {saved,error:"snapshot_write_failed"}}
+}
+async function readAnalyticsSnapshots(env,instagramUserId,days){
+  if(!env?.DB||!instagramUserId)return [];
+  try{
+    const result=await env.DB.prepare(
+      "SELECT snapshot_date AS date,reach,views,accounts_engaged,total_interactions,sampled_at "+
+      "FROM social_analytics_daily_snapshots WHERE instagram_user_id=? "+
+      "AND snapshot_date>=date('now',?) ORDER BY snapshot_date ASC"
+    ).bind(instagramUserId,"-"+days+" days").all();
+    return result.results||[];
+  }catch(_error){return []}
+}
+
 async function getInstagramAnalytics(url, env) {
   if (!env.META_SYSTEM_USER_ACCESS_TOKEN) {
     return json({ ok: false, error: "meta_token_missing", message: "Не настроен META_SYSTEM_USER_ACCESS_TOKEN." }, 503);
@@ -168,6 +207,47 @@ async function getInstagramAnalytics(url, env) {
   } else {
     trendError = insightsErrorMessage(trendResult.reason);
   }
+
+  // Persist daily observations independently. Daily reach stays daily and is never
+  // summed into a range-level unique reach value.
+  const snapshotWrite=await persistAnalyticsSnapshots(env,INSTAGRAM_ACCOUNT_ID,trend);
+  const storedTrend=await readAnalyticsSnapshots(env,INSTAGRAM_ACCOUNT_ID,days);
+  const trendByDate=new Map(storedTrend.map(point=>[point.date,{
+    date:point.date,
+    reach:Number.isFinite(point.reach)?Number(point.reach):undefined,
+    views:Number.isFinite(point.views)?Number(point.views):undefined,
+    accounts_engaged:Number.isFinite(point.accounts_engaged)?Number(point.accounts_engaged):undefined,
+    total_interactions:Number.isFinite(point.total_interactions)?Number(point.total_interactions):undefined
+  }]));
+  for(const point of trend){
+    const previous=trendByDate.get(point.date)||{date:point.date};
+    for(const key of ["reach","views","accounts_engaged","total_interactions"]){
+      if(Number.isFinite(point[key]))previous[key]=point[key];
+    }
+    trendByDate.set(point.date,previous);
+  }
+  const liveTrendCount=trend.length;
+  trend=[...trendByDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
+  const historySource=liveTrendCount&&storedTrend.length?"merged":liveTrendCount?"live":storedTrend.length?"saved_snapshots":"unavailable";
+  const historySampledAt=storedTrend.reduce((latest,point)=>!latest||String(point.sampled_at)>latest?String(point.sampled_at):latest,null);
+
+  // Supplemental profile and interaction metrics are isolated from the core request,
+  // so one unsupported optional metric cannot blank the existing analytics dashboard.
+  let profile=null,profileError=null,profileMetrics={},profileMetricsError=null;
+  const [profileResult,profileInsightsResult]=await Promise.allSettled([
+    graphGet("/"+encodeURIComponent(INSTAGRAM_ACCOUNT_ID)+"?fields=id,username,followers_count,media_count",token),
+    graphGet("/"+encodeURIComponent(INSTAGRAM_ACCOUNT_ID)+"/insights?"+new URLSearchParams({
+      metric:["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"].join(","),
+      period:"total_over_range",since:String(since),until:String(until)
+    }).toString(),token)
+  ]);
+  if(profileResult.status==="fulfilled"){
+    const value=profileResult.value||{};
+    profile={username:value.username||null,followersCount:Number.isFinite(Number(value.followers_count))?Number(value.followers_count):null,mediaCount:Number.isFinite(Number(value.media_count))?Number(value.media_count):null};
+  }else profileError=insightsErrorMessage(profileResult.reason);
+  if(profileInsightsResult.status==="fulfilled"){
+    profileMetrics=mapInsightTotals(profileInsightsResult.value.data);
+  }else profileMetricsError=insightsErrorMessage(profileInsightsResult.reason);
 
   // If total_over_range is unavailable, derive additive totals from the daily series.
   // Daily reach is deliberately not summed because the same account can be reached on
@@ -246,9 +326,20 @@ async function getInstagramAnalytics(url, env) {
     range: { days, since, until },
     account: {
       metrics: summary,
+      profile,
+      profileMetrics,
+      profileError,
+      profileMetricsError,
       trend,
       summaryError,
       trendError
+    },
+    history: {
+      source: historySource,
+      storedDays: storedTrend.length,
+      sampledAt: historySampledAt,
+      snapshotsSaved: snapshotWrite.saved,
+      snapshotError: snapshotWrite.error
     },
     content: {
       items: mediaItems,
