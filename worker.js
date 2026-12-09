@@ -1420,18 +1420,22 @@ async function updatePost(request, postId, env) {
   let input;
   try { input = await request.json(); } catch { return json({ ok:false,error:"invalid_json" },400); }
   const current=await env.DB.prepare(
-    "SELECT p.id,p.caption,p.post_type,p.status,p.scheduled_at,t.id AS target_id,t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at,t.media_ids_json FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id WHERE p.id=? LIMIT 1"
+    "SELECT p.id,p.caption,p.post_type,p.status,p.approval_status,p.scheduled_at,t.id AS target_id,t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at,t.media_ids_json FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id WHERE p.id=? LIMIT 1"
   ).bind(postId).first();
   if(!current)return json({ok:false,error:"post_not_found"},404);
   if(!canEditPost(current))return json({ok:false,error:"post_not_editable",message:"Only drafts and scheduled posts that have not started publishing can be edited."},409);
-
+  const identity=adminContext(request),needsApproval=identity.role==="editor";
+  if(needsApproval&&!["pending","rejected"].includes(current.approval_status)){
+    return json({ok:false,error:"approval_required",message:"Editors can only revise material that is awaiting review or was returned for changes."},403);
+  }
   const caption=typeof input.caption==="string"?input.caption.trim():String(current.caption||"");
   if(caption.length>2200)return json({ok:false,error:"caption_too_long",maxLength:2200},400);
   const postType=input.postType===undefined?current.post_type:input.postType;
   if(!["image","reel"].includes(postType))return json({ok:false,error:"invalid_post_type"},400);
-  const schedule=validateSchedule(input.scheduledAt);
+  const schedule=validateSchedule(input.scheduledAt===undefined?current.scheduled_at:input.scheduledAt);
   if(!schedule.ok)return json({ok:false,error:schedule.error,message:schedule.error==="invalid_scheduled_at"?"Указана некорректная дата.":"Время публикации должно быть минимум на минуту позже текущего."},400);
-
+  const nextStatus=needsApproval?"draft":schedule.status;
+  const nextApprovalStatus=needsApproval?"pending":(current.approval_status||"approved");
   let originalMediaIds=[];
   try{originalMediaIds=JSON.parse(current.media_ids_json||"[]")}catch{return json({ok:false,error:"post_media_reference_invalid"},409)}
   const existingMediaId=Array.isArray(originalMediaIds)?String(originalMediaIds[0]||""):"";
@@ -1439,26 +1443,21 @@ async function updatePost(request, postId, env) {
   if(!mediaId)return json({ok:false,error:"media_id_required"},400);
   const media=await env.DB.prepare("SELECT id,mime_type,is_deleting FROM social_media WHERE id=? AND is_deleting=0 LIMIT 1").bind(mediaId).first();
   if(!media)return json({ok:false,error:"media_not_found"},404);
-  if(!isSupportedPostMedia(postType,media.mime_type)){
-    return json({ok:false,error:postType==="reel"?"reel_video_required":"jpeg_required"},415);
-  }
-
+  if(!isSupportedPostMedia(postType,media.mime_type))return json({ok:false,error:postType==="reel"?"reel_video_required":"jpeg_required"},415);
   const nextMediaIds=JSON.stringify([mediaId]);
   const results=await env.DB.batch([
-    env.DB.prepare(
-      "UPDATE social_posts SET caption=?,post_type=?,status=?,scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','scheduled') AND EXISTS (SELECT 1 FROM social_post_targets t WHERE t.id=? AND t.post_id=social_posts.id AND t.status IN ('pending','failed') AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL) AND EXISTS (SELECT 1 FROM social_media m WHERE m.id=? AND m.is_deleting=0)"
-    ).bind(caption,postType,schedule.status,schedule.scheduledAt,postId,current.target_id,mediaId),
-    env.DB.prepare(
-      "UPDATE social_post_targets SET media_ids_json=?,container_id=NULL,status='pending',error_message=NULL WHERE id=? AND post_id=? AND status IN ('pending','failed') AND external_post_id IS NULL AND publish_lock_token IS NULL AND publish_lock_expires_at IS NULL AND EXISTS (SELECT 1 FROM social_posts p WHERE p.id=? AND p.status IN ('draft','scheduled')) AND EXISTS (SELECT 1 FROM social_media m WHERE m.id=? AND m.is_deleting=0)"
-    ).bind(nextMediaIds,current.target_id,postId,postId,mediaId)
+    env.DB.prepare("UPDATE social_posts SET caption=?,post_type=?,status=?,scheduled_at=?,approval_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','scheduled') AND EXISTS (SELECT 1 FROM social_post_targets t WHERE t.id=? AND t.post_id=social_posts.id AND t.status IN ('pending','failed') AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL) AND EXISTS (SELECT 1 FROM social_media m WHERE m.id=? AND m.is_deleting=0)")
+      .bind(caption,postType,nextStatus,schedule.scheduledAt,nextApprovalStatus,postId,current.target_id,mediaId),
+    env.DB.prepare("UPDATE social_post_targets SET media_ids_json=?,container_id=NULL,status='pending',error_message=NULL WHERE id=? AND post_id=? AND status IN ('pending','failed') AND external_post_id IS NULL AND publish_lock_token IS NULL AND publish_lock_expires_at IS NULL AND EXISTS (SELECT 1 FROM social_posts p WHERE p.id=? AND p.status IN ('draft','scheduled')) AND EXISTS (SELECT 1 FROM social_media m WHERE m.id=? AND m.is_deleting=0)")
+      .bind(nextMediaIds,current.target_id,postId,postId,mediaId),
+    env.DB.prepare("INSERT INTO social_approval_requests(id,post_id,requested_by,status) SELECT ?,?,?,'pending' WHERE ?=1 AND NOT EXISTS (SELECT 1 FROM social_approval_requests WHERE post_id=? AND status='pending')")
+      .bind(uuid(),postId,identity.name||identity.actor,needsApproval?1:0,postId)
   ]);
-  const parentChanges=Number(results?.[0]?.meta?.changes||0);
-  const targetChanges=Number(results?.[1]?.meta?.changes||0);
-  if(parentChanges!==1||targetChanges!==1){
-    return json({ok:false,error:"post_edit_conflict",message:"Публикация уже изменила статус или начала отправляться. Обновите контент-план и проверьте её состояние."},409);
-  }
-  await recordActivity(env,{action:"post.updated",entityType:"post",entityId:postId,summary:"Обновлена публикация",metadata:{postType,status:schedule.status}});
-  return json({ok:true,updated:true,post:{id:postId,caption,postType,status:schedule.status,scheduledAt:schedule.scheduledAt,mediaId}});
+  const parentChanges=Number(results?.[0]?.meta?.changes||0),targetChanges=Number(results?.[1]?.meta?.changes||0);
+  if(parentChanges!==1||targetChanges!==1)return json({ok:false,error:"post_edit_conflict",message:"Публикация уже изменила статус или начала отправляться. Обновите контент-план и проверьте её состояние."},409);
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"post.updated",entityType:"post",entityId:postId,summary:needsApproval?"Материал исправлен и повторно отправлен на согласование":"Обновлена публикация",metadata:{postType,status:nextStatus,approvalStatus:nextApprovalStatus}});
+  if(needsApproval&&current.approval_status==="rejected")await createAdminNotification(env,{type:"post.approval.pending",title:"Материал повторно отправлен на согласование",message:"Контент-менеджер исправил публикацию.",entityType:"post",entityId:postId});
+  return json({ok:true,updated:true,post:{id:postId,caption,postType,status:nextStatus,approvalStatus:nextApprovalStatus,scheduledAt:schedule.scheduledAt,mediaId}});
 }
 
 async function deletePost(postId, env) {
