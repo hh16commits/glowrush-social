@@ -50,10 +50,12 @@ function fakeDatabase({ failBatch = false, resultRows = [], batchChanges = 1 } =
           bind(...params) {
             const statement = { sql, params };
             queries.push(statement);
-            return statement;
-          },
-          async all() {
-            return { results: resultRows };
+            return {
+              ...statement,
+              async all() {
+                return { results: resultRows };
+              }
+            };
           }
         };
       },
