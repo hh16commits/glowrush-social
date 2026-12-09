@@ -1550,10 +1550,11 @@ async function confirmReconcile(request, postId, env) {
 
 async function publishDraft(postId, env) {
   const post = await env.DB.prepare(
-    "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, p.scheduled_at, t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, t.publish_lock_expires_at, c.external_account_id, c.username, m.id AS media_id, m.r2_key, m.mime_type, m.alt_text FROM social_posts p JOIN social_post_targets t ON t.post_id = p.id JOIN social_channels c ON c.id = t.channel_id JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') WHERE p.id = ? AND c.platform = 'instagram' LIMIT 1"
+    "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, p.approval_status, p.scheduled_at, t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, t.publish_lock_expires_at, c.external_account_id, c.username, m.id AS media_id, m.r2_key, m.mime_type, m.alt_text FROM social_posts p JOIN social_post_targets t ON t.post_id = p.id JOIN social_channels c ON c.id = t.channel_id JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') WHERE p.id = ? AND c.platform = 'instagram' LIMIT 1"
   ).bind(postId).first();
 
   if (!post) return json({ ok: false, error: "post_not_found_or_missing_media" }, 404);
+  if (post.approval_status && post.approval_status !== "approved") return json({ok:false,error:"approval_required",message:"Публикация ожидает согласования."},409);
   if (post.target_status === "published" || post.external_post_id) {
     return json({ ok: true, alreadyPublished: true, postId, instagramMediaId: post.external_post_id || null });
   }
@@ -1697,7 +1698,7 @@ async function runScheduled(env) {
   await cleanupStaleUploads(env);
   if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return;
   const due = await env.DB.prepare(
-    "SELECT p.id FROM social_posts p WHERE p.status IN ('scheduled','publishing') AND p.scheduled_at IS NOT NULL AND datetime(p.scheduled_at) <= datetime('now') AND EXISTS (SELECT 1 FROM social_post_targets t WHERE t.post_id=p.id AND t.status != 'publish_unknown') ORDER BY p.scheduled_at ASC LIMIT 1"
+    "SELECT p.id FROM social_posts p WHERE p.status IN ('scheduled','publishing') AND p.scheduled_at IS NOT NULL AND datetime(p.scheduled_at) <= datetime('now') AND COALESCE(p.approval_status,'approved')='approved' AND EXISTS (SELECT 1 FROM social_post_targets t WHERE t.post_id=p.id AND t.status != 'publish_unknown') ORDER BY p.scheduled_at ASC LIMIT 1"
   ).all();
   for (const row of (due.results || [])) {
     const result = await publishDraft(row.id, env);
@@ -1769,6 +1770,46 @@ export default {
       if (url.pathname.startsWith("/admin/")) {
         const denied = await requireAdmin(request, env);
         if (denied) return denied;
+        const permissionDenied=authorizeAdminRoute(request,url);
+        if(permissionDenied)return permissionDenied;
+
+        if(request.method==="GET"&&url.pathname==="/admin/team")return await listTeamMembers(env);
+        if(request.method==="POST"&&url.pathname==="/admin/team")return await createTeamMember(request,env);
+        const teamMatch=url.pathname.match(/^\/admin\/team\/([0-9a-f-]{36})$/i);
+        if(teamMatch&&request.method==="DELETE")return await revokeTeamMember(teamMatch[1],request,env);
+
+        if(request.method==="GET"&&url.pathname==="/admin/approvals")return await listApprovals(env);
+        const approvalMatch=url.pathname.match(/^\/admin\/approvals\/([0-9a-f-]{36})$/i);
+        if(approvalMatch&&request.method==="POST")return await reviewApproval(request,approvalMatch[1],env);
+
+        if(request.method==="GET"&&url.pathname==="/admin/campaigns")return await listCampaigns(env);
+        if(request.method==="POST"&&url.pathname==="/admin/campaigns")return await createCampaign(request,env);
+        const campaignPostsMatch=url.pathname.match(/^\/admin\/campaigns\/([0-9a-f-]{36})\/posts$/i);
+        if(campaignPostsMatch&&request.method==="POST")return await linkCampaignPost(request,campaignPostsMatch[1],env);
+        const campaignPostMatch=url.pathname.match(/^\/admin\/campaigns\/([0-9a-f-]{36})\/posts\/([0-9a-f-]{36})$/i);
+        if(campaignPostMatch&&request.method==="DELETE")return await unlinkCampaignPost(campaignPostMatch[1],campaignPostMatch[2],env);
+
+        if(request.method==="GET"&&url.pathname==="/admin/competitors")return await listCompetitors(env);
+        if(request.method==="POST"&&url.pathname==="/admin/competitors")return await createCompetitor(request,env);
+        const competitorObservationMatch=url.pathname.match(/^\/admin\/competitors\/([0-9a-f-]{36})\/observations$/i);
+        if(competitorObservationMatch&&request.method==="POST")return await addCompetitorObservation(request,competitorObservationMatch[1],env);
+        const competitorMatch=url.pathname.match(/^\/admin\/competitors\/([0-9a-f-]{36})$/i);
+        if(competitorMatch&&request.method==="DELETE")return await deleteCompetitor(competitorMatch[1],env);
+
+        if(request.method==="GET"&&url.pathname==="/admin/hashtags")return await listHashtagSets(env);
+        if(request.method==="POST"&&url.pathname==="/admin/hashtags")return await createHashtagSet(request,env);
+        const hashtagUseMatch=url.pathname.match(/^\/admin\/hashtags\/([0-9a-f-]{36})\/use$/i);
+        if(hashtagUseMatch&&request.method==="POST")return await useHashtagSet(hashtagUseMatch[1],env);
+        const hashtagMatch=url.pathname.match(/^\/admin\/hashtags\/([0-9a-f-]{36})$/i);
+        if(hashtagMatch&&request.method==="DELETE")return await deleteHashtagSet(hashtagMatch[1],env);
+
+        if(request.method==="GET"&&url.pathname==="/admin/schedule-insights")return await scheduleInsights(env);
+        const recycleMatch=url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})\/recycle$/i);
+        if(recycleMatch&&request.method==="POST")return await recyclePost(request,recycleMatch[1],env);
+        if(request.method==="GET"&&url.pathname==="/admin/catalog/search")return await searchGlowRushCatalog(url);
+        if(request.method==="POST"&&url.pathname==="/admin/ai/ideas")return await generateContentIdeas(request,env);
+        if(request.method==="GET"&&url.pathname==="/admin/integrations")return await integrationStatus(env);
+        if(request.method==="POST"&&url.pathname==="/admin/integrations/telegram/test")return await testTelegram(request,env);
 
         if (request.method === "POST" && url.pathname === "/admin/video/start") return await startVideoUpload(request, env);
         const vp = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/part\/(\d+)$/i);
@@ -1834,7 +1875,7 @@ export default {
 
         if (request.method === "GET" && url.pathname === "/admin/posts") {
           const result = await env.DB.prepare(
-            "SELECT p.id, p.caption, p.post_type, p.status, p.scheduled_at, p.published_at, p.created_at, t.status AS target_status, t.external_post_id, t.publish_lock_token, t.publish_lock_expires_at, t.media_ids_json, json_extract(t.media_ids_json, '$[0]') AS media_id, m.mime_type, m.original_filename, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
+            "SELECT p.id, p.caption, p.post_type, p.status, p.approval_status, p.scheduled_at, p.published_at, p.created_at, t.status AS target_status, t.external_post_id, t.publish_lock_token, t.publish_lock_expires_at, t.media_ids_json, json_extract(t.media_ids_json, '$[0]') AS media_id, m.mime_type, m.original_filename, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
           ).all();
           return json({ ok: true, posts: result.results || [] });
         }
