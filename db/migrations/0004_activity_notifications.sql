@@ -1,5 +1,4 @@
 -- Additive admin activity log and notification inbox.
--- Apply only after reviewing the live D1 schema and backing up the target database.
 CREATE TABLE social_activity_log (
   id TEXT PRIMARY KEY,
   actor TEXT NOT NULL DEFAULT 'admin_api',
