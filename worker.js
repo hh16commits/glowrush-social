@@ -12,6 +12,10 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_REEL_BYTES = 1024 * 1024 * 1024;
 const VIDEO_CHUNK_SIZE = 16 * 1024 * 1024;
 const PUBLIC_ORIGIN = "https://glowrush-social.hh1676443.workers.dev";
+function publicOrigin(env) {
+  const configured = typeof env?.PUBLIC_ORIGIN === "string" ? env.PUBLIC_ORIGIN.trim() : "";
+  return (configured || PUBLIC_ORIGIN).replace(/\/+$/, "");
+}
 const ADMIN_CONTEXT = new WeakMap();
 
 function json(data, status = 200) {
@@ -1079,7 +1083,7 @@ async function uploadMedia(request, env) {
   ).bind(id, key, bytes.byteLength, filename, altText || null).run();
   await recordActivity(env,{action:"media.uploaded",entityType:"media",entityId:id,summary:"Загружено фото в медиатеку",metadata:{mimeType:"image/jpeg",sizeBytes:bytes.byteLength}});
 
-  const publicUrl = PUBLIC_ORIGIN + "/media/" + id;
+  const publicUrl = publicOrigin(env) + "/media/" + id;
   return json({
     ok: true,
     media: { id, type: "image/jpeg", sizeBytes: bytes.byteLength, filename, publicUrl }
@@ -1622,7 +1626,7 @@ async function publishDraft(postId, env) {
     return json({ ok: false, error: "publish_already_in_progress", message: "Another publishing attempt owns this post, or the post requires manual reconciliation.", postId }, 409);
   }
 
-  const mediaUrl = PUBLIC_ORIGIN + "/media/" + post.media_id;
+  const mediaUrl = publicOrigin(env) + "/media/" + post.media_id;
   const token = env.META_SYSTEM_USER_ACCESS_TOKEN;
   let publishRequestStarted = false;
   let outcome = "failed";
