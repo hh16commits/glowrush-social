@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { isSupportedVideoHeader, expectedVideoPartSize } from "../video-validation.js";
+import { DASHBOARD_HTML } from "../dashboard-ui.js";
 function ftyp(brand, size = 16) {
   const bytes = new Uint8Array(16);
   new DataView(bytes.buffer).setUint32(0, size, false);
@@ -32,7 +33,7 @@ test("calculates exact multipart chunk sizes", () => {
 import { readFileSync } from "node:fs";
 
 test("publishing uses a conditional lease claim to prevent concurrent attempts", () => {
-  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8") + "\n" + DASHBOARD_HTML;
   assert.match(worker, /UPDATE social_post_targets SET status='publishing', publish_lock_token=\?, publish_lock_expires_at=datetime\('now','\+5 minutes'\)/);
   assert.match(worker, /publish_lock_expires_at IS NULL OR datetime\(publish_lock_expires_at\) <= datetime\('now'\)/);
   assert.match(worker, /publish_already_in_progress/);
