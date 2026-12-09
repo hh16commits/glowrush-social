@@ -774,6 +774,33 @@ async function createCampaign(request,env){
   await recordActivity(env,{actor:identity.name||identity.actor,action:"campaign.created",entityType:"campaign",entityId:id,summary:"Создана кампания",metadata:{status:v.status}});
   return json({ok:true,campaign:{id,...v}},201);
 }
+async function updateCampaign(request,campaignId,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const current=await env.DB.prepare("SELECT * FROM social_campaigns WHERE id=?").bind(campaignId).first();
+  if(!current)return json({ok:false,error:"campaign_not_found"},404);
+  const normalized=normalizeCampaign({
+    name:input.name===undefined?current.name:input.name,
+    goal:input.goal===undefined?current.goal:input.goal,
+    startsAt:input.startsAt===undefined?current.starts_at:input.startsAt,
+    endsAt:input.endsAt===undefined?current.ends_at:input.endsAt,
+    budgetUZS:input.budgetUZS===undefined?current.budget_uzs:input.budgetUZS,
+    status:input.status===undefined?current.status:input.status
+  });
+  if(!normalized.ok)return json({ok:false,error:normalized.error},400);
+  const v=normalized.value;
+  await env.DB.prepare("UPDATE social_campaigns SET name=?,goal=?,starts_at=?,ends_at=?,budget_uzs=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+    .bind(v.name,v.goal,v.startsAt,v.endsAt,v.budgetUZS,v.status,campaignId).run();
+  const identity=adminContext(request);
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"campaign.updated",entityType:"campaign",entityId:campaignId,summary:"Обновлена кампания",metadata:{status:v.status}});
+  return json({ok:true,campaign:{id:campaignId,...v}});
+}
+async function archiveCampaign(campaignId,request,env){
+  const result=await env.DB.prepare("UPDATE social_campaigns SET status='archived',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='archived'").bind(campaignId).run();
+  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"campaign_not_found_or_archived"},404);
+  const identity=adminContext(request);
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"campaign.archived",entityType:"campaign",entityId:campaignId,summary:"Кампания архивирована"});
+  return json({ok:true,archived:true});
+}
 async function linkCampaignPost(request,campaignId,env){
   let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
   const postId=typeof input.postId==="string"?input.postId:"";
@@ -1786,6 +1813,9 @@ export default {
 
         if(request.method==="GET"&&url.pathname==="/admin/campaigns")return await listCampaigns(env);
         if(request.method==="POST"&&url.pathname==="/admin/campaigns")return await createCampaign(request,env);
+        const campaignMatch=url.pathname.match(/^\/admin\/campaigns\/([0-9a-f-]{36})$/i);
+        if(campaignMatch&&request.method==="PUT")return await updateCampaign(request,campaignMatch[1],env);
+        if(campaignMatch&&request.method==="DELETE")return await archiveCampaign(campaignMatch[1],request,env);
         const campaignPostsMatch=url.pathname.match(/^\/admin\/campaigns\/([0-9a-f-]{36})\/posts$/i);
         if(campaignPostsMatch&&request.method==="POST")return await linkCampaignPost(request,campaignPostsMatch[1],env);
         const campaignPostMatch=url.pathname.match(/^\/admin\/campaigns\/([0-9a-f-]{36})\/posts\/([0-9a-f-]{36})$/i);
