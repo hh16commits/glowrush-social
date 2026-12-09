@@ -119,3 +119,36 @@ No Production D1 writes or migrations, R2 changes, secret reads/updates, Worker 
 8. Treat actual Carousel/Stories publishing as a separate feature requiring explicit Meta permission and API behavior verification.
 
 Production deployment and Production migrations require separate explicit approval. Never apply db/staging-migrations/0001_staging_baseline.sql to Production. Never copy Production secrets or tokens into staging.
+
+
+## Growth Hub extension — implementation status (2026-12-09)
+
+The Growth Hub was added directly to `main` as part of the existing dashboard. It includes individual admin identities and roles, a post approval queue, AI content ideas with live GlowRush catalogue lookup, campaign management, manual public competitor observations, reusable hashtag sets, published-post time-frequency insights, content recycling and optional Telegram notifications.
+
+### Staff and approval safety
+
+- Staff keys are generated with 256 bits of randomness, returned once and stored as SHA-256 hashes; plaintext staff keys are not stored in D1.
+- Existing master secret remains the owner identity. It was not rotated or read.
+- Supported staff roles: `admin`, `editor`, `approver`, `viewer`.
+- Editors can create content and submit it for review. An editor cannot directly publish. The direct publish endpoint checks `approval_status`, and the scheduler query selects only posts with `approved` status.
+- Rejected/pending drafts can be revised by an editor and resubmitted. Video part uploads and upload completion/abort are included in editor permissions.
+- Team roster access is restricted to Owner and Admin. Only Owner can add or revoke staff keys.
+
+### Growth Hub limitations that remain explicit
+
+- Telegram delivery is optional and requires `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` Worker Secrets; they are not configured by this code change.
+- Competitor information is manually entered from public sources. No hidden scraping or automated competitor collection is implemented.
+- Schedule recommendations are frequency-based from published post timestamps, not performance predictions. Confidence depends on sample volume.
+- Hashtag usage counts track library copy actions, not impressions, conversions or hashtag ranking.
+- The catalogue adapter reads product names, brands and short descriptions from the public GlowRush shop endpoints. It deliberately omits prices and inventory from the AI prompt and does not treat short descriptions as verified clinical evidence.
+- Facebook and Threads are shown as channel-readiness/status only. Automated publishing to those services remains disabled pending their separate Meta permissions and integration verification.
+
+### Migration 0006
+
+- Added `db/migrations/0006_growth_workspace.sql` and an identical staging migration.
+- Adds `social_posts.approval_status` defaulting to `approved`, preserving old content behavior.
+- Adds staff, approval, campaign, competitor, hashtag and recycling tables/indexes.
+- Migration 0006 is in the repository only. It has not been applied to Staging or Production at this review point.
+- Production must not receive the new Worker before migrations 0002–0006 are backed up/reviewed/applied in order and schema verification completes.
+- Staging code must not be deployed until staging migration 0006 has been applied and verified.
+- No Production deploy, migration, R2 change, secret read/write, Cron change or Instagram publication was performed as part of this implementation.
