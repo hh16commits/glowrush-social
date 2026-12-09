@@ -12,7 +12,7 @@ export function normalizeCaptionRequest(input) {
   }
   const productName = typeof input.productName === "string" ? input.productName.trim() : "";
   const details = typeof input.details === "string" ? input.details.trim() : "";
-  const language = LANGUAGES[input.language] ? input.language : "ru";
+  const language = Object.hasOwn(LANGUAGES, input.language) ? input.language : "ru";
   const format = FORMATS.has(input.format) ? input.format : "feed";
   const tone = TONES.has(input.tone) ? input.tone : "warm";
   const audience = typeof input.audience === "string" ? input.audience.trim() : "";
