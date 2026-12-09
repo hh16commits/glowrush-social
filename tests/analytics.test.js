@@ -49,7 +49,10 @@ const helperNames = [
   "function mapInsightTotals(data)",
   "function mapInsightTrend(data)",
   "function calculateEngagementRate(interactions, reach)",
-  "function insightsErrorMessage(error)"
+  "function insightsErrorMessage(error)",
+  "function canEditPost(post)",
+  "function validateSchedule(value)",
+  "function isSupportedPostMedia(postType,mimeType)"
 ];
 const helpers = helperNames.map(name => extractFunction(worker, name)).join("\n");
 const context = {};
@@ -98,4 +101,35 @@ test("Meta permission errors are translated into an actionable message", () => {
     context
   );
   assert.match(result, /instagram_manage_insights/);
+});
+
+
+test("only drafts and scheduled posts with safe pending targets can be edited", () => {
+  const good = { status: "scheduled", target_status: "pending", external_post_id: null, publish_lock_token: null, publish_lock_expires_at: null };
+  const call = value => vm.runInNewContext("canEditPost(" + JSON.stringify(value) + ")", context);
+  assert.equal(call(good), true);
+  assert.equal(call({...good, status:"published"}), false);
+  assert.equal(call({...good, target_status:"publishing"}), false);
+  assert.equal(call({...good, target_status:"publish_unknown"}), false);
+  assert.equal(call({...good, external_post_id:"123456"}), false);
+  assert.equal(call({...good, publish_lock_token:"lease"}), false);
+  assert.equal(call({...good, publish_lock_expires_at:"2026-12-09 10:00:00"}), false);
+});
+
+test("schedule validation supports drafts and rejects invalid or past times", () => {
+  const draft = vm.runInNewContext("validateSchedule(null)", context);
+  assert.deepEqual(JSON.parse(JSON.stringify(draft)), { ok:true, status:"draft", scheduledAt:null });
+  assert.equal(vm.runInNewContext("validateSchedule('not-a-date').error", context), "invalid_scheduled_at");
+  assert.equal(vm.runInNewContext("validateSchedule('2020-01-01T00:00:00.000Z').error", context), "scheduled_at_must_be_at_least_1_minute_in_future");
+  const future = vm.runInNewContext("validateSchedule(new Date(Date.now()+120000).toISOString())", context);
+  assert.equal(future.ok, true);
+  assert.equal(future.status, "scheduled");
+});
+
+test("media type must match photo or Reels publication", () => {
+  assert.equal(vm.runInNewContext("isSupportedPostMedia('image','image/jpeg')", context), true);
+  assert.equal(vm.runInNewContext("isSupportedPostMedia('reel','video/mp4')", context), true);
+  assert.equal(vm.runInNewContext("isSupportedPostMedia('reel','video/quicktime')", context), true);
+  assert.equal(vm.runInNewContext("isSupportedPostMedia('image','video/mp4')", context), false);
+  assert.equal(vm.runInNewContext("isSupportedPostMedia('reel','image/jpeg')", context), false);
 });
