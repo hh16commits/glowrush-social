@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check worker.js && node --check video-validation.js && node check-dashboard-inline.js",
+    "check": "node --check worker.js && node --check video-validation.js && node --check caption-assistant.js && node check-dashboard-inline.js",
     "test": "node --test"
   }
 }
