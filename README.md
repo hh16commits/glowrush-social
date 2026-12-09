@@ -80,9 +80,11 @@ The latest-50-media lookup is intentionally bounded. If the post is older than t
 
 ## GlowRush Social 2.0 modules
 
-The isolated Social 2.0 branch adds Calendar 2.0 (month/week/day), a searchable media library, Instagram grid preview, a server-side AI caption assistant, and a separate Carousel/Stories planner. Carousel and Story plans remain planning records and are not automatically published by the existing photo/Reels scheduler. The activity log and notification inbox record supported administrative and publishing events. Until individual admin authentication exists, activity events identify the shared admin credential as `admin_api`, not a specific person.
+The merged Social 2.0 implementation on main includes Calendar 2.0 (month/week/day), a searchable media library, Instagram grid preview, a server-side AI caption assistant, and a separate Carousel/Stories planner. Carousel and Story plans remain planning records and are not automatically published by the existing photo/Reels scheduler. The activity log and notification inbox record supported administrative and publishing events. Until individual admin authentication exists, activity events identify the shared admin credential as `admin_api`, not a specific person.
 
 The 2.0 D1 migrations are additive: `0002_media_library.sql`, `0003_carousel_stories_planner.sql`, `0004_activity_notifications.sql`, and `0005_analytics_snapshots.sql`. The staging environment uses its own isolated D1/R2/Worker resources and must not be pointed at Production. Review each migration against the live database and back up Production before any eventual Production rollout.
+
+Production release status (2026-12-09): the live Production D1 database has only migration 0001 recorded. Migrations 0002 through 0005 are present in main and confirmed on the isolated staging database, but are not yet applied to Production. The main Wrangler config declares the Workers AI binding for the next Worker deployment; the live Worker does not receive that binding until deployment. Do not deploy the new Worker before reviewing and applying the additive Production migrations in order, and do not deploy until explicitly approved.
 
 ### D1 migration
 The dedicated Wrangler migration directory is `db/migrations` (the historical schema snapshot in `migrations/` is documentation only). Migration `0001_publish_safety.sql` adds the lease, attempt-count, and ambiguous-result fields required by the current Worker.
