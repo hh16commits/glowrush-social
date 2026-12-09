@@ -720,7 +720,8 @@ async function listMediaLibrary(url,env){
     env.DB.prepare(
       "SELECT m.id,m.mime_type,m.byte_size,m.original_filename,m.alt_text,m.created_at,m.folder_id,m.is_favorite,f.name AS folder_name,"+
       "COALESCE((SELECT json_group_array(tag.name) FROM social_media_tag_links link JOIN social_media_tags tag ON tag.id=link.tag_id WHERE link.media_id=m.id),'[]') AS tags_json,"+
-      "(SELECT COUNT(DISTINCT target.post_id) FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=m.id) AS usage_count "+
+      "(SELECT COUNT(DISTINCT target.post_id) FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=m.id)+("+
+      "SELECT COUNT(DISTINCT planner.item_id) FROM social_planner_media planner WHERE planner.media_id=m.id) AS usage_count "+
       "FROM social_media m LEFT JOIN social_media_folders f ON f.id=m.folder_id WHERE "+where.join(" AND ")+
       " ORDER BY m.is_favorite DESC,m.created_at DESC LIMIT ? OFFSET ?"
     ).bind(...params,limit,offset).all(),
@@ -817,12 +818,14 @@ async function deleteMediaItem(mediaId,env){
   if(!current)return json({ok:false,error:"media_not_found"},404);
   const lock=await env.DB.prepare(
     "UPDATE social_media SET is_deleting=1 WHERE id=? AND is_deleting=0 AND NOT EXISTS ("+
-    "SELECT 1 FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=social_media.id)"
+    "SELECT 1 FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=social_media.id) "+
+    "AND NOT EXISTS(SELECT 1 FROM social_planner_media planner WHERE planner.media_id=social_media.id)"
   ).bind(mediaId).run();
   if(Number(lock.meta?.changes||0)!==1){
     const usage=await env.DB.prepare(
-      "SELECT COUNT(DISTINCT target.post_id) AS usage_count FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=?"
-    ).bind(mediaId).first();
+      "SELECT (SELECT COUNT(DISTINCT target.post_id) FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=?)+ "+
+      "(SELECT COUNT(DISTINCT planner.item_id) FROM social_planner_media planner WHERE planner.media_id=?) AS usage_count"
+    ).bind(mediaId,mediaId).first();
     if(Number(usage?.usage_count||0)>0)return json({ok:false,error:"media_in_use",usageCount:Number(usage.usage_count)},409);
     return json({ok:false,error:"media_delete_conflict"},409);
   }
@@ -1309,6 +1312,11 @@ export default {
         if (request.method === "GET" && url.pathname === "/admin/grid") {
           return await getInstagramGrid(env);
         }
+        if (request.method === "GET" && url.pathname === "/admin/planner") return await listPlannerItems(env);
+        if (request.method === "POST" && url.pathname === "/admin/planner") return await createPlannerItem(request,env);
+        const plannerItemMatch=url.pathname.match(/^\/admin\/planner\/([0-9a-f-]{36})$/i);
+        if(plannerItemMatch&&request.method==="PUT")return await updatePlannerItem(request,plannerItemMatch[1],env);
+        if(plannerItemMatch&&request.method==="DELETE")return await deletePlannerItem(plannerItemMatch[1],env);
 
         if (request.method === "GET" && url.pathname === "/admin/posts") {
           const result = await env.DB.prepare(
