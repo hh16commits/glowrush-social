@@ -1,5 +1,5 @@
 import { isSupportedVideoHeader } from "./video-validation.js";
-import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId } from "./publishing-engine.js";
+import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId, isValidInstagramMediaId } from "./publishing-engine.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
 import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct } from "./growth-workspace.js";
@@ -2256,7 +2256,7 @@ async function confirmReconcile(request,postId,env){
   let input;
   try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
   const mediaId=String(input.mediaId||"").trim();
-  if(!/^\\d{5,30}$/.test(mediaId))return json({ok:false,error:"invalid_media_id"},400);
+  if(!isValidInstagramMediaId(mediaId))return json({ok:false,error:"invalid_media_id"},400);
   const post=await env.DB.prepare(
     "SELECT p.id,p.caption,p.post_type,p.created_at,t.publish_unknown_at,t.id AS target_id,t.status AS target_status,"+
     "t.publish_lock_token,t.publish_lock_expires_at,c.external_account_id,m.mime_type "+
