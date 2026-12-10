@@ -2195,7 +2195,7 @@ async function getReconcileCandidates(postId, env) {
     "WHERE p.id=? AND c.platform='instagram' LIMIT 1"
   ).bind(postId).first();
   if(!post)return json({ok:false,error:"post_not_found"},404);
-  if(post.target_status!=="publish_unknown"){
+  if(post.target_status !== "publish_unknown"){
     return json({ok:false,error:"reconciliation_not_required",message:"Only posts with an ambiguous publish result can be reconciled."},409);
   }
   if(!env.META_SYSTEM_USER_ACCESS_TOKEN)return json({ok:false,error:"meta_token_missing"},503);
@@ -2315,6 +2315,8 @@ async function publishDraft(postId, env) {
   const isCarousel=post.post_type==="carousel";
   const isStory=post.post_type==="story";
   const isMultiContainer=isCarousel||isStory;
+  const savedCarouselState=isCarousel?normalizeCarouselContainerState(post.publish_media_state_json,mediaIds):null;
+  if(isCarousel&&!savedCarouselState.ok)return json({ok:false,error:savedCarouselState.error,message:"Последовательность файлов изменилась. Необходимо проверить публикацию перед повтором."},409);
   const lockToken=uuid();
   const claim=await env.DB.prepare(
     "UPDATE social_post_targets SET status='publishing',publish_lock_token=?,publish_lock_expires_at=datetime('now','+5 minutes'),publish_attempt_count=publish_attempt_count+1,error_message=NULL "+
@@ -2354,9 +2356,7 @@ async function publishDraft(postId, env) {
 
   try {
     if(isCarousel){
-      const stateResult=normalizeCarouselContainerState(post.publish_media_state_json,mediaIds);
-      if(!stateResult.ok)return json({ok:false,error:stateResult.error,message:"Последовательность файлов изменилась. Необходимо проверить публикацию перед повтором."},409);
-      const state=stateResult.state;
+      const state=savedCarouselState.state;
       for(const asset of assets){
         let childId=state.childContainers[asset.id];
         if(!childId){
@@ -2445,7 +2445,7 @@ async function publishDraft(postId, env) {
     // Persist the ambiguous state BEFORE calling media_publish. Cron must never
     // reclaim a request whose remote outcome may already have succeeded.
     const markSubmitting=await env.DB.prepare(
-      "UPDATE social_post_targets SET status='publish_unknown',publish_unknown_at=CURRENT_TIMESTAMP,error_message='Publish request started; awaiting Instagram confirmation' "+
+      "UPDATE social_post_targets SET status='publish_unknown', publish_unknown_at=CURRENT_TIMESTAMP, error_message='Publish request started; awaiting Instagram confirmation' "+
       "WHERE id=? AND publish_lock_token=? AND status='publishing'"
     ).bind(post.target_id,lockToken).run();
     if(Number(markSubmitting.meta?.changes||0)!==1)throw new Error("Could not persist the safe pre-publish state; Instagram publish was not started.");
