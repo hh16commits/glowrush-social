@@ -4,12 +4,13 @@ Cloudflare Worker powering the GlowRush Instagram publishing studio and PWA.
 
 ## Current release status — 2026-12-10
 
-- **Main:** PR #6 (GlowRush Social 2.0) is merged at 1abac56161dbb5cf8127e0c35de419c5d14f058b9ac5423256810c20a2e02e7a. Post-merge GitHub Actions run #535 passed npm run check and npm test.
-- **Staging:** glowrush-social-staging is active at 100% on its own Worker, D1 and R2 resources. Its current deployed version is #10; bindings include isolated D1/R2, Workers AI, and DEPLOYMENT_ENV=staging. The one-minute Cron is configured and scheduled invocations completed successfully.
-- **Staging schema and telemetry:** D1 migrations 0001–0009 are recorded. Required Social 2.0 tables and the Carousel publishing column are present. The functional tables checked during release verification were empty after smoke-test cleanup. In the sampled 24-hour telemetry window, Staging had no failed Worker outcomes and no HTTP 4xx/5xx events; the dashboard root and PWA shell assets returned HTTP 200.
-- **Staging integration credentials:** no dedicated Instagram test account is connected. INSTAGRAM_ACCOUNT_ID, META_SYSTEM_USER_ACCESS_TOKEN, and SOCIAL_ADMIN_API_KEY are not configured on Staging. The health endpoint intentionally fails closed until its own numeric Instagram account ID and Meta token are configured. Authenticated admin smoke tests and real Meta publishing remain pending.
-- **Production:** the existing glowrush-social Worker remains on its 2026-12-09 deployment (version b53f526c-9017-4983-87f1-5b53ba163a6a). Production D1 remains at migrations 0001–0006. Migrations 0007–0009 are applied to Staging only. The 2026-12-10 merge and Staging verification did not deploy Production code or change Production D1, R2, or secrets.
-- **Release gate:** do not deploy Production or apply migrations 0007–0009 until the dedicated Staging Instagram test account, authenticated smoke tests, format publishing/reconciliation tests, backup, and explicit release approval are complete. Track the gate in GitHub issue #7.
+- **Main:** Social 2.0 application PR #6 and release-documentation PR #8 are merged. Main verification passed in GitHub Actions runs #535 and #537.
+- **Production Worker:** the main application build is deployed to `glowrush-social`, version #30 (`98399e09-824e-488d-87ea-5f9d54a4de75`), at 100% traffic. Deployment #30 was created on 2026-12-10 at 11:06 UTC. Existing Production D1, R2, Workers AI and three secret bindings were preserved.
+- **Production D1:** migrations 0001–0009 are recorded and verified. Before migration, a D1 SQL export completed at Time Travel bookmark `0000002d-00000000-0000513d-ca0830ce991e6816689216f80496e274`. Post-migration checks confirmed the AI caption history/quota tables, the planner-to-post link table, required indexes, and `publish_media_state_json`. Existing core counts remained 1 channel, 2 media, 0 posts, 0 targets and 0 planner items.
+- **Production dashboard:** the primary Worker root returned HTTP 200 and rendered the Calendar, Media Library, Instagram Grid Preview, AI Caption, Carousel/Stories Planner and Notifications sections. No content was published by the deployment checks.
+- **Meta health check:** `GET /health` reached the Production Worker but returned HTTP 502 because Meta Graph API responded with code 200, subcode 5258005: `API access blocked`. The Worker reports its Instagram account ID, Meta token and admin key as configured, but Meta access is not verified. This is an unresolved Meta-side access restriction; do not treat it as a successful publishing test.
+- **Staging:** `glowrush-social-staging` remains isolated on Worker version #10 with its own D1/R2, Workers AI, `DEPLOYMENT_ENV=staging`, and a one-minute Cron. Staging D1 has migrations 0001–0009. No Staging admin key, Instagram account ID or Meta token is configured.
+- **Next gate:** verify/restore the Meta app/developer/account access in Meta's dashboards, then test authenticated admin routes, analytics and publishing on the primary Worker. Do not retry publishing until the access block is cleared and the user has reviewed the target/content. Track remaining verification in GitHub issue #7.
 
 ## Production resources
 - Worker: `glowrush-social`
@@ -136,12 +137,12 @@ The additive migration `0006_growth_workspace.sql` is mirrored byte-for-byte in 
 
 ### Release prerequisites
 
-Production D1 migrations 0001_publish_safety.sql through 0006_growth_workspace.sql were applied and verified on 2026-12-09 as part of the earlier Production release. The 2026-12-10 Social 2.0 merge added migrations 0007–0009 to the repository; they are applied to isolated Staging D1 only and are not applied to Production. Staging now has separate D1/R2/AI bindings, its own PUBLIC_ORIGIN, DEPLOYMENT_ENV=staging, and a one-minute Cron. Staging currently has no admin or Meta credentials. Configure a dedicated Instagram Professional test account and Staging-only SOCIAL_ADMIN_API_KEY, INSTAGRAM_ACCOUNT_ID, and META_SYSTEM_USER_ACCESS_TOKEN before authenticated admin or live Meta tests. Telegram delivery also requires its own optional Staging secrets.
+Production D1 migrations 0001_publish_safety.sql through 0009_carousel_stories_publishing.sql are now applied and verified. The 2026-12-10 rollout added AI caption history, AI rate limits, and resumable Carousel publishing state. Staging remains on isolated D1/R2/AI resources, its own PUBLIC_ORIGIN, DEPLOYMENT_ENV=staging, and a one-minute Cron; it currently has no admin or Meta credentials. Configure a dedicated Instagram Professional test account and Staging-only SOCIAL_ADMIN_API_KEY, INSTAGRAM_ACCOUNT_ID, and META_SYSTEM_USER_ACCESS_TOKEN before running Staging integration tests. Telegram delivery also requires its own optional Staging secrets.
 
 CI remains verification-only: it does not deploy Workers or apply D1 migrations. The 2026-12-09 Production deployment was performed explicitly after backup/export, schema review and successful CI. Keep the existing Production secrets and Cron intact during future releases; do not publish test content as part of smoke testing.
 
 
-Post-merge main verification (2026-12-10): merge commit 1abac56161dbb5cf8127e0c35de419c5d14f058b9ac5423256810c20a2e02e7a passed GitHub Actions run #535, including npm run check and npm test. Production Worker version b53f526c-9017-4983-87f1-5b53ba163a6a remains the 2026-12-09 deployment; the 2026-12-10 change was merged to GitHub but not deployed to Production.
+Post-merge main verification (2026-12-10): application merge commit 1abac56161dbb5cf8127e0c35de419c5d14f058b9ac5423256810c20a2e02e7a passed GitHub Actions #535; documentation merge commit 02d4df04272d1eab69979b41df21857bbf4b2884484f9f28f7e9a4dfa7ebf041 passed run #537. The application build is deployed to Production Worker version #30.
 
 ## Carousel & Stories publishing
 
@@ -153,16 +154,22 @@ Story publishing creates a STORIES media container for the selected image or vid
 
 The existing safety invariant applies to all formats: the target is moved to publish_unknown before the media_publish network request. An ambiguous response blocks automatic republishing and requires manual reconciliation. A 202 processing response is resumable because container IDs remain stored.
 
-Migration 0009_carousel_stories_publishing.sql is additive and mirrored byte-for-byte in db/staging-migrations. It adds resumable multi-container state and the unique planner-to-post link. It is applied on isolated Staging D1 only. The earlier Staging version #8 note is historical and superseded by the 2026-12-10 version #10 rollout recorded in the current Staging verification section.
+Migration 0009_carousel_stories_publishing.sql is additive and mirrored byte-for-byte in db/staging-migrations. It adds resumable multi-container state and the unique planner-to-post link. It is applied to both Production and isolated Staging D1. The Production and Staging databases remain separate.
 
 
 Story caption note: Meta's Instagram Platform changelog dated 20 October 2026 states that a caption set when creating a Story container now appears on the published Story. GlowRush sends the planner caption for Stories. The Worker also returns Meta's non-blocking `config_issue` field when present so the dashboard can call it out for manual inspection.
 
 ### Staging verification update — 2026-12-10
-- Post-merge GitHub Actions #535 passed npm run check and npm test on the merged main commit.
-- Staging Worker version #10 (842e2323-f72b-403c-870a-4f72294648a9) is active at 100% on glowrush-social-staging; its Worker version annotation points to the CI-verified PR #6 application build.
-- Staging is bound to its own D1 (glowrush-social-staging-db), R2 (glowrush-social-staging-media), Workers AI, Staging PUBLIC_ORIGIN, and DEPLOYMENT_ENV=staging. Its Cron schedule is */1 * * * * and scheduled invocations were observed completing successfully.
-- Staging D1 records migrations 0001–0009. The new AI history/quota tables and Carousel publishing state column are present. The checked admin, channel, post, media, planner, AI history/quota, planner-link and publish-attempt tables were empty after smoke-test cleanup.
+- Staging Worker version #10 (842e2323-f72b-403c-870a-4f72294648a9) is active at 100% on glowrush-social-staging.
+- Staging is bound to its own D1 (glowrush-social-staging-db), R2 (glowrush-social-staging-media), Workers AI, Staging PUBLIC_ORIGIN, and DEPLOYMENT_ENV=staging. Its Cron schedule is */1 * * * * and scheduled invocations complete successfully.
+- Staging D1 records migrations 0001–0009. Its Social 2.0 schema and Carousel publishing column are present.
 - Workers Observability showed successful HTTP 200 requests for the dashboard root and PWA shell assets. The sampled 24-hour Staging audit found zero Worker outcome failures and zero HTTP 4xx/5xx events.
-- No Staging Instagram account ID, Meta access token, or admin API key is configured. The health endpoint therefore fails closed for Instagram verification, and authenticated admin / Meta publish tests remain pending. Use only dedicated Staging credentials; never copy Production secrets.
-- Production Worker, Production D1, Production R2 and existing Production secrets were not changed by the 2026-12-10 merge or Staging checks. Production D1 has migrations 0001–0006 only; migrations 0007–0009, including the publish_media_state_json column, remain Staging-only.
+- No Staging Instagram account ID, Meta access token, or admin API key is configured. Authenticated admin and Meta integration tests remain pending. Use only dedicated Staging credentials; never copy Production secrets.
+
+### Production Social 2.0 rollout — 2026-12-10
+- A current D1 SQL export completed before the new migrations. Its Time Travel bookmark is 0000002d-00000000-0000513d-ca0830ce991e6816689216f80496e274.
+- Production D1 migrations 0007_ai_caption_variants.sql, 0008_ai_request_limits.sql and 0009_carousel_stories_publishing.sql were applied in ordered batches and recorded in d1_migrations. Required tables, indexes and publish_media_state_json were verified.
+- Production Worker version #30 (98399e09-824e-488d-87ea-5f9d54a4de75) is serving 100% traffic. It was uploaded from the merged main application modules while preserving the existing Production DB/R2/AI bindings and secret bindings.
+- The dashboard root returned HTTP 200 and contains the Social 2.0 workspaces. Existing Production row counts were unchanged by the migration checks: 1 channel, 2 media assets, 0 posts, 0 targets and 0 planner items. No test content was published.
+- A read-only GET /health check returned HTTP 502 after Meta Graph API responded with code 200, subcode 5258005, “API access blocked”. The Worker reports the Instagram account ID, Meta token and admin key as configured, but Meta has not verified account/API access. Publishing and live insights are not yet cleared for testing.
+- Check the Meta App Dashboard, developer account notices and account/business quality restrictions. Meta's public error guide classifies Graph API codes 200–299 as permission/access errors; the exact 5258005 cause was not identified by this health response alone.
