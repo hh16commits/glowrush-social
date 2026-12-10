@@ -159,3 +159,15 @@ test("publisher repairs a published parent post when retrying an already-publish
     "retry must repair the parent post before returning alreadyPublished");
   assert.match(publisher,/t\.published_at AS target_published_at/);
 });
+
+
+test("stale publisher failures cannot overwrite a newer publishing attempt", () => {
+  const start=workerSource.indexOf("async function publishDraft(postId, env)");
+  const end=workerSource.indexOf("async function cleanupStaleUploads",start);
+  const publisher=workerSource.slice(start,end);
+  assert.match(publisher,/const markFailed=await env\.DB\.prepare\([\s\S]*?status='failed'[\s\S]*?WHERE id=\? AND publish_lock_token=\? AND status='publishing'/);
+  assert.match(publisher,/if\(Number\(markFailed\.meta\?\.changes\|\|0\)!==1\)[\s\S]*?publish_lock_lost/);
+  const parentFailure=publisher.indexOf("UPDATE social_posts SET status='failed'");
+  assert.ok(parentFailure>publisher.indexOf("if(Number(markFailed.meta?.changes||0)!==1)"));
+  assert.match(publisher,/AND NOT EXISTS\(SELECT 1 FROM social_post_targets WHERE post_id=\? AND status IN \('publishing','published','publish_unknown'\)\)/);
+});
