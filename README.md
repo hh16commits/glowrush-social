@@ -150,7 +150,7 @@ Migration 0009_carousel_stories_publishing.sql is additive and mirrored byte-for
 Story caption note: Meta's Instagram Platform changelog dated 20 October 2026 states that a caption set when creating a Story container now appears on the published Story. GlowRush sends the planner caption for Stories. The Worker also returns Meta's non-blocking `config_issue` field when present so the dashboard can call it out for manual inspection.
 
 ### Staging verification update — 2026-12-10
-- Latest CI: GitHub Actions #498 (push) and #499 (pull request) passed npm run check and npm test.
+- Latest CI: GitHub Actions #500 (push) and #501 (pull request) passed npm run check and npm test.
 - Cloudflare Staging Worker version #8 (90e02521-2c27-46ea-b4e3-b08c0389daf8) is active at 100% on glowrush-social-staging; it contains the latest CI-verified planner conversion snapshot/concurrency guards from PR #6.
 - The Staging Worker retains only its isolated D1 (glowrush-social-staging-db), isolated R2 (glowrush-social-staging-media), AI binding and Staging PUBLIC_ORIGIN. Its Cron schedule list and Secrets list are both empty.
 - Staging D1 read-only verification confirms migration 0009 is recorded and its new planner-link table is empty after smoke-test cleanup. Temporary planner, media and channel smoke-test records were removed.
