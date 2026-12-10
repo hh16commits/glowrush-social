@@ -404,12 +404,6 @@ test("mobile calendar renders a quick reschedule action only for safely editable
 test("calendar date/time helper formats instants in Asia/Tashkent", () => {
   const script = readDashboardScript();
   const helper = functionSource(script, "function calendarTashkentParts(value)");
-  const context = { Date, Intl, Number, Object };
-  new vm.Script(helper + "\nresult=calendarTashkentParts(value);").runInNewContext({
-    ...context,
-    value: "2026-12-10T10:23:00.000Z",
-    result: null
-  });
   const resultContext = {
     Date, Intl, Number, Object,
     value: "2026-12-10T10:23:00.000Z",
