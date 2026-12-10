@@ -29,8 +29,12 @@ test("All external publishing and scheduled paths reject an account mismatch", (
   assert.match(worker,/stage: env\.DEPLOYMENT_ENV \|\| "production"/);
 });
 
-const stagingConfig = readFileSync(new URL("../wrangler.staging.jsonc", import.meta.url), "utf8");
+const stagingConfig = JSON.parse(readFileSync(new URL("../wrangler.staging.jsonc", import.meta.url), "utf8"));
 
-test("Staging Worker must set an explicit DEPLOYMENT_ENV guard", () => {
-  assert.ok(stagingConfig.includes('"DEPLOYMENT_ENV": "staging"') || stagingConfig.includes('"DEPLOYMENT_ENV":"staging"'));
+test("Staging Worker keeps isolated bindings, explicit environment guard and Cron", () => {
+  assert.equal(stagingConfig.vars?.DEPLOYMENT_ENV, "staging");
+  assert.deepEqual(stagingConfig.triggers?.crons, ["*/1 * * * *"]);
+  assert.equal(stagingConfig.d1_databases?.[0]?.database_name, "glowrush-social-staging-db");
+  assert.equal(stagingConfig.d1_databases?.[0]?.database_id, "b6287652-51d2-45e5-a5a4-b6dc5d330d00");
+  assert.equal(stagingConfig.r2_buckets?.[0]?.bucket_name, "glowrush-social-staging-media");
 });
