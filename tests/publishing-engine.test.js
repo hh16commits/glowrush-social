@@ -70,3 +70,30 @@ test("persists ordered carousel children and refuses to reuse state for changed 
   assert.equal(normalizeCarouselContainerState(JSON.stringify(fresh.state), [ids[2] || id(3), ids[1]]).error, "publish_media_state_invalid");
   assert.equal(normalizeCarouselContainerState("{broken", ids).error, "publish_media_state_invalid");
 });
+
+import { readFileSync } from "node:fs";
+
+const workerSource = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+const mainMigration = readFileSync(new URL("../db/migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
+const stagingMigration = readFileSync(new URL("../db/staging-migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
+
+test("Worker connects Carousel and Story container helpers to the shared publisher", () => {
+  assert.match(workerSource, /buildCarouselChildPayload\(asset,mediaUrl\(asset\)\)/);
+  assert.match(workerSource, /buildCarouselParentPayload\(post\.caption,mediaIds\.map/);
+  assert.match(workerSource, /buildStoryContainerPayload\(assets\[0\],mediaUrl\(assets\[0\]\)\)/);
+  assert.match(workerSource, /publish_media_state_json/);
+  assert.match(workerSource, /\/stories\?fields=id,media_type,timestamp,permalink/);
+});
+
+test("planner conversion is linked once and immediate publication requires role and confirmation", () => {
+  assert.match(workerSource, /social_planner_post_links/);
+  assert.match(workerSource, /input\.confirmed!==true/);
+  assert.match(workerSource, /publish_permission_required/);
+  assert.match(workerSource, /planner_item_already_converted/);
+});
+
+test("Carousel and Stories publishing migration is additive and mirrored to staging", () => {
+  assert.match(mainMigration, /ALTER TABLE social_post_targets ADD COLUMN publish_media_state_json TEXT/);
+  assert.match(mainMigration, /CREATE TABLE social_planner_post_links/);
+  assert.equal(stagingMigration, mainMigration);
+});
