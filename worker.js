@@ -1,4 +1,5 @@
 import { isSupportedVideoHeader } from "./video-validation.js";
+import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState } from "./publishing-engine.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
 import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct } from "./growth-workspace.js";
@@ -1696,7 +1697,7 @@ async function validatePlannerMedia(env,itemType,mediaIds){
   for(const id of mediaIds){
     const row=byId.get(id);
     if(!row||Number(row.is_deleting)===1)return {ok:false,error:"planner_media_unavailable"};
-    if(itemType==="carousel"&&row.mime_type!=="image/jpeg")return {ok:false,error:"carousel_images_only"};
+    if(itemType==="carousel"&&!["image/jpeg","video/mp4","video/quicktime"].includes(row.mime_type))return {ok:false,error:"carousel_media_type_unsupported"};
     if(itemType==="story"&&!["image/jpeg","video/mp4","video/quicktime"].includes(row.mime_type))return {ok:false,error:"story_media_type_unsupported"};
   }
   return {ok:true,rows};
@@ -1706,7 +1707,7 @@ function plannerMediaExistsClause(ids){
 }
 async function listPlannerItems(env){
   const [itemsResult,mediaResult]=await Promise.all([
-    env.DB.prepare("SELECT id,item_type,title,caption,planned_at,status,created_at,updated_at FROM social_planner_items ORDER BY CASE WHEN planned_at IS NULL THEN 1 ELSE 0 END,planned_at ASC,created_at DESC LIMIT 100").all(),
+    env.DB.prepare("SELECT i.id,i.item_type,i.title,i.caption,i.planned_at,i.status,i.created_at,i.updated_at,l.post_id AS linked_post_id,p.status AS publication_status,p.scheduled_at AS publication_scheduled_at,t.status AS publication_target_status,t.external_post_id AS publication_external_post_id FROM social_planner_items i LEFT JOIN social_planner_post_links l ON l.planner_item_id=i.id LEFT JOIN social_posts p ON p.id=l.post_id LEFT JOIN social_post_targets t ON t.post_id=p.id ORDER BY CASE WHEN i.planned_at IS NULL THEN 1 ELSE 0 END,i.planned_at ASC,i.created_at DESC LIMIT 100").all(),
     env.DB.prepare("SELECT pm.item_id,pm.media_id,pm.position,m.mime_type,m.byte_size,m.original_filename,m.alt_text FROM social_planner_media pm JOIN social_media m ON m.id=pm.media_id ORDER BY pm.item_id,pm.position").all()
   ]);
   const byItem=new Map();
@@ -1717,7 +1718,7 @@ async function listPlannerItems(env){
       byteSize:Number(row.byte_size),filename:row.original_filename||"",altText:row.alt_text||""
     });
   }
-  const items=(itemsResult.results||[]).map(row=>({...row,media:byItem.get(row.id)||[]}));
+  const items=(itemsResult.results||[]).map(row=>({...row,media:byItem.get(row.id)||[],publication:row.linked_post_id?{postId:row.linked_post_id,status:row.publication_target_status||row.publication_status||"draft",scheduledAt:row.publication_scheduled_at||null,externalPostId:row.publication_external_post_id||null}:null}));
   return json({ok:true,items});
 }
 async function createPlannerItem(request,env){
@@ -1755,8 +1756,9 @@ async function updatePlannerItem(request,itemId,env){
   const normalized=normalizePlannerRequest(input);
   if(!normalized.ok)return json({ok:false,error:normalized.error,message:"Проверьте название, формат, дату и количество выбранных файлов."},400);
   const value=normalized.value;
-  const current=await env.DB.prepare("SELECT id FROM social_planner_items WHERE id=? LIMIT 1").bind(itemId).first();
+  const current=await env.DB.prepare("SELECT id,(SELECT post_id FROM social_planner_post_links WHERE planner_item_id=social_planner_items.id) AS linked_post_id FROM social_planner_items WHERE id=? LIMIT 1").bind(itemId).first();
   if(!current)return json({ok:false,error:"planner_item_not_found"},404);
+  if(current.linked_post_id)return json({ok:false,error:"planner_item_already_converted",message:"План уже связан с публикацией. Изменяйте её в контент-плане."},409);
   const valid=await validatePlannerMedia(env,value.itemType,value.mediaIds);
   if(!valid.ok)return json({ok:false,error:valid.error,message:"Один или несколько файлов недоступны или не подходят для выбранного формата."},409);
   const ids=value.mediaIds,placeholders=ids.map(()=>"?").join(",");
@@ -1780,7 +1782,86 @@ async function updatePlannerItem(request,itemId,env){
     id:row.id,position:index,mimeType:row.mime_type,byteSize:Number(row.byte_size),filename:row.original_filename||""
   }))}});
 }
+async function convertPlannerItem(request,itemId,env){
+  let input={};try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const mode=["draft","schedule","publish_now"].includes(input.mode)?input.mode:"";
+  if(!mode)return json({ok:false,error:"invalid_conversion_mode"},400);
+  const identity=adminContext(request);
+  if(mode==="publish_now"&&!["owner","admin"].includes(identity.role)){
+    return json({ok:false,error:"publish_permission_required",message:"Немедленная публикация доступна только владельцу или администратору."},403);
+  }
+  if(mode==="publish_now"&&input.confirmed!==true){
+    return json({ok:false,error:"publish_confirmation_required",message:"Для немедленной публикации требуется явное подтверждение."},400);
+  }
+  const item=await env.DB.prepare(
+    "SELECT i.id,i.item_type,i.title,i.caption,i.planned_at,l.post_id AS linked_post_id "+
+    "FROM social_planner_items i LEFT JOIN social_planner_post_links l ON l.planner_item_id=i.id "+
+    "WHERE i.id=? LIMIT 1"
+  ).bind(itemId).first();
+  if(!item)return json({ok:false,error:"planner_item_not_found"},404);
+  if(item.linked_post_id)return json({ok:false,error:"planner_item_already_converted",message:"Этот план уже перенесён в контент-план.",postId:item.linked_post_id},409);
+  const mediaResult=await env.DB.prepare(
+    "SELECT m.id,m.mime_type,m.r2_key,m.alt_text,m.is_deleting,pm.position "+
+    "FROM social_planner_media pm JOIN social_media m ON m.id=pm.media_id "+
+    "WHERE pm.item_id=? ORDER BY pm.position ASC"
+  ).bind(itemId).all();
+  const assets=mediaResult.results||[];
+  const postType=item.item_type==="carousel"?"carousel":"story";
+  const normalized=normalizePostMediaIds(postType,assets.map(asset=>asset.id));
+  if(!normalized.ok)return json({ok:false,error:normalized.error},409);
+  const valid=validatePostMediaAssets(postType,assets);
+  if(!valid.ok)return json({ok:false,error:valid.error,message:"Один или несколько файлов не подходят для публикации."},415);
+  if(assets.some(asset=>Number(asset.is_deleting)===1))return json({ok:false,error:"planner_media_unavailable"},409);
+  if(!assets.length)return json({ok:false,error:"planner_media_not_found"},409);
+  if(mode==="schedule"&&(!item.planned_at||Date.parse(item.planned_at)<Date.now()+60_000)){
+    return json({ok:false,error:"planner_schedule_not_future",message:"Для расписания нужна плановая дата минимум на минуту позже текущего времени."},400);
+  }
+  if(mode==="publish_now"&&item.planned_at&&Date.parse(item.planned_at)>Date.now()+60_000){
+    // Explicit publish-now ignores the planning date; the UI asks the user to confirm this.
+  }
+  const channel=await env.DB.prepare(
+    "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' ORDER BY created_at ASC LIMIT 1"
+  ).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
+  const needsApproval=identity.role==="editor";
+  const scheduledAt=mode==="schedule"||mode==="publish_now"&&item.planned_at&&Date.parse(item.planned_at)<=Date.now()+60_000?item.planned_at:null;
+  const postStatus=needsApproval?"draft":mode==="schedule"?"scheduled":"draft";
+  const approvalStatus=needsApproval?"pending":"approved";
+  const postId=uuid(),targetId=uuid(),mediaIds=JSON.stringify(assets.map(asset=>asset.id));
+  const results=await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO social_posts(id,caption,post_type,status,scheduled_at,approval_status) "+
+      "SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM social_planner_media pm JOIN social_media m ON m.id=pm.media_id WHERE pm.item_id=? AND m.is_deleting=0)=?"
+    ).bind(postId,item.caption||"",postType,postStatus,scheduledAt,approvalStatus,itemId,assets.length),
+    env.DB.prepare(
+      "INSERT INTO social_post_targets(id,post_id,channel_id,media_ids_json,status) "+
+      "SELECT ?,?,?,?,'pending' WHERE EXISTS(SELECT 1 FROM social_posts WHERE id=?)"
+    ).bind(targetId,postId,channel.id,mediaIds,postId),
+    env.DB.prepare(
+      "INSERT INTO social_planner_post_links(planner_item_id,post_id) "+
+      "SELECT ?,? WHERE EXISTS(SELECT 1 FROM social_posts WHERE id=?) AND EXISTS(SELECT 1 FROM social_post_targets WHERE id=?)"
+    ).bind(itemId,postId,postId,targetId),
+    env.DB.prepare(
+      "INSERT INTO social_approval_requests(id,post_id,requested_by,status) "+
+      "SELECT ?,?,?,'pending' WHERE ?=1 AND EXISTS(SELECT 1 FROM social_posts WHERE id=?)"
+    ).bind(uuid(),postId,identity.name||identity.actor,needsApproval?1:0,postId)
+  ]);
+  if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1||Number(results?.[2]?.meta?.changes||0)!==1){
+    await env.DB.prepare("DELETE FROM social_posts WHERE id=? AND NOT EXISTS(SELECT 1 FROM social_post_targets WHERE post_id=?)").bind(postId,postId).run();
+    return json({ok:false,error:"planner_conversion_conflict",message:"План или его файлы изменились. Обновите список и повторите попытку."},409);
+  }
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"planner.converted",entityType:"post",entityId:postId,summary:"План перенесён в контент-план",metadata:{plannerItemId:itemId,postType,status:postStatus,approvalStatus,mediaCount:assets.length}});
+  if(needsApproval)await createAdminNotification(env,{type:"post.approval.pending",title:"Новая публикация ожидает согласования",message:"Материал из Carousel & Stories Planner отправлен на проверку.",entityType:"post",entityId:postId});
+  if(mode==="publish_now"){
+    const response=await publishDraft(postId,env);
+    return new Response(response.body,{status:response.status,headers:response.headers});
+  }
+  return json({ok:true,converted:true,post:{id:postId,postType,status:postStatus,approvalStatus,scheduledAt,mediaIds:assets.map(asset=>asset.id)},message:needsApproval?"Материал перенесён и отправлен на согласование.":mode==="schedule"?"Материал добавлен в расписание.":"Создан черновик в контент-плане."},201);
+}
+
 async function deletePlannerItem(itemId,env){
+  const linked=await env.DB.prepare("SELECT post_id FROM social_planner_post_links WHERE planner_item_id=? LIMIT 1").bind(itemId).first();
+  if(linked)return json({ok:false,error:"planner_item_already_converted",message:"План связан с публикацией и не может быть удалён отдельно."},409);
   const result=await env.DB.prepare("DELETE FROM social_planner_items WHERE id=?").bind(itemId).run();
   if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"planner_item_not_found"},404);
   await recordActivity(env,{action:"planner.deleted",entityType:"planner_item",entityId:itemId,summary:"Удалён план карусели или Story"});
@@ -2512,6 +2593,8 @@ export default {
         if (request.method === "GET" && url.pathname === "/admin/planner") return await listPlannerItems(env);
         if (request.method === "POST" && url.pathname === "/admin/planner") return await createPlannerItem(request,env);
         const plannerItemMatch=url.pathname.match(/^\/admin\/planner\/([0-9a-f-]{36})$/i);
+        const plannerConvertMatch=url.pathname.match(/^\\/admin\\/planner\\/([0-9a-f-]{36})\\/convert$/i);
+        if(plannerConvertMatch&&request.method==="POST")return await convertPlannerItem(request,plannerConvertMatch[1],env);
         if(plannerItemMatch&&request.method==="PUT")return await updatePlannerItem(request,plannerItemMatch[1],env);
         if(plannerItemMatch&&request.method==="DELETE")return await deletePlannerItem(plannerItemMatch[1],env);
 
