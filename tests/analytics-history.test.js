@@ -243,10 +243,10 @@ test("analytics endpoint requests the previous interval independently and return
   assert.ok(start>=0&&end>start);
   const source=worker.slice(start,end);
   assert.match(source,/buildPreviousAnalyticsRange\(since,days\)/);
-  assert.match(source,/buildAccountInsightsQuery\(metrics,\{/);
   assert.match(source,/buildAccountInsightsQuery\(metrics,since,until,"total_over_range","total_value"\)/);
-  assert.match(source,/buildAccountInsightsQuery\(\["reach"\],\{/);
   assert.match(source,/buildAccountInsightsQuery\(\["reach"\],since,until,"day","time_series"\)/);
+  assert.match(source,/buildAccountInsightsQuery\(\["profile_views","website_clicks","profile_links_taps"\],previousRange\.since,previousRange\.until,"total_over_range","total_value"\)/);
+  assert.match(source,/buildAccountInsightsQuery\(\["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"\],since,until,"total_over_range","total_value"\)/);
   assert.match(source,/comparison:\s*\{/);
   assert.match(source,/previousRange,/);
   assert.match(source,/buildAnalyticsComparison\(/);
