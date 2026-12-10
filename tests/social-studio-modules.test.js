@@ -152,3 +152,14 @@ test("Calendar exposes responsive status/type filters and conflict feedback styl
   assert.ok(script.includes('calendarStatusFilter").onchange=renderCalendar'));
   assert.ok(script.includes('calendarTypeFilter").onchange=renderCalendar'));
 });
+
+test("Mobile calendar exposes a one-tap date/time action for editable scheduled media", () => {
+  const { html, script } = dashboard();
+  assert.ok(html.includes(".calendar-quick-move"));
+  assert.ok(html.includes("@media(max-width:760px)"));
+  assert.ok(script.includes("async function quickMoveCalendarPost(post)"));
+  assert.ok(script.includes('type:"date"'));
+  assert.ok(script.includes('type:"time"'));
+  assert.ok(script.includes("calendarMovePost(post.id,values.date,Number(match[1]),Number(match[2]))"));
+  assert.ok(script.includes('eventObject.stopPropagation?.()'));
+});
