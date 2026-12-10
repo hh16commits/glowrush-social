@@ -377,7 +377,7 @@ test("Worker exposes authenticated translation and saved AI caption history endp
   assert.match(worker,/url\.pathname===\"\/admin\/ai\/translate\"/);
   assert.match(worker,/url\.pathname===\"\/admin\/ai\/captions\"/);
   assert.match(worker,/async function translateCaption\(request,env\)/);
-  assert.match(worker,/async function listAiCaptionVariants\(url,env\)/);
+  assert.match(worker,/async function listAiCaptionVariants\(url,request,env\)/);
   assert.match(worker,/async function saveAiCaptionVariant\(request,env\)/);
   assert.match(worker,/async function updateAiCaptionVariant\(request,id,env\)/);
   assert.match(worker,/async function deleteAiCaptionVariant\(id,request,env\)/);
