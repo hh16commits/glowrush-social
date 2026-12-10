@@ -209,3 +209,13 @@ test("admin route policy enforces the owner, admin, editor, approver and viewer 
     assert.equal(canAccessAdminRoute(role,method,path),expected,role+" "+method+" "+path);
   }
 });
+
+test("Grid schedule reordering is available only to owner and admin roles", () => {
+  const route="/admin/grid/reorder";
+  assert.equal(canAccessAdminRoute("owner","POST",route),true);
+  assert.equal(canAccessAdminRoute("admin","POST",route),true);
+  assert.equal(canAccessAdminRoute("editor","POST",route),false);
+  assert.equal(canAccessAdminRoute("approver","POST",route),false);
+  assert.equal(canAccessAdminRoute("viewer","POST",route),false);
+  assert.equal(canAccessAdminRoute("viewer","GET",route),true);
+});
