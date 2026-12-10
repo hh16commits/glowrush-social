@@ -87,8 +87,8 @@ async function consumeAiRequestLimit(request,env,operation){
         "SELECT CASE WHEN EXISTS ("+
           "SELECT 1 FROM limits l LEFT JOIN social_ai_request_limits current "+
           "ON current.actor_id=l.actor_id AND current.operation=l.operation "+
-          "WHERE (CASE WHEN current.minute_bucket=l.minute_bucket THEN current.minute_count ELSE 0 END)>=l.max_minute "+
-          "OR (CASE WHEN current.day_bucket=l.day_bucket THEN current.day_count ELSE 0 END)>=l.max_day"+
+          "WHERE (CASE WHEN current.minute_bucket=l.minute_bucket THEN current.minute_count ELSE 0 END)>=CAST(l.max_minute AS INTEGER) "+
+          "OR (CASE WHEN current.day_bucket=l.day_bucket THEN current.day_count ELSE 0 END)>=CAST(l.max_day AS INTEGER)"+
         ") THEN 0 ELSE 1 END AS ok"+
       ") "+
       "INSERT INTO social_ai_request_limits(actor_id,operation,minute_bucket,minute_count,day_bucket,day_count) "+
@@ -102,10 +102,10 @@ async function consumeAiRequestLimit(request,env,operation){
       "day_bucket=excluded.day_bucket,updated_at=CURRENT_TIMESTAMP "+
       "WHERE (CASE WHEN social_ai_request_limits.minute_bucket=excluded.minute_bucket "+
       "THEN social_ai_request_limits.minute_count ELSE 0 END)<("+
-        "SELECT max_minute FROM limits WHERE actor_id=excluded.actor_id"+
+        "SELECT CAST(max_minute AS INTEGER) FROM limits WHERE actor_id=excluded.actor_id"+
       ") AND (CASE WHEN social_ai_request_limits.day_bucket=excluded.day_bucket "+
       "THEN social_ai_request_limits.day_count ELSE 0 END)<("+
-        "SELECT max_day FROM limits WHERE actor_id=excluded.actor_id"+
+        "SELECT CAST(max_day AS INTEGER) FROM limits WHERE actor_id=excluded.actor_id"+
       ") RETURNING actor_id,minute_count,day_count"
     ).bind(
       "__account__",operation,minuteBucket,dayBucket,60,policy.accountPerDay,
