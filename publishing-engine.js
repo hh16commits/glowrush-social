@@ -1,6 +1,10 @@
 
 const DEFAULT_INSTAGRAM_ACCOUNT_ID = "17841473206961066";
 
+export function isValidInstagramMediaId(value) {
+  return typeof value === "string" && /^[0-9]{5,30}$/.test(value);
+}
+
 export function resolveInstagramAccountId(env) {
   const configured = typeof env?.INSTAGRAM_ACCOUNT_ID === "string" ? env.INSTAGRAM_ACCOUNT_ID.trim() : "";
   const valid = /^[0-9]{5,30}$/.test(configured);
