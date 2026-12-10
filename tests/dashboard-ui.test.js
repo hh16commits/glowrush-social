@@ -7,10 +7,14 @@ import { Script } from "node:vm";
 
 const workerSource = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 const readStringConstant = (name, source) => {
-  const match = source.match(new RegExp("^const " + name + " = (\\"(?:\\\\\\\\.|[^\\"\\\\\\\\])*\\");", "m"));
-  assert.ok(match, "missing " + name + " constant");
-  return JSON.parse(match[1]);
-};
+  const marker = "const " + name + " = ";
+  const start = source.indexOf(marker);
+  assert.ok(start >= 0, "missing " + name + " constant");
+  const valueStart = start + marker.length;
+  const end = source.indexOf(";\\n", valueStart);
+  assert.ok(end > valueStart, "unterminated " + name + " constant");
+  return JSON.parse(source.slice(valueStart, end));
+};;
 const serviceWorkerSource = readStringConstant("PWA_SERVICE_WORKER", workerSource);
 const installScript = readStringConstant("PWA_INSTALL_SCRIPT", workerSource);
 
