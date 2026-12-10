@@ -78,7 +78,7 @@ Resources:
 - D1: glowrush-social-staging-db
 - R2: glowrush-social-staging-media
 - Config: wrangler.staging.jsonc
-- Staging Worker has DB, MEDIA, AI and `PUBLIC_ORIGIN` bindings; no Cron trigger.
+- Staging Worker has DB, MEDIA, AI and `PUBLIC_ORIGIN` bindings; its Cron trigger runs every minute (`*/1 * * * *`). The staging account-ID guard prevents publishing unless a dedicated numeric `INSTAGRAM_ACCOUNT_ID` is explicitly configured.
 - Staging URL: https://glowrush-social-staging.hh1676443.workers.dev
 - workers.dev subdomain is enabled; Preview URLs are disabled.
 
