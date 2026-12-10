@@ -145,3 +145,6 @@ Story publishing creates a STORIES media container for the selected image or vid
 The existing safety invariant applies to all formats: the target is moved to publish_unknown before the media_publish network request. An ambiguous response blocks automatic republishing and requires manual reconciliation. A 202 processing response is resumable because container IDs remain stored.
 
 Migration 0009_carousel_stories_publishing.sql is additive and mirrored byte-for-byte in db/staging-migrations. It adds resumable multi-container state and the planner-to-post link. This feature-branch migration must be applied to isolated staging before deploying the Worker update. Production has not been changed by this feature work.
+
+
+Story caption note: Meta's Instagram Platform changelog dated 20 October 2026 states that a caption set when creating a Story container now appears on the published Story. GlowRush sends the planner caption for Stories. The Worker also returns Meta's non-blocking `config_issue` field when present so the dashboard can call it out for manual inspection.
