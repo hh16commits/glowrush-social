@@ -65,7 +65,7 @@ class FakeElement {
   replaceChildren(...children) { this.children = [...children]; }
 }
 
-function calendarHarness({ timeZone = "UTC", posts = [], offset = 0, mode = "month", statusFilter = "all", typeFilter = "all" } = {}) {
+function calendarHarness({ timeZone = "UTC", posts = [], offset = 0, mode = "month", statusFilter = "all", typeFilter = "all", canManagePost = () => false, connected = false, trialMode = false } = {}) {
   const previousTimeZone = process.env.TZ;
   process.env.TZ = timeZone;
   try {
@@ -83,6 +83,7 @@ function calendarHarness({ timeZone = "UTC", posts = [], offset = 0, mode = "mon
     const elements = new Map(ids.map(id => [id, new FakeElement()]));
     elements.get("calendarStatusFilter").value = statusFilter;
     elements.get("calendarTypeFilter").value = typeFilter;
+    const quickMoveCalls = [];
     const script = readDashboardScript();
     const status = functionSource(script, "function effectivePostStatus(post)");
     const renderer = functionSource(script, "function renderCalendar()");
@@ -96,6 +97,10 @@ function calendarHarness({ timeZone = "UTC", posts = [], offset = 0, mode = "mon
       posts,
       calendarOffset: offset,
       calendarViewMode: mode,
+      canManagePost,
+      connected,
+      trialMode,
+      quickMoveCalendarPost: post => quickMoveCalls.push(post.id),
       document: { createElement: () => new FakeElement() },
       Date: FixedDate,
       Intl,
@@ -124,7 +129,8 @@ function calendarHarness({ timeZone = "UTC", posts = [], offset = 0, mode = "mon
       },
       get month() { return elements.get("calendarMonth").textContent; },
       get count() { return elements.get("calendarCount").textContent; },
-      get cells() { return elements.get("calendarGrid").children; }
+      get cells() { return elements.get("calendarGrid").children; },
+      get quickMoveCalls() { return quickMoveCalls; }
     };
   } finally {
     if (previousTimeZone === undefined) delete process.env.TZ;
@@ -362,4 +368,55 @@ test("calendar highlights days that contain scheduled posts in the same time slo
   }));
   const calendar = calendarHarness({ posts, offset: -1 });
   assert.ok(calendar.cells.some(cell => cell.className.includes("has-conflict")));
+});
+
+test("mobile calendar renders a quick reschedule action only for safely editable stored media", () => {
+  const posts = [
+    {
+      id: "scheduled-touch", caption: "scheduled-touch", post_type: "image",
+      status: "scheduled", target_status: "pending", media_id: "media-touch",
+      scheduled_at: "2026-12-29T08:00:00.000Z",
+      created_at: "2026-12-28T08:00:00.000Z"
+    },
+    {
+      id: "publishing-touch", caption: "publishing-touch", post_type: "image",
+      status: "publishing", target_status: "publishing", media_id: "media-live",
+      scheduled_at: "2026-12-29T08:30:00.000Z",
+      created_at: "2026-12-28T08:00:00.000Z"
+    }
+  ];
+  const calendar = calendarHarness({
+    posts, offset: -1, connected: true,
+    canManagePost: post => ["draft", "scheduled"].includes(post.status)
+  });
+  const scheduled = eventFor(calendar, "scheduled-touch");
+  assert.ok(scheduled);
+  const quick = scheduled.cell.children.find(child => child.className === "calendar-quick-move");
+  assert.ok(quick, "editable media should expose a touch-friendly reschedule action");
+  quick.onclick({ preventDefault() {}, stopPropagation() {} });
+  assert.deepEqual(calendar.quickMoveCalls, ["scheduled-touch"]);
+
+  const publishing = eventFor(calendar, "publishing-touch");
+  assert.ok(publishing);
+  assert.equal(publishing.cell.children.some(child => child.className === "calendar-quick-move"), false);
+});
+
+test("calendar date/time helper formats instants in Asia/Tashkent", () => {
+  const script = readDashboardScript();
+  const helper = functionSource(script, "function calendarTashkentParts(value)");
+  const context = { Date, Intl, Number, Object };
+  new vm.Script(helper + "\nresult=calendarTashkentParts(value);").runInNewContext({
+    ...context,
+    value: "2026-12-10T10:23:00.000Z",
+    result: null
+  });
+  const resultContext = {
+    Date, Intl, Number, Object,
+    value: "2026-12-10T10:23:00.000Z",
+    result: null
+  };
+  new vm.Script(helper + "\nresult=calendarTashkentParts(value);").runInNewContext(resultContext);
+  assert.deepEqual(JSON.parse(JSON.stringify(resultContext.result)), {
+    date: "2026-12-10", time: "15:23"
+  });
 });
