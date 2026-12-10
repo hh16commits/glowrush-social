@@ -316,6 +316,41 @@ async function readAnalyticsSnapshots(env,instagramUserId,days){
   }catch(_error){return []}
 }
 
+function buildPreviousAnalyticsRange(currentSince,days){
+  const duration=days*86400;
+  return {since:currentSince-duration,until:currentSince-1};
+}
+
+function addDailyAdditiveAnalyticsTotals(summary,trend){
+  const result={...(summary||{})};
+  if(!Array.isArray(trend)||!trend.length)return result;
+  for(const name of ["views","accounts_engaged","total_interactions"]){
+    if(result[name]===undefined){
+      const values=trend.map(point=>point?.[name]).filter(Number.isFinite);
+      if(values.length)result[name]=values.reduce((total,value)=>total+value,0);
+    }
+  }
+  // Never derive a range-level unique Reach by summing daily unique reach.
+  return result;
+}
+
+function buildAnalyticsComparison(current,previous){
+  const output={};
+  for(const name of ["reach","views","accounts_engaged","total_interactions","profile_views","website_clicks","profile_links_taps"]){
+    const currentValue=Number.isFinite(current?.[name])?Number(current[name]):null;
+    const previousValue=Number.isFinite(previous?.[name])?Number(previous[name]):null;
+    const available=currentValue!==null&&previousValue!==null;
+    const delta=available?currentValue-previousValue:null;
+    output[name]={
+      current:currentValue,
+      previous:previousValue,
+      delta,
+      changePercent:available&&previousValue!==0?Math.round(delta/previousValue*1000)/10:null
+    };
+  }
+  return output;
+}
+
 async function getInstagramAnalytics(url, env) {
   if (!env.META_SYSTEM_USER_ACCESS_TOKEN) {
     return json({ ok: false, error: "meta_token_missing", message: "Не настроен META_SYSTEM_USER_ACCESS_TOKEN." }, 503);
@@ -329,6 +364,7 @@ async function getInstagramAnalytics(url, env) {
   const now = Math.floor(Date.now() / 1000);
   const since = now - days * 86400;
   const until = now;
+  const previousRange=buildPreviousAnalyticsRange(since,days);
   const token = env.META_SYSTEM_USER_ACCESS_TOKEN;
   const metrics = ["reach", "views", "accounts_engaged", "total_interactions"];
   const baseQuery = new URLSearchParams({
@@ -363,6 +399,42 @@ async function getInstagramAnalytics(url, env) {
   } else {
     trendError = insightsErrorMessage(trendResult.reason);
   }
+
+  // Fetch the immediately preceding equal-length interval separately from the
+  // current period. No daily Reach aggregation is used for range comparisons.
+  const previousBaseQuery=new URLSearchParams({
+    metric:metrics.join(","),
+    since:String(previousRange.since),
+    until:String(previousRange.until)
+  });
+  const previousSummaryQuery=new URLSearchParams(previousBaseQuery);
+  previousSummaryQuery.set("period","total_over_range");
+  const previousTrendQuery=new URLSearchParams(previousBaseQuery);
+  previousTrendQuery.set("period","day");
+  const previousProfileQuery=new URLSearchParams({
+    metric:["profile_views","website_clicks","profile_links_taps"].join(","),
+    period:"total_over_range",
+    since:String(previousRange.since),
+    until:String(previousRange.until)
+  });
+  const [previousSummaryResult,previousTrendResult,previousProfileResult]=await Promise.allSettled([
+    graphGet("/"+encodeURIComponent(INSTAGRAM_ACCOUNT_ID)+"/insights?"+previousSummaryQuery.toString(),token),
+    graphGet("/"+encodeURIComponent(INSTAGRAM_ACCOUNT_ID)+"/insights?"+previousTrendQuery.toString(),token),
+    graphGet("/"+encodeURIComponent(INSTAGRAM_ACCOUNT_ID)+"/insights?"+previousProfileQuery.toString(),token)
+  ]);
+  let previousSummary=previousSummaryResult.status==="fulfilled"
+    ?mapInsightTotals(previousSummaryResult.value.data):{};
+  const previousTrend=previousTrendResult.status==="fulfilled"
+    ?mapInsightTrend(previousTrendResult.value.data):[];
+  const previousProfileMetrics=previousProfileResult.status==="fulfilled"
+    ?mapInsightTotals(previousProfileResult.value.data):{};
+  const previousSummaryError=previousSummaryResult.status==="rejected"
+    ?insightsErrorMessage(previousSummaryResult.reason):null;
+  const previousTrendError=previousTrendResult.status==="rejected"
+    ?insightsErrorMessage(previousTrendResult.reason):null;
+  const previousProfileMetricsError=previousProfileResult.status==="rejected"
+    ?insightsErrorMessage(previousProfileResult.reason):null;
+  previousSummary=addDailyAdditiveAnalyticsTotals(previousSummary,previousTrend);
 
   // Persist daily observations independently. Daily reach stays daily and is never
   // summed into a range-level unique reach value.
@@ -405,17 +477,12 @@ async function getInstagramAnalytics(url, env) {
     profileMetrics=mapInsightTotals(profileInsightsResult.value.data);
   }else profileMetricsError=insightsErrorMessage(profileInsightsResult.reason);
 
-  // If total_over_range is unavailable, derive additive totals from the daily series.
-  // Daily reach is deliberately not summed because the same account can be reached on
-  // multiple days; without a range-level value that would overstate unique reach.
-  if (trend.length) {
-    for (const name of ["views", "accounts_engaged", "total_interactions"]) {
-      if (summary[name] === undefined) {
-        const values = trend.map(point => point[name]).filter(Number.isFinite);
-        if (values.length) summary[name] = values.reduce((total, value) => total + value, 0);
-      }
-    }
-  }
+  // Derive only additive totals from the daily series when Meta omits total_over_range.
+  summary=addDailyAdditiveAnalyticsTotals(summary,trend);
+  const comparisonMetrics=buildAnalyticsComparison(
+    {...summary,...profileMetrics},
+    {...previousSummary,...previousProfileMetrics}
+  );
 
   let mediaItems = [];
   let mediaError = null;
@@ -496,6 +563,15 @@ async function getInstagramAnalytics(url, env) {
       sampledAt: historySampledAt,
       snapshotsSaved: snapshotWrite.saved,
       snapshotError: snapshotWrite.error
+    },
+    comparison: {
+      previousRange,
+      metrics:comparisonMetrics,
+      errors:{
+        summary:previousSummaryError,
+        trend:previousTrendError,
+        profile:previousProfileMetricsError
+      }
     },
     content: {
       items: mediaItems,
