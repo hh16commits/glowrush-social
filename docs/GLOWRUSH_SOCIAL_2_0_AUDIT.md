@@ -138,3 +138,10 @@ The dashboard should continue to show only actual daily series returned by Meta.
 - No Worker deployment was initiated by this audit.
 - No Instagram Feed, Reel, Carousel or Story was published.
 - No existing Production content was created, edited or deleted.
+
+
+## Post-audit code correction — PR #19
+
+After the audit, PR #19 corrected the previous-period analytics window to honor Meta's exclusive `until` timestamp semantics. The previous window now ends exactly at the current window's start and has the same exact duration. PR CI #600 and post-merge main CI #602 both passed.
+
+This correction is merged in `main` at `668a106d0a29e9e3756f00f84112ed27e08073f9652dcbb12a1e5a05bb6e059e`. It has not yet been deployed to Production; the active Production Worker remains version #37. A Production deployment requires a separate explicit release decision after the remaining acceptance checks.
