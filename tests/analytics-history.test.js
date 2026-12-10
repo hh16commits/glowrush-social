@@ -139,12 +139,14 @@ test("saved daily snapshots can be loaded for a selected history window", async 
 });
 
 test("range fallback sums additive metrics but never sums daily unique reach", () => {
-  const fallbackStart = worker.indexOf("// If total_over_range is unavailable");
-  const mediaStart = worker.indexOf("  let mediaItems = [];", fallbackStart);
-  assert.ok(fallbackStart >= 0 && mediaStart > fallbackStart);
-  const fallback = worker.slice(fallbackStart, mediaStart);
-  assert.match(fallback, /\["views", "accounts_engaged", "total_interactions"\]/);
-  assert.doesNotMatch(fallback, /\["reach"\s*,/);
+  const helper=functionSource(worker,"function addDailyAdditiveAnalyticsTotals(summary,trend)");
+  assert.match(helper,/\["views","accounts_engaged","total_interactions"\]/);
+  assert.doesNotMatch(helper,/result\.reach\s*=|reach:\s*values\.reduce/);
+  const context={Number,Array};
+  const add=new vm.Script(helper+"\naddDailyAdditiveAnalyticsTotals").runInNewContext(context);
+  const result=add({},[{reach:10,views:20},{reach:15,views:30}]);
+  assert.equal(result.reach,undefined);
+  assert.equal(result.views,50);
 });
 
 test("expanded analytics response and dashboard expose profile metrics and history status", () => {
