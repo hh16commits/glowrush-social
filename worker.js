@@ -1270,11 +1270,36 @@ async function deletePlannerItem(itemId,env){
   await recordActivity(env,{action:"planner.deleted",entityType:"planner_item",entityId:itemId,summary:"Удалён план карусели или Story"});
   return json({ok:true,deleted:true,itemId});
 }
+
+function normalizeMediaListOptions(url){
+  const fromDate=(url.searchParams.get("from")||"").trim();
+  const toDate=(url.searchParams.get("to")||"").trim();
+  const sort=(url.searchParams.get("sort")||"newest").trim();
+  const validDate=value=>{
+    if(!value)return true;
+    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;
+    const parsed=new Date(value+"T00:00:00.000Z");
+    return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
+  };
+  if(!validDate(fromDate)||!validDate(toDate))return {ok:false,error:"invalid_media_date"};
+  if(fromDate&&toDate&&fromDate>toDate)return {ok:false,error:"invalid_media_date_range"};
+  const orders={
+    newest:"m.created_at DESC,m.id DESC",
+    oldest:"m.created_at ASC,m.id ASC",
+    name:"COALESCE(m.original_filename,'') COLLATE NOCASE ASC,m.created_at DESC",
+    size:"m.byte_size DESC,m.created_at DESC"
+  };
+  if(!Object.hasOwn(orders,sort))return {ok:false,error:"invalid_media_sort"};
+  return {ok:true,fromDate:fromDate||null,toDate:toDate||null,sort,orderBy:orders[sort]};
+}
+
 async function listMediaLibrary(url,env){
   const query=(url.searchParams.get("q")||"").trim().slice(0,100);
   const type=url.searchParams.get("type")||"all";
   const folderId=url.searchParams.get("folderId")||"all";
   const favoritesOnly=url.searchParams.get("favorite")==="1";
+  const options=normalizeMediaListOptions(url);
+  if(!options.ok)return json({ok:false,error:options.error},400);
   const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||60)||60));
   const offset=Math.min(5000,Math.max(0,Number(url.searchParams.get("offset")||0)||0));
   if(!["all","image","video"].includes(type))return json({ok:false,error:"invalid_media_type_filter"},400);
@@ -1287,6 +1312,8 @@ async function listMediaLibrary(url,env){
   if(folderId==="unfiled")where.push("m.folder_id IS NULL");
   else if(folderId!=="all"){where.push("m.folder_id=?");params.push(folderId)}
   if(favoritesOnly)where.push("m.is_favorite=1");
+  if(options.fromDate){where.push("date(m.created_at,'+5 hours')>=date(?)");params.push(options.fromDate)}
+  if(options.toDate){where.push("date(m.created_at,'+5 hours')<=date(?)");params.push(options.toDate)}
 
   const [mediaResult,folderResult]=await Promise.all([
     env.DB.prepare(
@@ -1295,7 +1322,7 @@ async function listMediaLibrary(url,env){
       "(SELECT COUNT(DISTINCT target.post_id) FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=m.id)+("+
       "SELECT COUNT(DISTINCT planner.item_id) FROM social_planner_media planner WHERE planner.media_id=m.id) AS usage_count "+
       "FROM social_media m LEFT JOIN social_media_folders f ON f.id=m.folder_id WHERE "+where.join(" AND ")+
-      " ORDER BY m.is_favorite DESC,m.created_at DESC LIMIT ? OFFSET ?"
+      " ORDER BY "+options.orderBy+" LIMIT ? OFFSET ?"
     ).bind(...params,limit,offset).all(),
     env.DB.prepare(
       "SELECT f.id,f.name,f.created_at,COUNT(m.id) AS media_count FROM social_media_folders f "+
@@ -1308,6 +1335,7 @@ async function listMediaLibrary(url,env){
   });
   return json({
     ok:true,media,folders:folderResult.results||[],offset,limit,
+    filters:{fromDate:options.fromDate,toDate:options.toDate,sort:options.sort},
     hasMore:media.length===limit
   });
 }
