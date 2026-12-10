@@ -2560,12 +2560,19 @@ async function publishDraft(postId, env) {
       ).bind(message.slice(0,1500),post.target_id,lockToken).run();
       return json({ok:false,error:"publish_result_unknown",message:"Meta's publish result is ambiguous. Automatic retry has been blocked to prevent a duplicate.",postId},409);
     }
-    await env.DB.prepare(
-      "UPDATE social_post_targets SET status='failed',error_message=?,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+    const markFailed=await env.DB.prepare(
+      "UPDATE social_post_targets SET status='failed',error_message=?,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=? AND status='publishing'"
     ).bind(message.slice(0,1500),post.target_id,lockToken).run();
+    if(Number(markFailed.meta?.changes||0)!==1){
+      return json({ok:false,error:"publish_lock_lost",message:"This publishing attempt no longer owns the target. The newer attempt's state was preserved.",postId},409);
+    }
+    // Do not overwrite a newer retry or another target's active/successful state.
+    // The predicate is evaluated atomically with the parent transition.
     await env.DB.prepare(
-      "UPDATE social_posts SET status='failed',updated_at=CURRENT_TIMESTAMP WHERE id=?"
-    ).bind(postId).run();
+      "UPDATE social_posts SET status='failed',updated_at=CURRENT_TIMESTAMP WHERE id=? "+
+      "AND EXISTS(SELECT 1 FROM social_post_targets WHERE post_id=? AND status='failed') "+
+      "AND NOT EXISTS(SELECT 1 FROM social_post_targets WHERE post_id=? AND status IN ('publishing','published','publish_unknown'))"
+    ).bind(postId,postId,postId).run();
     await recordActivity(env,{action:"post.publish_failed",entityType:"post",entityId:postId,summary:"Не удалось опубликовать материал в Instagram"});
     await createAdminNotification(env,{type:"post.publish_failed",title:"Не удалось опубликовать пост",message:"Проверьте статус и сообщение об ошибке в контент-плане.",entityType:"post",entityId:postId});
     return json({ok:false,error:"instagram_publish_failed",message,postId},502);
