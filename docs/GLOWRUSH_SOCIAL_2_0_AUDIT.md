@@ -145,3 +145,25 @@ The dashboard should continue to show only actual daily series returned by Meta.
 After the audit, PR #19 corrected the previous-period analytics window to honor Meta's exclusive `until` timestamp semantics. The previous window now ends exactly at the current window's start and has the same exact duration. PR CI #600 and post-merge main CI #602 both passed.
 
 This correction is merged in `main` at `668a106d0a29e9e3756f00f84112ed27e08073f9652dcbb12a1e5a05bb6e059e`. It has not yet been deployed to Production; the active Production Worker remains version #37. A Production deployment requires a separate explicit release decision after the remaining acceptance checks.
+
+
+## Staging code deployment — current main — 2026-12-10 17:01 UTC
+
+- Main push CI #604 completed successfully; `npm run check` and `npm test` both passed.
+- Staging Worker `glowrush-social-staging` was updated from main commit `c88a1efa9099926f8ff45d8a38f5a60478f80a0a1fbbf89b3a77d7cab9c874ff`.
+- Uploaded Worker version #11: `0671e7f7-66e7-4a9d-9109-f4b4457d6caf`.
+- Staging deployment `5a615a76-5045-427b-ae35-3cc7985aa09a` is active at 100% traffic.
+- The upload included the complete Worker module graph from main: `worker.js`, `video-validation.js`, `meta-api-error.js`, `publishing-engine.js`, `dashboard-ui.js`, `caption-assistant.js` and `growth-workspace.js`.
+- Post-deploy Cloudflare API verification confirms the active deployment references version #11 and retains the dedicated Staging D1, Staging R2, AI binding, `DEPLOYMENT_ENV=staging`, Staging public origin, one-minute Cron and observability settings. Production resources were not referenced or changed.
+- The upload explicitly requested preservation of any existing `secret_text` bindings. The post-deploy settings response lists only the five non-secret bindings; no secret values were read. Dedicated Meta/admin test credentials remain unconfigured.
+- A direct external HTTP smoke request to the Staging `/health` endpoint could not be completed in this pass because the available browser fetch returned an access error. Therefore this is a verified Cloudflare deployment/configuration, **not** a verified authenticated application acceptance test.
+- No D1 migrations or writes, R2 writes, Instagram publications, or Production changes were performed.
+
+### Remaining acceptance gates after Staging deployment
+
+- [ ] Configure Staging-only `INSTAGRAM_ACCOUNT_ID`, `META_SYSTEM_USER_ACCESS_TOKEN` and `SOCIAL_ADMIN_API_KEY` for a dedicated Instagram Professional test account.
+- [ ] Verify Staging `/health` and owner/admin login in a browser.
+- [ ] Run authenticated Staging smoke tests for roles/approvals, media upload, planner conversion, analytics and AI inference.
+- [ ] Exercise Feed, Reels, Carousel and Story against the dedicated test account.
+- [ ] Exercise controlled `publish_unknown` reconciliation without retrying an uncertain publication.
+- [ ] Verify Production Analytics 7/30/90 and Production owner login separately; no Production deployment was made.
