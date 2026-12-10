@@ -550,21 +550,25 @@ async function generateCaption(request,env){
   try{
     const result=await env.AI.run("@cf/zai-org/glm-4.7-flash",{
       messages:buildCaptionMessages(normalized.value),
-      max_completion_tokens:700,
+      max_completion_tokens:1100,
       temperature:0.65,
       stream:false
     });
-    const parsed=normalizeCaptionModelOutput(result,normalized.value.format);
+    const parsed=normalizeCaptionModelOutput(result,normalized.value);
     if(!parsed.ok)return json({ok:false,error:"ai_response_invalid",message:"Модель вернула пустой или некорректный текст. Попробуйте ещё раз."},502);
-    await recordActivity(env,{action:"ai.caption.generated",entityType:"ai_caption",summary:"Создана подпись с помощью AI",metadata:{language:normalized.value.language,format:normalized.value.format,tone:normalized.value.tone,model:"@cf/zai-org/glm-4.7-flash",productId:catalogProduct?.id||null}});
+    await recordActivity(env,{action:"ai.caption.generated",entityType:"ai_caption",summary:"Создана подпись с помощью AI",metadata:{language:normalized.value.language,format:normalized.value.format,style:normalized.value.style,length:normalized.value.length,model:"@cf/zai-org/glm-4.7-flash",productId:catalogProduct?.id||null}});
     return json({
       ok:true,
       model:"@cf/zai-org/glm-4.7-flash",
       language:normalized.value.language,
       format:normalized.value.format,
+      style:normalized.value.style,
+      tone:normalized.value.tone,
+      length:normalized.value.length,
       generatedAt:new Date().toISOString(),
       caption:parsed.value.caption,
       hashtags:parsed.value.hashtags,
+      cta:parsed.value.cta,
       storyOverlay:parsed.value.storyOverlay,
       catalogProduct:catalogProduct?{id:catalogProduct.id,name:catalogProduct.name,brand:catalogProduct.brand,productUrl:catalogProduct.productUrl}:null
     });
