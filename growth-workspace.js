@@ -164,7 +164,8 @@ export function canAccessAdminRoute(role, method, path) {
     if(verb==="GET")return true;
     if(verb==="POST"&&(
       route==="/admin/posts"||route==="/admin/media"||route==="/admin/video/start"||
-      route==="/admin/planner"||route==="/admin/ai/caption"||route==="/admin/ai/ideas"||
+      route==="/admin/planner"||(route.startsWith("/admin/planner/")&&route.endsWith("/convert"))||route==="/admin/ai/caption"||route==="/admin/ai/translate"||
+      route==="/admin/ai/captions"||route==="/admin/ai/ideas"||
       route==="/admin/campaigns"||route==="/admin/competitors"||route==="/admin/hashtags"||
       /^\/admin\/competitors\/[0-9a-f-]{36}\/observations$/i.test(route)||
       /^\/admin\/hashtags\/[0-9a-f-]{36}\/use$/i.test(route)||
@@ -173,6 +174,8 @@ export function canAccessAdminRoute(role, method, path) {
     ))return true;
     if(verb==="PUT"&&/^\/admin\/video\/[0-9a-f-]{36}\/part\/\d+$/i.test(route))return true;
     if(verb==="POST"&&/^\/admin\/video\/[0-9a-f-]{36}\/(complete|abort)$/i.test(route))return true;
+    if(verb==="PUT"&&/^\/admin\/ai\/captions\/[0-9a-f-]{36}$/i.test(route))return true;
+    if(verb==="DELETE"&&/^\/admin\/ai\/captions\/[0-9a-f-]{36}$/i.test(route))return true;
     if(verb==="PUT"&&/^\/admin\/posts\/[0-9a-f-]{36}$/i.test(route))return true;
     if(verb==="PUT"&&(/^\/admin\/competitors\/[0-9a-f-]{36}$/i.test(route)||/^\/admin\/hashtags\/[0-9a-f-]{36}$/i.test(route)))return true;
     return false;

@@ -5,7 +5,8 @@
   "compatibility_date": "2026-12-07",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
-  "vars": { "PUBLIC_ORIGIN": "https://glowrush-social-staging.hh1676443.workers.dev" },
+  "triggers": { "crons": ["*/1 * * * *"] },
+  "vars": { "PUBLIC_ORIGIN": "https://glowrush-social-staging.hh1676443.workers.dev", "DEPLOYMENT_ENV": "staging" },
   "observability": { "enabled": true },
   "ai": { "binding": "AI" },
   "d1_databases": [

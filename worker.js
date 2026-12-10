@@ -1,13 +1,13 @@
 import { isSupportedVideoHeader } from "./video-validation.js";
+import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId } from "./publishing-engine.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
-import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput } from "./caption-assistant.js";
+import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
 import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct } from "./growth-workspace.js";
 const PWA_MANIFEST = "{\"id\":\"/\",\"name\":\"GlowRush Social\",\"short_name\":\"GlowRush\",\"description\":\"Планирование и автопубликация контента GlowRush в Instagram\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"display_override\":[\"standalone\",\"minimal-ui\"],\"orientation\":\"portrait\",\"background_color\":\"#fff6fa\",\"theme_color\":\"#d94387\",\"categories\":[\"business\",\"productivity\",\"social\"],\"icons\":[{\"src\":\"/icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"},{\"src\":\"/icon.svg\",\"sizes\":\"192x192\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"},{\"src\":\"/icon.svg\",\"sizes\":\"512x512\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"}]}";
 const PWA_SERVICE_WORKER = "const CACHE=\"glowrush-social-shell-v3\";\nconst SHELL=[\"/\",\"/manifest.webmanifest\",\"/icon.svg\"];\nself.addEventListener(\"install\",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));\nself.addEventListener(\"activate\",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(\"glowrush-social-\")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\nself.addEventListener(\"fetch\",e=>{const r=e.request,u=new URL(r.url);if(r.method!==\"GET\"||u.origin!==self.location.origin)return;if(u.pathname.startsWith(\"/admin/\")||u.pathname.startsWith(\"/media/\")||u.pathname===\"/health\")return;if(SHELL.includes(u.pathname)){e.respondWith(fetch(r).then(async response=>{try{const cache=await caches.open(CACHE);await cache.put(r,response.clone())}catch{}return response}).catch(()=>caches.match(r).then(response=>response||caches.match(\"/\"))));}});";
 const PWA_ICON = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\"><defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop stop-color=\"#f78fbd\"/><stop offset=\"1\" stop-color=\"#cf287d\"/></linearGradient></defs><rect width=\"512\" height=\"512\" rx=\"116\" fill=\"url(#g)\"/><circle cx=\"256\" cy=\"256\" r=\"174\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".25\" stroke-width=\"12\"/><path d=\"M346 176c-24-25-55-38-92-38-76 0-132 54-132 130 0 77 57 131 134 131 39 0 70-11 96-35v-91H248v54h44v12c-10 8-23 12-39 12-43 0-72-33-72-83 0-49 29-82 72-82 23 0 42 8 58 24z\" fill=\"#fff\"/><path d=\"M366 110l10 30 30 10-30 10-10 30-10-30-30-10 30-10z\" fill=\"#fff\"/></svg>";
 
 const META_API_VERSION = "v27.0";
-const INSTAGRAM_ACCOUNT_ID = "17841473206961066";
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_REEL_BYTES = 1024 * 1024 * 1024;
 const VIDEO_CHUNK_SIZE = 16 * 1024 * 1024;
@@ -40,6 +40,129 @@ async function digestAdminKey(value) {
 }
 function adminContext(request) {
   return ADMIN_CONTEXT.get(request)||{id:"legacy_admin",name:"Administrator",role:"owner",actor:"admin_api"};
+}
+
+function tashkentDateKey(timestamp=Date.now()){
+  const parts=new Intl.DateTimeFormat("en-GB",{
+    timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit",day:"2-digit"
+  }).formatToParts(new Date(timestamp));
+  const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+  return values.year+"-"+values.month+"-"+values.day;
+}
+
+function secondsUntilTashkentMidnight(timestamp=Date.now()){
+  const date=tashkentDateKey(timestamp).split("-").map(Number);
+  const nextMidnightUtc=Date.UTC(date[0],date[1]-1,date[2]+1)-5*60*60*1000;
+  return Math.max(1,Math.ceil((nextMidnightUtc-timestamp)/1000));
+}
+
+async function readAiJson(request,maxBytes=8192){
+  const declared=Number(request.headers.get("Content-Length")||0);
+  if(Number.isFinite(declared)&&declared>maxBytes)return {ok:false,status:413,error:"ai_payload_too_large"};
+  let raw;
+  try{raw=await request.text()}catch{return {ok:false,status:400,error:"invalid_json"}}
+  if(new TextEncoder().encode(raw).byteLength>maxBytes)return {ok:false,status:413,error:"ai_payload_too_large"};
+  try{return {ok:true,value:JSON.parse(raw)}}catch{return {ok:false,status:400,error:"invalid_json"}}
+}
+
+async function consumeAiRequestLimit(request,env,operation){
+  const policies={
+    caption:{perMinute:5,perDay:60,accountPerDay:300},
+    translation:{perMinute:8,perDay:120,accountPerDay:300},
+    ideas:{perMinute:3,perDay:30,accountPerDay:150}
+  };
+  const policy=policies[operation];
+  if(!policy)return {ok:false,status:400,error:"ai_operation_invalid"};
+  if(!env.DB)return {ok:false,status:503,error:"ai_rate_limit_not_ready"};
+  const now=Date.now(),minuteBucket=Math.floor(now/60000),dayBucket=tashkentDateKey(now);
+  const identity=adminContext(request);
+  const actorId=String(identity.id||identity.actor||"legacy_admin").slice(0,160);
+  try{
+    // One D1 statement reserves both the team and actor budget or reserves neither.
+    // This prevents rejected actor requests from consuming the shared account allowance.
+    const result=await env.DB.prepare(
+      "WITH limits(actor_id,operation,minute_bucket,day_bucket,max_minute,max_day) AS ("+
+        "VALUES(?,?,?,?,?,?),(?,?,?,?,?,?)"+
+      "), allowed AS ("+
+        "SELECT CASE WHEN EXISTS ("+
+          "SELECT 1 FROM limits l LEFT JOIN social_ai_request_limits current "+
+          "ON current.actor_id=l.actor_id AND current.operation=l.operation "+
+          "WHERE (CASE WHEN current.minute_bucket=l.minute_bucket THEN current.minute_count ELSE 0 END)>=CAST(l.max_minute AS INTEGER) "+
+          "OR (CASE WHEN current.day_bucket=l.day_bucket THEN current.day_count ELSE 0 END)>=CAST(l.max_day AS INTEGER)"+
+        ") THEN 0 ELSE 1 END AS ok"+
+      ") "+
+      "INSERT INTO social_ai_request_limits(actor_id,operation,minute_bucket,minute_count,day_bucket,day_count) "+
+      "SELECT l.actor_id,l.operation,l.minute_bucket,1,l.day_bucket,1 FROM limits l,allowed WHERE allowed.ok=1 "+
+      "ON CONFLICT(actor_id,operation) DO UPDATE SET "+
+      "minute_count=CASE WHEN social_ai_request_limits.minute_bucket=excluded.minute_bucket "+
+      "THEN social_ai_request_limits.minute_count+1 ELSE 1 END,"+
+      "minute_bucket=excluded.minute_bucket,"+
+      "day_count=CASE WHEN social_ai_request_limits.day_bucket=excluded.day_bucket "+
+      "THEN social_ai_request_limits.day_count+1 ELSE 1 END,"+
+      "day_bucket=excluded.day_bucket,updated_at=CURRENT_TIMESTAMP "+
+      "WHERE (CASE WHEN social_ai_request_limits.minute_bucket=excluded.minute_bucket "+
+      "THEN social_ai_request_limits.minute_count ELSE 0 END)<("+
+        "SELECT CAST(max_minute AS INTEGER) FROM limits WHERE actor_id=excluded.actor_id"+
+      ") AND (CASE WHEN social_ai_request_limits.day_bucket=excluded.day_bucket "+
+      "THEN social_ai_request_limits.day_count ELSE 0 END)<("+
+        "SELECT CAST(max_day AS INTEGER) FROM limits WHERE actor_id=excluded.actor_id"+
+      ") RETURNING actor_id,minute_count,day_count"
+    ).bind(
+      "__account__",operation,minuteBucket,dayBucket,60,policy.accountPerDay,
+      actorId,operation,minuteBucket,dayBucket,policy.perMinute,policy.perDay
+    ).all();
+    const rows=result.results||[];
+    if(rows.length===2){
+      const actor=rows.find(row=>row.actor_id===actorId);
+      return {
+        ok:true,
+        remainingPerMinute:Math.max(0,policy.perMinute-Number(actor.minute_count)),
+        remainingToday:Math.max(0,policy.perDay-Number(actor.day_count))
+      };
+    }
+    const current=await env.DB.prepare(
+      "SELECT actor_id,minute_bucket,minute_count,day_bucket,day_count "+
+      "FROM social_ai_request_limits WHERE operation=? AND actor_id IN (?,?)"
+    ).bind(operation,"__account__",actorId).all();
+    const entries=new Map((current.results||[]).map(row=>[row.actor_id,row]));
+    const blocked=(row,perMinute,perDay)=>{
+      const minuteBlocked=Number(row?.minute_bucket)===minuteBucket&&Number(row?.minute_count)>=perMinute;
+      const dayBlocked=row?.day_bucket===dayBucket&&Number(row?.day_count)>=perDay;
+      return {
+        blocked:minuteBlocked||dayBlocked,
+        retryAfterSeconds:Math.max(
+          minuteBlocked?Math.max(1,60-Math.floor((now%60000)/1000)):0,
+          dayBlocked?secondsUntilTashkentMidnight(now):0
+        )
+      };
+    };
+    const account=blocked(entries.get("__account__"),60,policy.accountPerDay);
+    if(account.blocked)return {ok:false,status:429,error:"ai_rate_limited",retryAfterSeconds:account.retryAfterSeconds,scope:"account"};
+    const actor=blocked(entries.get(actorId),policy.perMinute,policy.perDay);
+    if(actor.blocked)return {ok:false,status:429,error:"ai_rate_limited",retryAfterSeconds:actor.retryAfterSeconds,scope:"actor"};
+    return {ok:false,status:503,error:"ai_rate_limit_conflict"};
+  }catch(_error){
+    return {ok:false,status:503,error:"ai_rate_limit_not_ready"};
+  }
+}
+
+function aiRateLimitResponse(result){
+  if(result.ok)return null;
+  if(result.error==="ai_rate_limited"){
+    return json({
+      ok:false,error:result.error,
+      message:"Достигнут лимит AI-запросов. Повторите попытку позже.",
+      retryAfterSeconds:result.retryAfterSeconds
+    },429);
+  }
+  if(result.error==="ai_payload_too_large"){
+    return json({ok:false,error:result.error,message:"Слишком большой запрос. Максимальный размер — 8 КБ."},413);
+  }
+  if(result.error==="invalid_json")return json({ok:false,error:result.error},400);
+  if(result.error==="ai_rate_limit_not_ready"){
+    return json({ok:false,error:result.error,message:"Таблица лимитов AI ещё не применена в этой среде. Обратитесь к администратору."},503);
+  }
+  return json({ok:false,error:result.error||"ai_request_failed"},result.status||400);
 }
 async function isAuthorized(request, env) {
   const auth=request.headers.get("Authorization")||"";
@@ -193,7 +316,44 @@ async function readAnalyticsSnapshots(env,instagramUserId,days){
   }catch(_error){return []}
 }
 
+function buildPreviousAnalyticsRange(currentSince,days){
+  const duration=days*86400;
+  return {since:currentSince-duration,until:currentSince-1};
+}
+
+function addDailyAdditiveAnalyticsTotals(summary,trend){
+  const result={...(summary||{})};
+  if(!Array.isArray(trend)||!trend.length)return result;
+  for(const name of ["views","accounts_engaged","total_interactions"]){
+    if(result[name]===undefined){
+      const values=trend.map(point=>point?.[name]).filter(Number.isFinite);
+      if(values.length)result[name]=values.reduce((total,value)=>total+value,0);
+    }
+  }
+  // Never derive a range-level unique Reach by summing daily unique reach.
+  return result;
+}
+
+function buildAnalyticsComparison(current,previous){
+  const output={};
+  for(const name of ["reach","views","accounts_engaged","total_interactions","profile_views","website_clicks","profile_links_taps"]){
+    const currentValue=Number.isFinite(current?.[name])?Number(current[name]):null;
+    const previousValue=Number.isFinite(previous?.[name])?Number(previous[name]):null;
+    const available=currentValue!==null&&previousValue!==null;
+    const delta=available?currentValue-previousValue:null;
+    output[name]={
+      current:currentValue,
+      previous:previousValue,
+      delta,
+      changePercent:available&&previousValue!==0?Math.round(delta/previousValue*1000)/10:null
+    };
+  }
+  return output;
+}
+
 async function getInstagramAnalytics(url, env) {
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"staging_test_account_id_missing",message:"Укажите отдельный тестовый Instagram Account ID в Staging binding accountId."},503);
   if (!env.META_SYSTEM_USER_ACCESS_TOKEN) {
     return json({ ok: false, error: "meta_token_missing", message: "Не настроен META_SYSTEM_USER_ACCESS_TOKEN." }, 503);
   }
@@ -206,6 +366,7 @@ async function getInstagramAnalytics(url, env) {
   const now = Math.floor(Date.now() / 1000);
   const since = now - days * 86400;
   const until = now;
+  const previousRange=buildPreviousAnalyticsRange(since,days);
   const token = env.META_SYSTEM_USER_ACCESS_TOKEN;
   const metrics = ["reach", "views", "accounts_engaged", "total_interactions"];
   const baseQuery = new URLSearchParams({
@@ -225,8 +386,8 @@ async function getInstagramAnalytics(url, env) {
   trendQuery.set("period", "day");
 
   const [summaryResult, trendResult] = await Promise.allSettled([
-    graphGet("/" + encodeURIComponent(INSTAGRAM_ACCOUNT_ID) + "/insights?" + summaryQuery.toString(), token),
-    graphGet("/" + encodeURIComponent(INSTAGRAM_ACCOUNT_ID) + "/insights?" + trendQuery.toString(), token)
+    graphGet("/" + encodeURIComponent(accountId) + "/insights?" + summaryQuery.toString(), token),
+    graphGet("/" + encodeURIComponent(accountId) + "/insights?" + trendQuery.toString(), token)
   ]);
 
   if (summaryResult.status === "fulfilled") {
@@ -241,10 +402,46 @@ async function getInstagramAnalytics(url, env) {
     trendError = insightsErrorMessage(trendResult.reason);
   }
 
+  // Fetch the immediately preceding equal-length interval separately from the
+  // current period. No daily Reach aggregation is used for range comparisons.
+  const previousBaseQuery=new URLSearchParams({
+    metric:metrics.join(","),
+    since:String(previousRange.since),
+    until:String(previousRange.until)
+  });
+  const previousSummaryQuery=new URLSearchParams(previousBaseQuery);
+  previousSummaryQuery.set("period","total_over_range");
+  const previousTrendQuery=new URLSearchParams(previousBaseQuery);
+  previousTrendQuery.set("period","day");
+  const previousProfileQuery=new URLSearchParams({
+    metric:["profile_views","website_clicks","profile_links_taps"].join(","),
+    period:"total_over_range",
+    since:String(previousRange.since),
+    until:String(previousRange.until)
+  });
+  const [previousSummaryResult,previousTrendResult,previousProfileResult]=await Promise.allSettled([
+    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousSummaryQuery.toString(),token),
+    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousTrendQuery.toString(),token),
+    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousProfileQuery.toString(),token)
+  ]);
+  let previousSummary=previousSummaryResult.status==="fulfilled"
+    ?mapInsightTotals(previousSummaryResult.value.data):{};
+  const previousTrend=previousTrendResult.status==="fulfilled"
+    ?mapInsightTrend(previousTrendResult.value.data):[];
+  const previousProfileMetrics=previousProfileResult.status==="fulfilled"
+    ?mapInsightTotals(previousProfileResult.value.data):{};
+  const previousSummaryError=previousSummaryResult.status==="rejected"
+    ?insightsErrorMessage(previousSummaryResult.reason):null;
+  const previousTrendError=previousTrendResult.status==="rejected"
+    ?insightsErrorMessage(previousTrendResult.reason):null;
+  const previousProfileMetricsError=previousProfileResult.status==="rejected"
+    ?insightsErrorMessage(previousProfileResult.reason):null;
+  previousSummary=addDailyAdditiveAnalyticsTotals(previousSummary,previousTrend);
+
   // Persist daily observations independently. Daily reach stays daily and is never
   // summed into a range-level unique reach value.
-  const snapshotWrite=await persistAnalyticsSnapshots(env,INSTAGRAM_ACCOUNT_ID,trend);
-  const storedTrend=await readAnalyticsSnapshots(env,INSTAGRAM_ACCOUNT_ID,days);
+  const snapshotWrite=await persistAnalyticsSnapshots(env,accountId,trend);
+  const storedTrend=await readAnalyticsSnapshots(env,accountId,days);
   const trendByDate=new Map(storedTrend.map(point=>[point.date,{
     date:point.date,
     reach:Number.isFinite(point.reach)?Number(point.reach):undefined,
@@ -268,8 +465,8 @@ async function getInstagramAnalytics(url, env) {
   // so one unsupported optional metric cannot blank the existing analytics dashboard.
   let profile=null,profileError=null,profileMetrics={},profileMetricsError=null;
   const [profileResult,profileInsightsResult]=await Promise.allSettled([
-    graphGet("/"+encodeURIComponent(INSTAGRAM_ACCOUNT_ID)+"?fields=id,username,followers_count,media_count",token),
-    graphGet("/"+encodeURIComponent(INSTAGRAM_ACCOUNT_ID)+"/insights?"+new URLSearchParams({
+    graphGet("/"+encodeURIComponent(accountId)+"?fields=id,username,followers_count,media_count",token),
+    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+new URLSearchParams({
       metric:["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"].join(","),
       period:"total_over_range",since:String(since),until:String(until)
     }).toString(),token)
@@ -282,23 +479,18 @@ async function getInstagramAnalytics(url, env) {
     profileMetrics=mapInsightTotals(profileInsightsResult.value.data);
   }else profileMetricsError=insightsErrorMessage(profileInsightsResult.reason);
 
-  // If total_over_range is unavailable, derive additive totals from the daily series.
-  // Daily reach is deliberately not summed because the same account can be reached on
-  // multiple days; without a range-level value that would overstate unique reach.
-  if (trend.length) {
-    for (const name of ["views", "accounts_engaged", "total_interactions"]) {
-      if (summary[name] === undefined) {
-        const values = trend.map(point => point[name]).filter(Number.isFinite);
-        if (values.length) summary[name] = values.reduce((total, value) => total + value, 0);
-      }
-    }
-  }
+  // Derive only additive totals from the daily series when Meta omits total_over_range.
+  summary=addDailyAdditiveAnalyticsTotals(summary,trend);
+  const comparisonMetrics=buildAnalyticsComparison(
+    {...summary,...profileMetrics},
+    {...previousSummary,...previousProfileMetrics}
+  );
 
   let mediaItems = [];
   let mediaError = null;
   try {
     const media = await graphGet(
-      "/" + encodeURIComponent(INSTAGRAM_ACCOUNT_ID) +
+      "/" + encodeURIComponent(accountId) +
       "/media?fields=id,caption,media_type,media_product_type,timestamp,permalink&limit=8",
       token
     );
@@ -373,6 +565,16 @@ async function getInstagramAnalytics(url, env) {
       sampledAt: historySampledAt,
       snapshotsSaved: snapshotWrite.saved,
       snapshotError: snapshotWrite.error
+    },
+    comparison: {
+      currentRange:{since,until},
+      previousRange,
+      metrics:comparisonMetrics,
+      errors:{
+        summary:previousSummaryError,
+        trend:previousTrendError,
+        profile:previousProfileMetricsError
+      }
     },
     content: {
       items: mediaItems,
@@ -523,8 +725,9 @@ async function getGlowRushProduct(productId,locale="ru"){
 }
 
 async function generateCaption(request,env){
-  let input;
-  try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const body=await readAiJson(request);
+  if(!body.ok)return aiRateLimitResponse(body);
+  let input=body.value;
   let catalogProduct=null;
   if(input&&typeof input.productId==="string"){
     catalogProduct=await getGlowRushProduct(input.productId,input.language||"ru");
@@ -547,24 +750,30 @@ async function generateCaption(request,env){
   if(!env.AI||typeof env.AI.run!=="function"){
     return json({ok:false,error:"ai_binding_missing",message:"Workers AI не подключён к этой среде."},503);
   }
+  const rate=await consumeAiRequestLimit(request,env,"caption");
+  const rateResponse=aiRateLimitResponse(rate);if(rateResponse)return rateResponse;
   try{
     const result=await env.AI.run("@cf/zai-org/glm-4.7-flash",{
       messages:buildCaptionMessages(normalized.value),
-      max_completion_tokens:700,
+      max_completion_tokens:1100,
       temperature:0.65,
       stream:false
     });
-    const parsed=normalizeCaptionModelOutput(result,normalized.value.format);
+    const parsed=normalizeCaptionModelOutput(result,normalized.value);
     if(!parsed.ok)return json({ok:false,error:"ai_response_invalid",message:"Модель вернула пустой или некорректный текст. Попробуйте ещё раз."},502);
-    await recordActivity(env,{action:"ai.caption.generated",entityType:"ai_caption",summary:"Создана подпись с помощью AI",metadata:{language:normalized.value.language,format:normalized.value.format,tone:normalized.value.tone,model:"@cf/zai-org/glm-4.7-flash",productId:catalogProduct?.id||null}});
+    await recordActivity(env,{action:"ai.caption.generated",entityType:"ai_caption",summary:"Создана подпись с помощью AI",metadata:{language:normalized.value.language,format:normalized.value.format,style:normalized.value.style,length:normalized.value.length,model:"@cf/zai-org/glm-4.7-flash",productId:catalogProduct?.id||null}});
     return json({
       ok:true,
       model:"@cf/zai-org/glm-4.7-flash",
       language:normalized.value.language,
       format:normalized.value.format,
+      style:normalized.value.style,
+      tone:normalized.value.tone,
+      length:normalized.value.length,
       generatedAt:new Date().toISOString(),
       caption:parsed.value.caption,
       hashtags:parsed.value.hashtags,
+      cta:parsed.value.cta,
       storyOverlay:parsed.value.storyOverlay,
       catalogProduct:catalogProduct?{id:catalogProduct.id,name:catalogProduct.name,brand:catalogProduct.brand,productUrl:catalogProduct.productUrl}:null
     });
@@ -573,13 +782,201 @@ async function generateCaption(request,env){
   }
 }
 
+async function translateCaption(request,env){
+  const body=await readAiJson(request);
+  if(!body.ok)return aiRateLimitResponse(body);
+  const input=body.value;
+  const normalized=normalizeCaptionTranslationRequest(input);
+  if(!normalized.ok){
+    const messages={
+      translation_caption_required:"Нет текста для перевода.",
+      translation_caption_too_long:"Подпись слишком длинная для перевода.",
+      translation_cta_too_long:"CTA превышает допустимую длину.",
+      translation_story_overlay_too_long:"Текст Story overlay слишком длинный.",
+      translation_product_name_too_long:"Название продукта слишком длинное.",
+      translation_target_language_invalid:"Выберите язык перевода.",
+      translation_language_unchanged:"Выбранный язык совпадает с исходным."
+    };
+    return json({ok:false,error:normalized.error,message:messages[normalized.error]||"Проверьте текст и язык перевода."},400);
+  }
+  if(!env.AI||typeof env.AI.run!=="function"){
+    return json({ok:false,error:"ai_binding_missing",message:"Workers AI не подключён к этой среде."},503);
+  }
+  const rate=await consumeAiRequestLimit(request,env,"translation");
+  const rateResponse=aiRateLimitResponse(rate);if(rateResponse)return rateResponse;
+  try{
+    const result=await env.AI.run("@cf/zai-org/glm-4.7-flash",{
+      messages:buildCaptionTranslationMessages(normalized.value),
+      max_completion_tokens:850,
+      temperature:0.15,
+      stream:false
+    });
+    const parsed=normalizeCaptionTranslationOutput(result,normalized.value);
+    if(!parsed.ok)return json({ok:false,error:"ai_translation_invalid",message:"Модель вернула неполный перевод. Исходный текст сохранён; попробуйте ещё раз."},502);
+    const identity=adminContext(request);
+    await recordActivity(env,{
+      actor:identity.name||identity.actor,
+      action:"ai.caption.translated",
+      entityType:"ai_caption",
+      summary:"Переведена AI-подпись",
+      metadata:{sourceLanguage:normalized.value.sourceLanguage,targetLanguage:normalized.value.targetLanguage,model:"@cf/zai-org/glm-4.7-flash"}
+    });
+    return json({
+      ok:true,
+      model:"@cf/zai-org/glm-4.7-flash",
+      sourceLanguage:parsed.value.sourceLanguage,
+      language:parsed.value.language,
+      caption:parsed.value.caption,
+      cta:parsed.value.cta,
+      storyOverlay:parsed.value.storyOverlay,
+      hashtags:parsed.value.hashtags,
+      generatedAt:new Date().toISOString()
+    });
+  }catch(_error){
+    return json({ok:false,error:"ai_translation_failed",message:"Не удалось перевести подпись. Проверьте доступность Workers AI и повторите попытку."},502);
+  }
+}
+
+function parseCaptionVariantRow(row){
+  let hashtags=[];
+  try{const parsed=JSON.parse(row.hashtags_json||"[]");if(Array.isArray(parsed))hashtags=parsed.filter(value=>typeof value==="string").slice(0,12)}catch{}
+  return {
+    id:row.id,
+    productName:row.product_name||"",
+    language:row.language,
+    format:row.format,
+    style:row.style,
+    length:row.length,
+    caption:row.caption,
+    cta:row.cta||"",
+    hashtags,
+    storyOverlay:row.story_overlay||"",
+    variantType:row.variant_type||"generated",
+    sourceLanguage:row.source_language||null,
+    isFavorite:Number(row.is_favorite)===1,
+    actorName:row.actor_name||"Administrator",
+    canManage:Number(row.can_manage)===1,
+    createdAt:row.created_at,
+    updatedAt:row.updated_at
+  };
+}
+
+async function listAiCaptionVariants(url,request,env){
+  const rawLimit=Number(url.searchParams.get("limit")||30);
+  const rawOffset=Number(url.searchParams.get("offset")||0);
+  const limit=Number.isInteger(rawLimit)?Math.max(1,Math.min(50,rawLimit)):30;
+  const offset=Number.isInteger(rawOffset)?Math.max(0,Math.min(10000,rawOffset)):0;
+  const favoritesOnly=url.searchParams.get("favorites")==="1";
+  const identity=adminContext(request);
+  const canViewAll=["owner","admin","approver","viewer"].includes(identity.role);
+  const createdBy=identity.id||"legacy_admin";
+  const canManageAll=["owner","admin"].includes(identity.role);
+  try{
+    const result=await env.DB.prepare(
+      "SELECT id,created_by,product_name,language,format,style,length,caption,cta,hashtags_json,story_overlay,"+
+      "variant_type,source_language,is_favorite,actor_name,created_at,updated_at "+
+      "FROM social_ai_caption_variants WHERE (?=0 OR is_favorite=1) "+
+      "AND (?=1 OR created_by=?) "+
+      "ORDER BY is_favorite DESC,created_at DESC,id DESC LIMIT ? OFFSET ?"
+    ).bind(favoritesOnly?1:0,canViewAll?1:0,createdBy,limit+1,offset).all();
+    const rows=result.results||[];
+    const hasMore=rows.length>limit;
+    const items=rows.slice(0,limit).map(row=>parseCaptionVariantRow({
+      ...row,can_manage:canManageAll||row.created_by===createdBy?1:0
+    }));
+    return json({ok:true,items,limit,offset,hasMore});
+  }catch(_error){
+    return json({ok:false,error:"ai_history_not_ready",message:"Хранилище AI History доступно после применения staging-миграции 0007 к тестовой D1."},503);
+  }
+}
+
+async function saveAiCaptionVariant(request,env){
+  let input;
+  try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizeCaptionVariantRequest(input);
+  if(!normalized.ok)return json({ok:false,error:normalized.error,message:"Проверьте текст, язык и параметры сохраняемого варианта."},400);
+  const value=normalized.value,identity=adminContext(request),id=uuid();
+  try{
+    await env.DB.prepare(
+      "INSERT INTO social_ai_caption_variants("+
+      "id,created_by,actor_name,product_name,language,format,style,length,caption,cta,hashtags_json,"+
+      "story_overlay,variant_type,source_language,is_favorite) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(
+      id,identity.id||"legacy_admin",identity.name||identity.actor||"Administrator",
+      value.productName,value.language,value.format,value.style,value.length,value.caption,value.cta,
+      JSON.stringify(value.hashtags),value.storyOverlay,value.variantType,value.sourceLanguage,value.isFavorite?1:0
+    ).run();
+    await recordActivity(env,{
+      actor:identity.name||identity.actor,
+      action:"ai.caption.saved",
+      entityType:"ai_caption_variant",
+      entityId:id,
+      summary:"Сохранён вариант AI-подписи",
+      metadata:{language:value.language,style:value.style,length:value.length,variantType:value.variantType}
+    });
+    return json({ok:true,item:{id,...value,canManage:true,actorName:identity.name||"Administrator",createdAt:new Date().toISOString()}},201);
+  }catch(_error){
+    return json({ok:false,error:"ai_history_not_ready",message:"Хранилище AI History доступно после применения staging-миграции 0007 к тестовой D1."},503);
+  }
+}
+
+async function updateAiCaptionVariant(request,id,env){
+  let input;
+  try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  if(!input||typeof input!=="object"||Array.isArray(input)||typeof input.isFavorite!=="boolean"){
+    return json({ok:false,error:"invalid_favorite_value",message:"Для изменения избранного передайте isFavorite: true или false."},400);
+  }
+  const identity=adminContext(request),isPrivileged=["owner","admin"].includes(identity.role);
+  try{
+    const result=await env.DB.prepare(
+      "UPDATE social_ai_caption_variants SET is_favorite=?,updated_at=CURRENT_TIMESTAMP "+
+      "WHERE id=? AND (?=1 OR created_by=?)"
+    ).bind(input.isFavorite?1:0,id,isPrivileged?1:0,identity.id||"legacy_admin").run();
+    if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"caption_variant_not_found"},404);
+    await recordActivity(env,{
+      actor:identity.name||identity.actor,
+      action:"ai.caption.favorite.updated",
+      entityType:"ai_caption_variant",
+      entityId:id,
+      summary:input.isFavorite?"AI-вариант добавлен в избранное":"AI-вариант удалён из избранного",
+      metadata:{isFavorite:input.isFavorite}
+    });
+    return json({ok:true,id,isFavorite:input.isFavorite});
+  }catch(_error){
+    return json({ok:false,error:"ai_history_not_ready",message:"Хранилище AI History доступно после применения staging-миграции 0007 к тестовой D1."},503);
+  }
+}
+
+async function deleteAiCaptionVariant(id,request,env){
+  const identity=adminContext(request),isPrivileged=["owner","admin"].includes(identity.role);
+  try{
+    const result=await env.DB.prepare(
+      "DELETE FROM social_ai_caption_variants WHERE id=? AND (?=1 OR created_by=?)"
+    ).bind(id,isPrivileged?1:0,identity.id||"legacy_admin").run();
+    if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"caption_variant_not_found"},404);
+    await recordActivity(env,{
+      actor:identity.name||identity.actor,
+      action:"ai.caption.deleted",
+      entityType:"ai_caption_variant",
+      entityId:id,
+      summary:"Удалён сохранённый AI-вариант"
+    });
+    return json({ok:true,id,deleted:true});
+  }catch(_error){
+    return json({ok:false,error:"ai_history_not_ready",message:"Хранилище AI History доступно после применения staging-миграции 0007 к тестовой D1."},503);
+  }
+}
+
 async function getInstagramGrid(env){
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"staging_test_account_id_missing"},503);
   const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
   if(!token)return json({ok:false,error:"meta_token_missing",message:"Не настроен META_SYSTEM_USER_ACCESS_TOKEN."},503);
   const channel=await env.DB.prepare(
     "SELECT external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' ORDER BY created_at ASC LIMIT 1"
   ).first();
   if(!channel?.external_account_id)return json({ok:false,error:"instagram_channel_not_connected",message:"Сначала подключите Instagram-аккаунт."},409);
+  if(String(channel.external_account_id)!==accountId)return json({ok:false,error:"instagram_channel_account_mismatch"},409);
 
   const local=await env.DB.prepare(
     "SELECT p.id,p.caption,p.post_type,p.status,p.scheduled_at,p.created_at,"+
@@ -660,6 +1057,125 @@ async function getInstagramGrid(env){
       pinned:"Закреплённые в Instagram публикации и ручное изменение сетки не моделируются."
     }
   });
+}
+
+
+function normalizeGridReorderInput(input){
+  if(!input||typeof input!=="object"||Array.isArray(input)||!Array.isArray(input.postIds)){
+    return {ok:false,error:"invalid_grid_reorder_input"};
+  }
+  const postIds=input.postIds.map(value=>typeof value==="string"?value.trim():"");
+  if(postIds.length<2||postIds.length>100)return {ok:false,error:"grid_reorder_count_invalid"};
+  if(postIds.some(id=>!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))){
+    return {ok:false,error:"invalid_post_id"};
+  }
+  if(new Set(postIds).size!==postIds.length)return {ok:false,error:"duplicate_post_id"};
+  return {ok:true,postIds};
+}
+
+function buildGridReorderPlan(rows,postIds,now=Date.now()){
+  if(!Array.isArray(rows)||!Array.isArray(postIds))return {ok:false,error:"grid_reorder_set_changed"};
+  if(rows.length!==postIds.length||rows.length<2||rows.length>100)return {ok:false,error:"grid_reorder_set_changed"};
+  const byId=new Map();
+  for(const row of rows){
+    if(!row||typeof row.id!=="string"||byId.has(row.id))return {ok:false,error:"grid_reorder_set_changed"};
+    if(row.status!=="scheduled"||!["pending","failed"].includes(row.target_status)||row.external_post_id||
+       row.publish_lock_token||row.publish_lock_expires_at||
+       (row.approval_status&&row.approval_status!=="approved")){
+      return {ok:false,error:"grid_reorder_post_locked"};
+    }
+    const timestamp=Date.parse(row.scheduled_at||"");
+    if(!Number.isFinite(timestamp))return {ok:false,error:"grid_reorder_schedule_invalid"};
+    if(timestamp<now+60_000)return {ok:false,error:"grid_reorder_due_post"};
+    byId.set(row.id,{...row,timestamp});
+  }
+  if(postIds.some(id=>!byId.has(id))||new Set(postIds).size!==postIds.length){
+    return {ok:false,error:"grid_reorder_set_changed"};
+  }
+  const slots=[...byId.values()].sort((a,b)=>b.timestamp-a.timestamp);
+  if(new Set(slots.map(row=>row.timestamp)).size!==slots.length){
+    return {ok:false,error:"grid_schedule_slots_not_unique"};
+  }
+  const assignments=postIds.map((id,index)=>({id,scheduledAt:slots[index].scheduled_at}));
+  const changed=assignments.some(item=>byId.get(item.id).scheduled_at!==item.scheduledAt);
+  return {ok:true,changed,assignments};
+}
+
+async function reorderInstagramGrid(request,env){
+  let input;
+  try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizeGridReorderInput(input);
+  if(!normalized.ok)return json({ok:false,error:normalized.error},400);
+  const rows=await env.DB.prepare(
+    "SELECT p.id,p.status,p.approval_status,p.scheduled_at,"+
+    "t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at "+
+    "FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id "+
+    "JOIN social_channels c ON c.id=t.channel_id "+
+    "WHERE c.platform='instagram' AND c.status='connected' "+
+    "AND p.status='scheduled' AND p.post_type IN ('image','reel') AND p.scheduled_at IS NOT NULL "+
+    "AND COALESCE(p.approval_status,'approved')='approved' "+
+    "AND COALESCE(t.status,'pending') IN ('pending','failed') "+
+    "AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL "+
+    "ORDER BY p.scheduled_at DESC,p.created_at DESC LIMIT 101"
+  ).all();
+  if((rows.results||[]).length>100)return json({ok:false,error:"grid_reorder_limit_exceeded",message:"Слишком много запланированных публикаций для одной операции. Обновите очередь и повторите попытку."},409);
+  const plan=buildGridReorderPlan(rows.results||[],normalized.postIds,Date.now());
+  if(!plan.ok){
+    const messages={
+      grid_reorder_set_changed:"Очередь изменилась. Обновите Instagram Grid и повторите попытку.",
+      grid_reorder_post_locked:"Одна из публикаций уже начала отправляться или недоступна для изменения.",
+      grid_reorder_due_post:"В очереди есть публикация, время которой уже наступило или наступит менее чем через минуту. Обновите сетку.",
+      grid_reorder_schedule_invalid:"Не удалось проверить время одной из публикаций.",
+      grid_schedule_slots_not_unique:"У нескольких публикаций одинаковое время. Измените расписание в календаре перед перестановкой."
+    };
+    return json({ok:false,error:plan.error,message:messages[plan.error]||"Не удалось переставить публикации."},409);
+  }
+  if(!plan.changed)return json({ok:true,reordered:false,assignments:plan.assignments});
+  const statement=env.DB.prepare(
+    "WITH requested AS ("+
+      "SELECT json_extract(value,'$.id') AS id,json_extract(value,'$.scheduledAt') AS scheduled_at FROM json_each(?)"+
+    "), eligible AS ("+
+      "SELECT DISTINCT p.id FROM requested r "+
+      "JOIN social_posts p ON p.id=r.id "+
+      "JOIN social_post_targets t ON t.post_id=p.id "+
+      "JOIN social_channels c ON c.id=t.channel_id "+
+      "WHERE c.platform='instagram' AND c.status='connected' "+
+      "AND p.status='scheduled' AND p.post_type IN ('image','reel') AND p.scheduled_at IS NOT NULL "+
+      "AND COALESCE(p.approval_status,'approved')='approved' "+
+      "AND COALESCE(t.status,'pending') IN ('pending','failed') "+
+      "AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL "+
+      "AND datetime(p.scheduled_at)>datetime('now','+1 minute') "+
+      "AND NOT EXISTS ("+
+        "SELECT 1 FROM social_post_targets blocked "+
+        "JOIN social_channels blocked_channel ON blocked_channel.id=blocked.channel_id "+
+        "WHERE blocked.post_id=p.id AND blocked_channel.platform='instagram' "+
+        "AND (blocked.status NOT IN ('pending','failed') OR blocked.external_post_id IS NOT NULL "+
+        "OR blocked.publish_lock_token IS NOT NULL OR blocked.publish_lock_expires_at IS NOT NULL)"+
+      ")"+
+    ") "+
+    "UPDATE social_posts SET "+
+      "scheduled_at=(SELECT requested.scheduled_at FROM requested WHERE requested.id=social_posts.id),"+
+      "updated_at=CURRENT_TIMESTAMP "+
+    "WHERE id IN (SELECT id FROM requested) "+
+      "AND status='scheduled' AND scheduled_at IS NOT NULL "+
+      "AND COALESCE(approval_status,'approved')='approved' "+
+      "AND datetime(scheduled_at)>datetime('now','+1 minute') "+
+      "AND (SELECT COUNT(*) FROM eligible)=(SELECT COUNT(*) FROM requested)"
+  ).bind(JSON.stringify(plan.assignments));
+  const result=await statement.run();
+  if(Number(result.meta?.changes||0)!==plan.assignments.length){
+    return json({ok:false,error:"grid_reorder_conflict",message:"Очередь изменилась во время сохранения. Ни одна публикация не была переставлена; обновите сетку."},409);
+  }
+  const identity=adminContext(request);
+  await recordActivity(env,{
+    actor:identity.name||identity.actor,
+    action:"grid.schedule.reordered",
+    entityType:"instagram_grid",
+    entityId:"scheduled",
+    summary:"Изменён порядок запланированных публикаций",
+    metadata:{count:plan.assignments.length,postIds:normalized.postIds}
+  });
+  return json({ok:true,reordered:true,assignments:plan.assignments});
 }
 
 async function graphPost(path, token, params) {
@@ -965,7 +1481,10 @@ async function recyclePost(request,sourcePostId,env){
 }
 
 async function generateContentIdeas(request,env){
-  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const body=await readAiJson(request);
+  if(!body.ok)return aiRateLimitResponse(body);
+  const input=body.value;
+  if(!input||typeof input!=="object"||Array.isArray(input))return json({ok:false,error:"invalid_ai_input"},400);
   const language=["ru","uz","en"].includes(input.language)?input.language:"ru";
   let product=null;
   if(input.productId){product=await getGlowRushProduct(input.productId,language);if(!product)return json({ok:false,error:"catalog_product_not_found"},404);}
@@ -976,6 +1495,8 @@ async function generateContentIdeas(request,env){
   const seasonalContext=String(input.seasonalContext||"").trim().slice(0,200);
   if(!productName)return json({ok:false,error:"product_name_required"},400);
   if(!env.AI||typeof env.AI.run!=="function")return json({ok:false,error:"ai_binding_missing"},503);
+  const rate=await consumeAiRequestLimit(request,env,"ideas");
+  const rateResponse=aiRateLimitResponse(rate);if(rateResponse)return rateResponse;
   try{
     const output=await env.AI.run("@cf/zai-org/glm-4.7-flash",{messages:buildContentIdeasMessages({productName,productFacts,audience,campaignGoal,seasonalContext,language}),max_completion_tokens:1200,temperature:0.7,stream:false});
     const parsed=normalizeContentIdeas(output);if(!parsed.ok)return json({ok:false,error:parsed.error},502);
@@ -1180,7 +1701,7 @@ async function validatePlannerMedia(env,itemType,mediaIds){
   for(const id of mediaIds){
     const row=byId.get(id);
     if(!row||Number(row.is_deleting)===1)return {ok:false,error:"planner_media_unavailable"};
-    if(itemType==="carousel"&&row.mime_type!=="image/jpeg")return {ok:false,error:"carousel_images_only"};
+    if(itemType==="carousel"&&!["image/jpeg","video/mp4","video/quicktime"].includes(row.mime_type))return {ok:false,error:"carousel_media_type_unsupported"};
     if(itemType==="story"&&!["image/jpeg","video/mp4","video/quicktime"].includes(row.mime_type))return {ok:false,error:"story_media_type_unsupported"};
   }
   return {ok:true,rows};
@@ -1190,7 +1711,7 @@ function plannerMediaExistsClause(ids){
 }
 async function listPlannerItems(env){
   const [itemsResult,mediaResult]=await Promise.all([
-    env.DB.prepare("SELECT id,item_type,title,caption,planned_at,status,created_at,updated_at FROM social_planner_items ORDER BY CASE WHEN planned_at IS NULL THEN 1 ELSE 0 END,planned_at ASC,created_at DESC LIMIT 100").all(),
+    env.DB.prepare("SELECT i.id,i.item_type,i.title,i.caption,i.planned_at,i.status,i.created_at,i.updated_at,l.post_id AS linked_post_id,p.status AS publication_status,p.approval_status AS publication_approval_status,p.scheduled_at AS publication_scheduled_at,t.status AS publication_target_status,t.external_post_id AS publication_external_post_id FROM social_planner_items i LEFT JOIN social_planner_post_links l ON l.planner_item_id=i.id LEFT JOIN social_posts p ON p.id=l.post_id LEFT JOIN social_post_targets t ON t.post_id=p.id ORDER BY CASE WHEN i.planned_at IS NULL THEN 1 ELSE 0 END,i.planned_at ASC,i.created_at DESC LIMIT 100").all(),
     env.DB.prepare("SELECT pm.item_id,pm.media_id,pm.position,m.mime_type,m.byte_size,m.original_filename,m.alt_text FROM social_planner_media pm JOIN social_media m ON m.id=pm.media_id ORDER BY pm.item_id,pm.position").all()
   ]);
   const byItem=new Map();
@@ -1201,7 +1722,7 @@ async function listPlannerItems(env){
       byteSize:Number(row.byte_size),filename:row.original_filename||"",altText:row.alt_text||""
     });
   }
-  const items=(itemsResult.results||[]).map(row=>({...row,media:byItem.get(row.id)||[]}));
+  const items=(itemsResult.results||[]).map(row=>({...row,media:byItem.get(row.id)||[],publication:row.linked_post_id?{postId:row.linked_post_id,status:row.publication_status||"draft",targetStatus:row.publication_target_status||"pending",approvalStatus:row.publication_approval_status||null,scheduledAt:row.publication_scheduled_at||null,externalPostId:row.publication_external_post_id||null}:null}));
   return json({ok:true,items});
 }
 async function createPlannerItem(request,env){
@@ -1239,22 +1760,23 @@ async function updatePlannerItem(request,itemId,env){
   const normalized=normalizePlannerRequest(input);
   if(!normalized.ok)return json({ok:false,error:normalized.error,message:"Проверьте название, формат, дату и количество выбранных файлов."},400);
   const value=normalized.value;
-  const current=await env.DB.prepare("SELECT id FROM social_planner_items WHERE id=? LIMIT 1").bind(itemId).first();
+  const current=await env.DB.prepare("SELECT id,(SELECT post_id FROM social_planner_post_links WHERE planner_item_id=social_planner_items.id) AS linked_post_id FROM social_planner_items WHERE id=? LIMIT 1").bind(itemId).first();
   if(!current)return json({ok:false,error:"planner_item_not_found"},404);
+  if(current.linked_post_id)return json({ok:false,error:"planner_item_already_converted",message:"План уже связан с публикацией. Изменяйте её в контент-плане."},409);
   const valid=await validatePlannerMedia(env,value.itemType,value.mediaIds);
   if(!valid.ok)return json({ok:false,error:valid.error,message:"Один или несколько файлов недоступны или не подходят для выбранного формата."},409);
   const ids=value.mediaIds,placeholders=ids.map(()=>"?").join(",");
   const allExists="(SELECT COUNT(*) FROM social_media WHERE is_deleting=0 AND id IN ("+placeholders+")) = "+ids.length;
   const statements=[
-    env.DB.prepare("DELETE FROM social_planner_media WHERE item_id=? AND "+allExists).bind(itemId,...ids),
+    env.DB.prepare("DELETE FROM social_planner_media WHERE item_id=? AND "+allExists+" AND NOT EXISTS(SELECT 1 FROM social_planner_post_links WHERE planner_item_id=?)").bind(itemId,...ids,itemId),
     env.DB.prepare(
-      "UPDATE social_planner_items SET item_type=?,title=?,caption=?,planned_at=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND "+allExists
-    ).bind(value.itemType,value.title,value.caption,value.plannedAt,value.status,itemId,...ids)
+      "UPDATE social_planner_items SET item_type=?,title=?,caption=?,planned_at=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND "+allExists+" AND NOT EXISTS(SELECT 1 FROM social_planner_post_links WHERE planner_item_id=?)"
+    ).bind(value.itemType,value.title,value.caption,value.plannedAt,value.status,itemId,...ids,itemId)
   ];
   ids.forEach((mediaId,position)=>{
     statements.push(env.DB.prepare(
-      "INSERT INTO social_planner_media(item_id,media_id,position) SELECT ?,id,? FROM social_media WHERE id=? AND is_deleting=0 AND "+allExists
-    ).bind(itemId,position,mediaId,...ids));
+      "INSERT INTO social_planner_media(item_id,media_id,position) SELECT ?,id,? FROM social_media WHERE id=? AND is_deleting=0 AND "+allExists+" AND NOT EXISTS(SELECT 1 FROM social_planner_post_links WHERE planner_item_id=?)"
+    ).bind(itemId,position,mediaId,...ids,itemId));
   });
   const result=await env.DB.batch(statements);
   const updated=Number(result?.[1]?.meta?.changes||0)===1&&result.slice(2).every(item=>Number(item.meta?.changes||0)===1);
@@ -1264,17 +1786,137 @@ async function updatePlannerItem(request,itemId,env){
     id:row.id,position:index,mimeType:row.mime_type,byteSize:Number(row.byte_size),filename:row.original_filename||""
   }))}});
 }
+async function convertPlannerItem(request,itemId,env){
+  let input={};try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const mode=["draft","schedule","publish_now"].includes(input.mode)?input.mode:"";
+  if(!mode)return json({ok:false,error:"invalid_conversion_mode"},400);
+  const identity=adminContext(request);
+  if(mode==="publish_now"&&!["owner","admin"].includes(identity.role)){
+    return json({ok:false,error:"publish_permission_required",message:"Немедленная публикация доступна только владельцу или администратору."},403);
+  }
+  if(mode==="publish_now"&&input.confirmed!==true){
+    return json({ok:false,error:"publish_confirmation_required",message:"Для немедленной публикации требуется явное подтверждение."},400);
+  }
+  const item=await env.DB.prepare(
+    "SELECT i.id,i.item_type,i.title,i.caption,i.planned_at,l.post_id AS linked_post_id "+
+    "FROM social_planner_items i LEFT JOIN social_planner_post_links l ON l.planner_item_id=i.id "+
+    "WHERE i.id=? LIMIT 1"
+  ).bind(itemId).first();
+  if(!item)return json({ok:false,error:"planner_item_not_found"},404);
+  if(item.linked_post_id)return json({ok:false,error:"planner_item_already_converted",message:"Этот план уже перенесён в контент-план.",postId:item.linked_post_id},409);
+  const mediaResult=await env.DB.prepare(
+    "SELECT m.id,m.mime_type,m.r2_key,m.alt_text,m.is_deleting,pm.position "+
+    "FROM social_planner_media pm JOIN social_media m ON m.id=pm.media_id "+
+    "WHERE pm.item_id=? ORDER BY pm.position ASC"
+  ).bind(itemId).all();
+  const assets=mediaResult.results||[];
+  const postType=item.item_type==="carousel"?"carousel":"story";
+  const normalized=normalizePostMediaIds(postType,assets.map(asset=>asset.id));
+  if(!normalized.ok)return json({ok:false,error:normalized.error},409);
+  const valid=validatePostMediaAssets(postType,assets);
+  if(!valid.ok)return json({ok:false,error:valid.error,message:"Один или несколько файлов не подходят для публикации."},415);
+  if(assets.some(asset=>Number(asset.is_deleting)===1))return json({ok:false,error:"planner_media_unavailable"},409);
+  if(!assets.length)return json({ok:false,error:"planner_media_not_found"},409);
+  if(mode==="schedule"&&(!item.planned_at||Date.parse(item.planned_at)<Date.now()+60_000)){
+    return json({ok:false,error:"planner_schedule_not_future",message:"Для расписания нужна плановая дата минимум на минуту позже текущего времени."},400);
+  }
+  if(mode==="publish_now"&&item.planned_at&&Date.parse(item.planned_at)>Date.now()+60_000){
+    // Explicit publish-now ignores the planning date; the UI asks the user to confirm this.
+  }
+  const channel=await env.DB.prepare(
+    "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' ORDER BY created_at ASC LIMIT 1"
+  ).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"staging_test_account_id_missing"},503);
+  if(String(channel.external_account_id)!==accountId)return json({ok:false,error:"instagram_channel_account_mismatch"},409);
+  const needsApproval=identity.role==="editor";
+  const scheduledAt=mode==="schedule"?item.planned_at:null;
+  const postStatus=needsApproval?"draft":mode==="schedule"?"scheduled":"draft";
+  const approvalStatus=needsApproval?"pending":"approved";
+  const postId=uuid(),targetId=uuid(),mediaIds=JSON.stringify(assets.map(asset=>asset.id));
+  const snapshotSql="EXISTS(SELECT 1 FROM social_planner_items i WHERE i.id=? AND i.item_type=? AND i.title=? AND i.caption=? AND i.planned_at IS ? AND (SELECT json_group_array(media_id) FROM (SELECT media_id FROM social_planner_media WHERE item_id=? ORDER BY position))=?)";
+  const snapshotParams=[itemId,item.item_type,item.title,item.caption,item.planned_at,itemId,mediaIds];
+  let results;
+  try{
+    results=await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO social_posts(id,caption,post_type,status,scheduled_at,approval_status) SELECT ?,?,?,?,?,? WHERE "+snapshotSql
+      ).bind(postId,item.caption||"",postType,postStatus,scheduledAt,approvalStatus,...snapshotParams),
+      env.DB.prepare(
+        "INSERT INTO social_post_targets(id,post_id,channel_id,media_ids_json,status) SELECT ?,?,?,?,'pending' WHERE EXISTS(SELECT 1 FROM social_posts WHERE id=?) AND "+snapshotSql
+      ).bind(targetId,postId,channel.id,mediaIds,postId,...snapshotParams),
+      env.DB.prepare(
+        "INSERT INTO social_planner_post_links(planner_item_id,post_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM social_posts WHERE id=?) AND EXISTS(SELECT 1 FROM social_post_targets WHERE id=?) AND "+snapshotSql
+      ).bind(itemId,postId,postId,targetId,...snapshotParams),
+      env.DB.prepare(
+        "INSERT INTO social_approval_requests(id,post_id,requested_by,status) SELECT ?,?,?,'pending' WHERE ?=1 AND EXISTS(SELECT 1 FROM social_planner_post_links WHERE planner_item_id=? AND post_id=?)"
+      ).bind(uuid(),postId,identity.name||identity.actor,needsApproval?1:0,itemId,postId)
+    ]);
+  }catch(error){
+    const existing=await env.DB.prepare("SELECT post_id FROM social_planner_post_links WHERE planner_item_id=? LIMIT 1").bind(itemId).first();
+    if(existing)return json({ok:false,error:"planner_item_already_converted",message:"Этот план уже перенесён в контент-план.",postId:existing.post_id},409);
+    throw error;
+  }
+  if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1||Number(results?.[2]?.meta?.changes||0)!==1){
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM social_planner_post_links WHERE planner_item_id=? AND post_id=?").bind(itemId,postId),
+      env.DB.prepare("DELETE FROM social_post_targets WHERE id=? AND post_id=?").bind(targetId,postId),
+      env.DB.prepare("DELETE FROM social_posts WHERE id=?").bind(postId)
+    ]);
+    return json({ok:false,error:"planner_conversion_conflict",message:"План или его файлы изменились во время переноса. Обновите список и повторите попытку."},409);
+  }
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"planner.converted",entityType:"post",entityId:postId,summary:"План перенесён в контент-план",metadata:{plannerItemId:itemId,postType,status:postStatus,approvalStatus,mediaCount:assets.length}});
+  if(needsApproval)await createAdminNotification(env,{type:"post.approval.pending",title:"Новая публикация ожидает согласования",message:"Материал из Carousel & Stories Planner отправлен на проверку.",entityType:"post",entityId:postId});
+  if(mode==="publish_now"){
+    const response=await publishDraft(postId,env);
+    return new Response(response.body,{status:response.status,headers:response.headers});
+  }
+  return json({ok:true,converted:true,post:{id:postId,postType,status:postStatus,approvalStatus,scheduledAt,mediaIds:assets.map(asset=>asset.id)},message:needsApproval?"Материал перенесён и отправлен на согласование.":mode==="schedule"?"Материал добавлен в расписание.":"Создан черновик в контент-плане."},201);
+}
+
 async function deletePlannerItem(itemId,env){
-  const result=await env.DB.prepare("DELETE FROM social_planner_items WHERE id=?").bind(itemId).run();
-  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"planner_item_not_found"},404);
+  const linked=await env.DB.prepare("SELECT post_id FROM social_planner_post_links WHERE planner_item_id=? LIMIT 1").bind(itemId).first();
+  if(linked)return json({ok:false,error:"planner_item_already_converted",message:"План связан с публикацией и не может быть удалён отдельно."},409);
+  const result=await env.DB.prepare("DELETE FROM social_planner_items WHERE id=? AND NOT EXISTS(SELECT 1 FROM social_planner_post_links WHERE planner_item_id=?)").bind(itemId,itemId).run();
+  if(Number(result.meta?.changes||0)!==1){
+    const after=await env.DB.prepare("SELECT post_id FROM social_planner_post_links WHERE planner_item_id=? LIMIT 1").bind(itemId).first();
+    if(after)return json({ok:false,error:"planner_item_already_converted",message:"План связан с публикацией и не может быть удалён отдельно."},409);
+    return json({ok:false,error:"planner_item_not_found"},404);
+  }
   await recordActivity(env,{action:"planner.deleted",entityType:"planner_item",entityId:itemId,summary:"Удалён план карусели или Story"});
   return json({ok:true,deleted:true,itemId});
 }
+
+function normalizeMediaListOptions(url){
+  const fromDate=(url.searchParams.get("from")||"").trim();
+  const toDate=(url.searchParams.get("to")||"").trim();
+  const sort=(url.searchParams.get("sort")||"newest").trim();
+  const validDate=value=>{
+    if(!value)return true;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+    const parsed=new Date(value+"T00:00:00.000Z");
+    return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
+  };
+  if(!validDate(fromDate)||!validDate(toDate))return {ok:false,error:"invalid_media_date"};
+  if(fromDate&&toDate&&fromDate>toDate)return {ok:false,error:"invalid_media_date_range"};
+  const orders={
+    newest:"m.created_at DESC,m.id DESC",
+    oldest:"m.created_at ASC,m.id ASC",
+    name:"COALESCE(m.original_filename,'') COLLATE NOCASE ASC,m.created_at DESC",
+    size:"m.byte_size DESC,m.created_at DESC"
+  };
+  if(!Object.hasOwn(orders,sort))return {ok:false,error:"invalid_media_sort"};
+  return {ok:true,fromDate:fromDate||null,toDate:toDate||null,sort,orderBy:orders[sort]};
+}
+
 async function listMediaLibrary(url,env){
   const query=(url.searchParams.get("q")||"").trim().slice(0,100);
   const type=url.searchParams.get("type")||"all";
   const folderId=url.searchParams.get("folderId")||"all";
   const favoritesOnly=url.searchParams.get("favorite")==="1";
+  const options=normalizeMediaListOptions(url);
+  if(!options.ok)return json({ok:false,error:options.error},400);
   const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||60)||60));
   const offset=Math.min(5000,Math.max(0,Number(url.searchParams.get("offset")||0)||0));
   if(!["all","image","video"].includes(type))return json({ok:false,error:"invalid_media_type_filter"},400);
@@ -1287,6 +1929,8 @@ async function listMediaLibrary(url,env){
   if(folderId==="unfiled")where.push("m.folder_id IS NULL");
   else if(folderId!=="all"){where.push("m.folder_id=?");params.push(folderId)}
   if(favoritesOnly)where.push("m.is_favorite=1");
+  if(options.fromDate){where.push("date(m.created_at,'+5 hours')>=date(?)");params.push(options.fromDate)}
+  if(options.toDate){where.push("date(m.created_at,'+5 hours')<=date(?)");params.push(options.toDate)}
 
   const [mediaResult,folderResult]=await Promise.all([
     env.DB.prepare(
@@ -1295,7 +1939,7 @@ async function listMediaLibrary(url,env){
       "(SELECT COUNT(DISTINCT target.post_id) FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=m.id)+("+
       "SELECT COUNT(DISTINCT planner.item_id) FROM social_planner_media planner WHERE planner.media_id=m.id) AS usage_count "+
       "FROM social_media m LEFT JOIN social_media_folders f ON f.id=m.folder_id WHERE "+where.join(" AND ")+
-      " ORDER BY m.is_favorite DESC,m.created_at DESC LIMIT ? OFFSET ?"
+      " ORDER BY "+options.orderBy+" LIMIT ? OFFSET ?"
     ).bind(...params,limit,offset).all(),
     env.DB.prepare(
       "SELECT f.id,f.name,f.created_at,COUNT(m.id) AS media_count FROM social_media_folders f "+
@@ -1308,6 +1952,7 @@ async function listMediaLibrary(url,env){
   });
   return json({
     ok:true,media,folders:folderResult.results||[],offset,limit,
+    filters:{fromDate:options.fromDate,toDate:options.toDate,sort:options.sort},
     hasMore:media.length===limit
   });
 }
@@ -1472,6 +2117,9 @@ async function createDraft(request, env) {
     "SELECT id, external_account_id, username FROM social_channels WHERE platform = 'instagram' AND status = 'connected' ORDER BY created_at ASC LIMIT 1"
   ).first();
   if (!channel) return json({ ok: false, error: "instagram_channel_not_connected" }, 409);
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"staging_test_account_id_missing"},503);
+  if(String(channel.external_account_id)!==accountId)return json({ok:false,error:"instagram_channel_account_mismatch"},409);
 
   const postId = uuid();
   const targetId = uuid();
@@ -1562,207 +2210,325 @@ async function deletePost(postId, env) {
 }
 
 async function getReconcileCandidates(postId, env) {
-  const post = await env.DB.prepare(
-    "SELECT p.id, p.caption, p.post_type, p.created_at, t.publish_unknown_at, t.status AS target_status, c.external_account_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id JOIN social_channels c ON c.id=t.channel_id WHERE p.id=? AND c.platform='instagram' LIMIT 1"
+  const post=await env.DB.prepare(
+    "SELECT p.id,p.caption,p.post_type,p.created_at,t.publish_unknown_at,t.status AS target_status,c.external_account_id,m.mime_type "+
+    "FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id "+
+    "JOIN social_channels c ON c.id=t.channel_id "+
+    "LEFT JOIN social_media m ON m.id=json_extract(t.media_ids_json,'$[0]') "+
+    "WHERE p.id=? AND c.platform='instagram' LIMIT 1"
   ).bind(postId).first();
-  if (!post) return json({ ok:false, error:"post_not_found" },404);
-  if (post.target_status !== "publish_unknown") {
-    return json({ ok:false, error:"reconciliation_not_required", message:"Only posts with an ambiguous publish result can be reconciled." },409);
+  if(!post)return json({ok:false,error:"post_not_found"},404);
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"staging_test_account_id_missing"},503);
+  if(String(post.external_account_id)!==accountId)return json({ok:false,error:"instagram_channel_account_mismatch"},409);
+  if(post.target_status !== "publish_unknown"){
+    return json({ok:false,error:"reconciliation_not_required",message:"Only posts with an ambiguous publish result can be reconciled."},409);
   }
-  if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return json({ ok:false, error:"meta_token_missing" },503);
-  const edge = await graphGet("/" + encodeURIComponent(post.external_account_id) + "/media?fields=id,caption,media_type,timestamp,permalink&limit=50", env.META_SYSTEM_USER_ACCESS_TOKEN);
-  const expectedType = post.post_type === "reel" ? "VIDEO" : "IMAGE";
-  const createdAt = Date.parse((post.publish_unknown_at || post.created_at) + ((post.publish_unknown_at || post.created_at).endsWith("Z") ? "" : "Z"));
-  const candidates = (Array.isArray(edge.data) ? edge.data : []).map(item => {
-    const timestamp = Date.parse(item.timestamp || "");
-    const timeMatches = Number.isFinite(timestamp) && Number.isFinite(createdAt) && timestamp >= createdAt - 10 * 60 * 1000 && timestamp <= Date.now() + 5 * 60 * 1000;
-    const captionMatches = String(item.caption || "") === String(post.caption || "");
-    const typeMatches = item.media_type === expectedType;
+  if(!env.META_SYSTEM_USER_ACCESS_TOKEN)return json({ok:false,error:"meta_token_missing"},503);
+  const isStory=post.post_type==="story";
+  const edge=isStory
+    ?await graphGet("/"+encodeURIComponent(post.external_account_id)+"/stories?fields=id,caption,media_type,timestamp,permalink&limit=50",env.META_SYSTEM_USER_ACCESS_TOKEN)
+    :await graphGet("/"+encodeURIComponent(post.external_account_id)+"/media?fields=id,caption,media_type,timestamp,permalink&limit=50",env.META_SYSTEM_USER_ACCESS_TOKEN);
+  const expectedType=expectedInstagramMediaType(post.post_type,post.mime_type);
+  const sourceTime=post.publish_unknown_at||post.created_at;
+  const createdAt=Date.parse(sourceTime+((sourceTime||"").endsWith("Z")?"":"Z"));
+  const candidates=(Array.isArray(edge.data)?edge.data:[]).map(item=>{
+    const timestamp=Date.parse(item.timestamp||"");
+    const timeMatches=Number.isFinite(timestamp)&&Number.isFinite(createdAt)&&timestamp>=createdAt-10*60*1000&&timestamp<=Date.now()+5*60*1000;
+    const captionMatches=isStory?(item.caption==null||String(item.caption)===String(post.caption||"")):String(item.caption||"")===String(post.caption||"");
+    const typeMatches=item.media_type===expectedType;
     return {
-      id: String(item.id || ""),
-      caption: item.caption || "",
-      mediaType: item.media_type || null,
-      timestamp: item.timestamp || null,
-      permalink: item.permalink || null,
-      matches: captionMatches && typeMatches && timeMatches
+      id:String(item.id||""),caption:item.caption||"",mediaType:item.media_type||null,
+      timestamp:item.timestamp||null,permalink:item.permalink||null,
+      matches:captionMatches&&typeMatches&&timeMatches
     };
   });
   return json({
-    ok:true,
-    postId,
-    message:"Candidates are suggestions only. Open the Instagram permalink and verify the exact media before confirming; no candidate is marked published automatically.",
+    ok:true,postId,
+    message:isStory
+      ?"Instagram Stories are time-limited. Open the Story permalink and verify it manually; suggestions never change publication state."
+      :"Candidates are suggestions only. Open the Instagram permalink and verify the exact media before confirming; no candidate is marked published automatically.",
     candidates
   });
 }
 
-async function confirmReconcile(request, postId, env) {
+async function confirmReconcile(request,postId,env){
   let input;
-  try { input = await request.json(); } catch { return json({ ok:false, error:"invalid_json" },400); }
-  const mediaId = String(input.mediaId || "").trim();
-  if (!/^\d{5,30}$/.test(mediaId)) return json({ ok:false, error:"invalid_media_id" },400);
-  const post = await env.DB.prepare(
-    "SELECT p.id, p.caption, p.post_type, p.created_at, t.publish_unknown_at, t.id AS target_id, t.status AS target_status, t.publish_lock_token, t.publish_lock_expires_at, c.external_account_id FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id JOIN social_channels c ON c.id=t.channel_id WHERE p.id=? AND c.platform='instagram' LIMIT 1"
+  try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const mediaId=String(input.mediaId||"").trim();
+  if(!/^\\d{5,30}$/.test(mediaId))return json({ok:false,error:"invalid_media_id"},400);
+  const post=await env.DB.prepare(
+    "SELECT p.id,p.caption,p.post_type,p.created_at,t.publish_unknown_at,t.id AS target_id,t.status AS target_status,"+
+    "t.publish_lock_token,t.publish_lock_expires_at,c.external_account_id,m.mime_type "+
+    "FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id "+
+    "JOIN social_channels c ON c.id=t.channel_id "+
+    "LEFT JOIN social_media m ON m.id=json_extract(t.media_ids_json,'$[0]') "+
+    "WHERE p.id=? AND c.platform='instagram' LIMIT 1"
   ).bind(postId).first();
-  if (!post) return json({ ok:false, error:"post_not_found" },404);
-  if (post.target_status !== "publish_unknown" || (post.publish_lock_token && post.publish_lock_expires_at && Date.parse(String(post.publish_lock_expires_at).replace(" ", "T") + "Z") > Date.now())) {
-    return json({ ok:false, error:"post_not_reconcilable", message:"The target is not in a stable manual-review state." },409);
+  if(!post)return json({ok:false,error:"post_not_found"},404);
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"staging_test_account_id_missing"},503);
+  if(String(post.external_account_id)!==accountId)return json({ok:false,error:"instagram_channel_account_mismatch"},409);
+  const publishLockActive = post.publish_lock_expires_at && Date.parse(String(post.publish_lock_expires_at).replace(" ","T")+"Z")>Date.now();
+  if(post.target_status!=="publish_unknown"||(post.publish_lock_token&&publishLockActive)){
+    return json({ok:false,error:"post_not_reconcilable",message:"The target is not in a stable manual-review state."},409);
   }
-  if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return json({ ok:false, error:"meta_token_missing" },503);
-  const edge = await graphGet("/" + encodeURIComponent(post.external_account_id) + "/media?fields=id,caption,media_type,timestamp,permalink&limit=50", env.META_SYSTEM_USER_ACCESS_TOKEN);
-  const item = (Array.isArray(edge.data) ? edge.data : []).find(x => String(x.id) === mediaId);
-  if (!item) return json({ ok:false, error:"media_not_found_in_account", message:"The selected media was not found in the connected account's latest 50 posts." },422);
-  const expectedType = post.post_type === "reel" ? "VIDEO" : "IMAGE";
-  const sourceTime = post.publish_unknown_at || post.created_at;
-  const createdAt = Date.parse(sourceTime + (sourceTime.endsWith("Z") ? "" : "Z"));
-  const timestamp = Date.parse(item.timestamp || "");
-  const valid = String(item.caption || "") === String(post.caption || "") &&
-    item.media_type === expectedType &&
-    Number.isFinite(timestamp) && Number.isFinite(createdAt) &&
-    timestamp >= createdAt - 10 * 60 * 1000 && timestamp <= Date.now() + 5 * 60 * 1000;
-  if (!valid) return json({ ok:false, error:"media_does_not_match_post", message:"Caption, media type, or publication time does not match this scheduled post." },422);
-  const update = await env.DB.prepare(
-    "UPDATE social_post_targets SET external_post_id=?, status='published', published_at=?, error_message=NULL, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND status='publish_unknown' AND external_post_id IS NULL AND (publish_lock_token IS NULL OR datetime(publish_lock_expires_at) <= datetime('now'))"
-  ).bind(mediaId, item.timestamp, post.target_id).run();
-  if (Number(update.meta?.changes || 0) !== 1) return json({ ok:false, error:"reconciliation_race", message:"The target changed while reconciliation was in progress. Refresh and retry." },409);
+  if(!env.META_SYSTEM_USER_ACCESS_TOKEN)return json({ok:false,error:"meta_token_missing"},503);
+  const isStory=post.post_type==="story";
+  const edge=isStory
+    ?await graphGet("/"+encodeURIComponent(post.external_account_id)+"/stories?fields=id,media_type,timestamp,permalink&limit=50",env.META_SYSTEM_USER_ACCESS_TOKEN)
+    :await graphGet("/"+encodeURIComponent(post.external_account_id)+"/media?fields=id,caption,media_type,timestamp,permalink&limit=50",env.META_SYSTEM_USER_ACCESS_TOKEN);
+  const item=(Array.isArray(edge.data)?edge.data:[]).find(candidate=>String(candidate.id)===mediaId);
+  if(!item)return json({
+    ok:false,error:"media_not_found_in_account",
+    message:isStory
+      ?"The selected Story was not found in the account's currently available Stories. An expired Story is not proof that publishing failed; leave the target in manual review."
+      :"The selected media was not found in the connected account's latest 50 posts."
+  },422);
+  const expectedType=expectedInstagramMediaType(post.post_type,post.mime_type);
+  const sourceTime=post.publish_unknown_at||post.created_at;
+  const createdAt=Date.parse(sourceTime+((sourceTime||"").endsWith("Z")?"":"Z"));
+  const timestamp=Date.parse(item.timestamp||"");
+  const captionMatches=isStory||String(item.caption||"")===String(post.caption||"");
+  const valid=captionMatches&&item.media_type===expectedType&&Number.isFinite(timestamp)&&Number.isFinite(createdAt)&&
+    timestamp>=createdAt-10*60*1000&&timestamp<=Date.now()+5*60*1000;
+  if(!valid)return json({ok:false,error:"media_does_not_match_post",message:"Caption (where available), media type, or publication time does not match this post."},422);
+  const update=await env.DB.prepare(
+    "UPDATE social_post_targets SET external_post_id=?,status='published',published_at=?,error_message=NULL,publish_lock_token=NULL,publish_lock_expires_at=NULL "+
+    "WHERE id=? AND status='publish_unknown' AND external_post_id IS NULL AND (publish_lock_token IS NULL OR datetime(publish_lock_expires_at) <= datetime('now'))"
+  ).bind(mediaId,item.timestamp,post.target_id).run();
+  if(Number(update.meta?.changes||0)!==1)return json({ok:false,error:"reconciliation_race",message:"The target changed while reconciliation was in progress. Refresh and retry."},409);
   await env.DB.prepare(
-    "UPDATE social_posts SET status='published', published_at=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
-  ).bind(item.timestamp, postId).run();
-  return json({ ok:true, reconciled:true, postId, instagramMediaId:mediaId, permalink:item.permalink || null });
+    "UPDATE social_posts SET status='published',published_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?"
+  ).bind(item.timestamp,postId).run();
+  return json({ok:true,reconciled:true,postId,instagramMediaId:mediaId,permalink:item.permalink||null});
 }
 
 async function publishDraft(postId, env) {
   const post = await env.DB.prepare(
-    "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, p.approval_status, p.scheduled_at, t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, t.publish_lock_expires_at, c.external_account_id, c.username, m.id AS media_id, m.r2_key, m.mime_type, m.alt_text FROM social_posts p JOIN social_post_targets t ON t.post_id = p.id JOIN social_channels c ON c.id = t.channel_id JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') WHERE p.id = ? AND c.platform = 'instagram' LIMIT 1"
+    "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, p.approval_status, p.scheduled_at, "+
+    "t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, "+
+    "t.publish_media_state_json, t.publish_lock_expires_at, c.external_account_id, c.username, "+
+    "m.id AS media_id, m.r2_key, m.mime_type, m.alt_text "+
+    "FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id "+
+    "JOIN social_channels c ON c.id=t.channel_id "+
+    "JOIN social_media m ON m.id=json_extract(t.media_ids_json,'$[0]') "+
+    "WHERE p.id=? AND c.platform='instagram' LIMIT 1"
   ).bind(postId).first();
 
-  if (!post) return json({ ok: false, error: "post_not_found_or_missing_media" }, 404);
+  if (!post) return json({ ok:false,error:"post_not_found_or_missing_media" },404);
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"staging_test_account_id_missing",message:"Укажите тестовый Instagram Account ID в Staging."},503);
+  if(String(post.external_account_id)!==accountId)return json({ok:false,error:"instagram_channel_account_mismatch"},409);
   if (post.approval_status && post.approval_status !== "approved") return json({ok:false,error:"approval_required",message:"Публикация ожидает согласования."},409);
   if (post.target_status === "published" || post.external_post_id) {
-    return json({ ok: true, alreadyPublished: true, postId, instagramMediaId: post.external_post_id || null });
+    return json({ ok:true,alreadyPublished:true,postId,instagramMediaId:post.external_post_id||null });
   }
   if (post.target_status === "publish_unknown") {
-    return json({ ok: false, error: "publish_result_unknown", message: "Meta may have accepted this publication. Reconcile the Instagram account before retrying; automatic republish is blocked.", postId }, 409);
+    return json({ ok:false,error:"publish_result_unknown",message:"Meta may have accepted this publication. Reconcile the Instagram account before retrying; automatic republish is blocked.",postId },409);
   }
-  if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return json({ ok: false, error: "meta_token_missing" }, 503);
-  const isReel = post.post_type === "reel";
-  if (isReel && post.mime_type !== "video/mp4" && post.mime_type !== "video/quicktime") return json({ok:false,error:"reel_video_required"},415);
-  if (!isReel && post.mime_type !== "image/jpeg") return json({ok:false,error:"jpeg_required"},415);
+  if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return json({ ok:false,error:"meta_token_missing" },503);
 
-  const lockToken = uuid();
-  const claim = await env.DB.prepare(
-    "UPDATE social_post_targets SET status='publishing', publish_lock_token=?, publish_lock_expires_at=datetime('now','+5 minutes'), publish_attempt_count=publish_attempt_count+1, error_message=NULL WHERE id=? AND external_post_id IS NULL AND media_ids_json=? AND status IN ('pending','failed','publishing') AND (publish_lock_expires_at IS NULL OR datetime(publish_lock_expires_at) <= datetime('now')) AND EXISTS (SELECT 1 FROM social_posts p WHERE p.id=social_post_targets.post_id AND p.status=? AND p.caption=? AND p.post_type=? AND p.scheduled_at IS ?)"
-  ).bind(lockToken, post.target_id, post.media_ids_json, post.post_status, post.caption, post.post_type, post.scheduled_at).run();
-  if (Number(claim.meta?.changes || 0) !== 1) {
-    return json({ ok: false, error: "publish_already_in_progress", message: "Another publishing attempt owns this post, or the post requires manual reconciliation.", postId }, 409);
+  let mediaIds=[];
+  try { mediaIds=JSON.parse(post.media_ids_json||"[]"); } catch { return json({ok:false,error:"post_media_reference_invalid"},409); }
+  const normalizedMedia=normalizePostMediaIds(post.post_type,mediaIds);
+  if(!normalizedMedia.ok)return json({ok:false,error:normalizedMedia.error},409);
+  const mediaRows=await env.DB.prepare(
+    "SELECT id,r2_key,mime_type,alt_text,is_deleting FROM social_media WHERE id IN ("+mediaIds.map(()=>"?").join(",")+")"
+  ).bind(...mediaIds).all();
+  const rows=mediaRows.results||[];
+  if(rows.length!==mediaIds.length)return json({ok:false,error:"post_media_reference_invalid",message:"Один или несколько файлов публикации недоступны."},409);
+  const byId=new Map(rows.map(row=>[row.id,row]));
+  const assets=mediaIds.map(id=>byId.get(id));
+  if(assets.some(asset=>!asset||Number(asset.is_deleting)===1))return json({ok:false,error:"post_media_unavailable"},409);
+  const validation=validatePostMediaAssets(post.post_type,assets);
+  if(!validation.ok)return json({ok:false,error:validation.error},415);
+
+  const isReel=post.post_type==="reel";
+  const isCarousel=post.post_type==="carousel";
+  const isStory=post.post_type==="story";
+  const isMultiContainer=isCarousel||isStory;
+  const savedCarouselState=isCarousel?normalizeCarouselContainerState(post.publish_media_state_json,mediaIds):null;
+  if(isCarousel&&!savedCarouselState.ok)return json({ok:false,error:savedCarouselState.error,message:"Последовательность файлов изменилась. Необходимо проверить публикацию перед повтором."},409);
+  const lockToken=uuid();
+  const claim=await env.DB.prepare(
+    "UPDATE social_post_targets SET status='publishing', publish_lock_token=?, publish_lock_expires_at=datetime('now','+5 minutes'), publish_attempt_count=publish_attempt_count+1, error_message=NULL "+
+    "WHERE id=? AND external_post_id IS NULL AND media_ids_json=? AND status IN ('pending','failed','publishing') "+
+    "AND (publish_lock_expires_at IS NULL OR datetime(publish_lock_expires_at) <= datetime('now')) "+
+    "AND EXISTS(SELECT 1 FROM social_posts p WHERE p.id=social_post_targets.post_id AND p.status=? AND p.caption=? AND p.post_type=? AND p.scheduled_at IS ?)"
+  ).bind(lockToken,post.target_id,post.media_ids_json,post.post_status,post.caption,post.post_type,post.scheduled_at).run();
+  if(Number(claim.meta?.changes||0)!==1){
+    return json({ok:false,error:"publish_already_in_progress",message:"Another publishing attempt owns this post, or the post requires manual reconciliation.",postId},409);
   }
 
-  const mediaUrl = publicOrigin(env) + "/media/" + post.media_id;
-  const token = env.META_SYSTEM_USER_ACCESS_TOKEN;
-  let publishRequestStarted = false;
-  let outcome = "failed";
-  let responseSummary = null;
+  const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
+  const mediaUrl=asset=>publicOrigin(env)+"/media/"+asset.id;
+  let publishRequestStarted=false;
+  let outcome="failed";
+  let responseSummary=null;
+  let containerId=post.container_id;
+
+  const saveParentContainer=async id=>{
+    const result=await env.DB.prepare(
+      "UPDATE social_post_targets SET container_id=? WHERE id=? AND publish_lock_token=? AND status='publishing'"
+    ).bind(id,post.target_id,lockToken).run();
+    if(Number(result.meta?.changes||0)!==1)throw new Error("Could not persist the Meta media container ID.");
+  };
+  const clearMultiContainers=async()=>{
+    await env.DB.prepare(
+      "UPDATE social_post_targets SET container_id=NULL,publish_media_state_json=NULL WHERE id=? AND publish_lock_token=? AND status='publishing'"
+    ).bind(post.target_id,lockToken).run();
+    containerId=null;
+  };
+  const saveCarouselState=async state=>{
+    const result=await env.DB.prepare(
+      "UPDATE social_post_targets SET publish_media_state_json=? WHERE id=? AND publish_lock_token=? AND status='publishing'"
+    ).bind(JSON.stringify(state),post.target_id,lockToken).run();
+    if(Number(result.meta?.changes||0)!==1)throw new Error("Could not persist the Carousel child container state.");
+  };
 
   try {
-    let containerId = post.container_id;
-    if (!containerId) {
-      const container = await graphPost(
-        "/" + encodeURIComponent(post.external_account_id) + "/media",
+    if(isCarousel){
+      const state=savedCarouselState.state;
+      for(const asset of assets){
+        let childId=state.childContainers[asset.id];
+        if(!childId){
+          const child=await graphPost(
+            "/"+encodeURIComponent(post.external_account_id)+"/media",
+            token,
+            buildCarouselChildPayload(asset,mediaUrl(asset))
+          );
+          if(!child.id)throw new Error("Meta did not return a Carousel child container ID.");
+          childId=String(child.id);
+          state.childContainers[asset.id]=childId;
+          await saveCarouselState(state);
+        }
+        const childStatus=await graphGet("/"+encodeURIComponent(childId)+"?fields=status_code,status",token);
+        if(childStatus.status_code==="ERROR"||childStatus.status_code==="EXPIRED"){
+          await clearMultiContainers();
+          throw new Error("Meta Carousel child container status: "+childStatus.status_code+(childStatus.status?" — "+childStatus.status:""));
+        }
+        if(childStatus.status_code!=="FINISHED"){
+          outcome="processing";
+          responseSummary="carousel_child:"+asset.id+":"+String(childStatus.status_code||"IN_PROGRESS");
+          return json({
+            ok:true,processing:true,postId,containerId:null,
+            status:childStatus.status_code||"IN_PROGRESS",
+            pendingMediaId:asset.id,
+            message:"Instagram is still processing a Carousel slide. Retry later; completed child containers are saved and will not be recreated."
+          },202);
+        }
+      }
+      if(!containerId){
+        const parent=await graphPost(
+          "/"+encodeURIComponent(post.external_account_id)+"/media",
+          token,
+          buildCarouselParentPayload(post.caption,mediaIds.map(id=>state.childContainers[id]))
+        );
+        if(!parent.id)throw new Error("Meta did not return the Carousel parent container ID.");
+        containerId=String(parent.id);
+        await saveParentContainer(containerId);
+      }
+    }else if(isStory){
+      if(!containerId){
+        const story=await graphPost(
+          "/"+encodeURIComponent(post.external_account_id)+"/media",
+          token,
+          buildStoryContainerPayload(assets[0],mediaUrl(assets[0]),post.caption)
+        );
+        if(!story.id)throw new Error("Meta did not return a Story media container ID.");
+        containerId=String(story.id);
+        await saveParentContainer(containerId);
+      }
+    }else if(!containerId){
+      const container=await graphPost(
+        "/"+encodeURIComponent(post.external_account_id)+"/media",
         token,
         {
-          ...(isReel ? { media_type: "REELS", video_url: mediaUrl, share_to_feed: true } : { image_url: mediaUrl }),
-          caption: post.caption || "",
-          ...(!isReel && post.alt_text ? { alt_text: post.alt_text } : {})
+          ...(isReel?{media_type:"REELS",video_url:mediaUrl(assets[0]),share_to_feed:true}:{image_url:mediaUrl(assets[0])}),
+          caption:post.caption||"",
+          ...(!isReel&&assets[0].alt_text?{alt_text:assets[0].alt_text}:{})
         }
       );
-      if (!container.id) throw new Error("Meta did not return a media container ID.");
-      containerId = String(container.id);
-      await env.DB.prepare(
-        "UPDATE social_post_targets SET container_id=? WHERE id=? AND publish_lock_token=?"
-      ).bind(containerId, post.target_id, lockToken).run();
+      if(!container.id)throw new Error("Meta did not return a media container ID.");
+      containerId=String(container.id);
+      await saveParentContainer(containerId);
     }
 
-    let status = null;
-    for (let attempt = 0; attempt < 6; attempt++) {
-      status = await graphGet("/" + encodeURIComponent(containerId) + "?fields=status_code,status", token);
-      if (status.status_code === "FINISHED") break;
-      if (status.status_code === "ERROR" || status.status_code === "EXPIRED") {
-        throw new Error("Meta media container status: " + status.status_code + (status.status ? " — " + status.status : ""));
+    let status=null;
+    for(let attempt=0;attempt<6;attempt++){
+      status=await graphGet("/"+encodeURIComponent(containerId)+"?fields=status_code,status",token);
+      if(status.status_code==="FINISHED")break;
+      if(status.status_code==="ERROR"||status.status_code==="EXPIRED"){
+        if(isMultiContainer)await clearMultiContainers();
+        throw new Error("Meta media container status: "+status.status_code+(status.status?" — "+status.status:""));
       }
-      if (attempt < 5) await new Promise(resolve => setTimeout(resolve, 1500));
+      if(attempt<5)await new Promise(resolve=>setTimeout(resolve,1500));
     }
-
-    if (!status || status.status_code !== "FINISHED") {
-      outcome = "processing";
-      responseSummary = status?.status_code || "IN_PROGRESS";
+    if(!status||status.status_code!=="FINISHED"){
+      outcome="processing";
+      responseSummary=status?.status_code||"IN_PROGRESS";
       return json({
-        ok: true, processing: true, postId, containerId,
-        status: status?.status_code || "IN_PROGRESS",
-        message: "Meta is still processing the media. Retry later to continue the same container."
-      }, 202);
+        ok:true,processing:true,postId,containerId,
+        status:status?.status_code||"IN_PROGRESS",
+        message:"Meta is still processing the media. Retry later to continue the same container."
+      },202);
     }
 
-    // Persist the ambiguous state BEFORE the network side effect. If this Worker is
-    // terminated while media_publish is in flight, Cron must not reclaim and republish.
-    const markSubmitting = await env.DB.prepare(
-      "UPDATE social_post_targets SET status='publish_unknown', publish_unknown_at=CURRENT_TIMESTAMP, error_message='Publish request started; awaiting Instagram confirmation' WHERE id=? AND publish_lock_token=? AND status='publishing'"
-    ).bind(post.target_id, lockToken).run();
-    if (Number(markSubmitting.meta?.changes || 0) !== 1) {
-      throw new Error("Could not persist the safe pre-publish state; Instagram publish was not started.");
-    }
-    // From this point, including process termination, automatic retries are blocked.
-    publishRequestStarted = true;
-    const published = await graphPost(
+    // Persist the ambiguous state BEFORE calling media_publish. Cron must never
+    // reclaim a request whose remote outcome may already have succeeded.
+    const markSubmitting=await env.DB.prepare(
+      "UPDATE social_post_targets SET status='publish_unknown', publish_unknown_at=CURRENT_TIMESTAMP, error_message='Publish request started; awaiting Instagram confirmation' "+
+      "WHERE id=? AND publish_lock_token=? AND status='publishing'"
+    ).bind(post.target_id,lockToken).run();
+    if(Number(markSubmitting.meta?.changes||0)!==1)throw new Error("Could not persist the safe pre-publish state; Instagram publish was not started.");
+    publishRequestStarted=true;
+    const published=await graphPost(
       "/" + encodeURIComponent(post.external_account_id) + "/media_publish",
       token,
-      { creation_id: containerId }
+      {creation_id:containerId}
     );
-    if (!published.id) throw new Error("Meta did not return the published media ID.");
-    outcome = "published";
-    responseSummary = "instagram_media_id:" + String(published.id);
+    if(!published.id)throw new Error("Meta did not return the published media ID.");
+    outcome="published";
+    responseSummary="instagram_media_id:"+String(published.id)+(published.config_issue?":config_issue:"+String(published.config_issue):"");
     await env.DB.prepare(
-      "UPDATE social_post_targets SET external_post_id=?, status='published', published_at=CURRENT_TIMESTAMP, error_message=NULL, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
-    ).bind(String(published.id), post.target_id, lockToken).run();
+      "UPDATE social_post_targets SET external_post_id=?,status='published',published_at=CURRENT_TIMESTAMP,error_message=NULL,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+    ).bind(String(published.id),post.target_id,lockToken).run();
     await env.DB.prepare(
-      "UPDATE social_posts SET status='published', published_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=?"
+      "UPDATE social_posts SET status='published',published_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?"
     ).bind(postId).run();
-    await recordActivity(env,{action:"post.published",entityType:"post",entityId:postId,summary:"Публикация успешно отправлена в Instagram",metadata:{postType:post.post_type}});
-    await createAdminNotification(env,{type:"post.published",title:"Публикация опубликована",message:"Пост GlowRush успешно опубликован в Instagram.",entityType:"post",entityId:postId});
-
-    return json({
-      ok: true, published: true, postId,
-      instagramMediaId: String(published.id),
-      username: post.username,
-      message: isReel ? "The Instagram Reel was published successfully." : "The Instagram photo was published successfully."
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Instagram publishing failed";
-    outcome = publishRequestStarted ? "publish_unknown" : "failed";
-    responseSummary = message.slice(0, 1000);
-    if (publishRequestStarted) {
+    await recordActivity(env,{action:"post.published",entityType:"post",entityId:postId,summary:"Публикация успешно отправлена в Instagram",metadata:{postType:post.post_type,mediaCount:assets.length}});
+    await createAdminNotification(env,{type:"post.published",title:"Публикация опубликована",message:"Материал GlowRush успешно опубликован в Instagram.",entityType:"post",entityId:postId});
+    const successMessage=isCarousel?"The Instagram Carousel was published successfully.":isStory?"The Instagram Story was published successfully.":isReel?"The Instagram Reel was published successfully.":"The Instagram photo was published successfully.";
+    return json({ok:true,published:true,postId,instagramMediaId:String(published.id),username:post.username,configIssue:published.config_issue||null,message:successMessage});
+  }catch(error){
+    const message=error instanceof Error?error.message:"Instagram publishing failed";
+    outcome=publishRequestStarted?"publish_unknown":"failed";
+    responseSummary=message.slice(0,1000);
+    if(publishRequestStarted){
       await recordActivity(env,{action:"post.publish_unknown",entityType:"post",entityId:postId,summary:"Результат публикации неоднозначен; требуется ручная сверка"});
       await createAdminNotification(env,{type:"post.publish_unknown",title:"Проверьте результат публикации",message:"Instagram мог принять публикацию. Автоматический повтор заблокирован; выполните ручную сверку.",entityType:"post",entityId:postId});
       await env.DB.prepare(
-        "UPDATE social_post_targets SET status='publish_unknown', publish_unknown_at=CURRENT_TIMESTAMP, error_message=?, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
-      ).bind(message.slice(0, 1500), post.target_id, lockToken).run();
-      // Keep the parent post in publishing state so the scheduler cannot blindly retry it.
-      return json({ ok:false, error:"publish_result_unknown", message:"Meta's publish result is ambiguous. Automatic retry has been blocked to prevent a duplicate.", postId }, 409);
+        "UPDATE social_post_targets SET status='publish_unknown',publish_unknown_at=CURRENT_TIMESTAMP,error_message=?,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+      ).bind(message.slice(0,1500),post.target_id,lockToken).run();
+      return json({ok:false,error:"publish_result_unknown",message:"Meta's publish result is ambiguous. Automatic retry has been blocked to prevent a duplicate.",postId},409);
     }
     await env.DB.prepare(
-      "UPDATE social_post_targets SET status='failed', error_message=?, publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
-    ).bind(message.slice(0, 1500), post.target_id, lockToken).run();
+      "UPDATE social_post_targets SET status='failed',error_message=?,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+    ).bind(message.slice(0,1500),post.target_id,lockToken).run();
     await env.DB.prepare(
-      "UPDATE social_posts SET status='failed', updated_at=CURRENT_TIMESTAMP WHERE id=?"
+      "UPDATE social_posts SET status='failed',updated_at=CURRENT_TIMESTAMP WHERE id=?"
     ).bind(postId).run();
     await recordActivity(env,{action:"post.publish_failed",entityType:"post",entityId:postId,summary:"Не удалось опубликовать материал в Instagram"});
     await createAdminNotification(env,{type:"post.publish_failed",title:"Не удалось опубликовать пост",message:"Проверьте статус и сообщение об ошибке в контент-плане.",entityType:"post",entityId:postId});
-    return json({ ok:false, error:"instagram_publish_failed", message, postId }, 502);
-  } finally {
+    return json({ok:false,error:"instagram_publish_failed",message,postId},502);
+  }finally{
     await env.DB.prepare(
       "INSERT INTO social_publish_attempts(id,target_id,attempt_number,outcome,http_status,response_summary) SELECT ?,id,publish_attempt_count,?,NULL,? FROM social_post_targets WHERE id=?"
-    ).bind(uuid(), outcome, responseSummary, post.target_id).run();
+    ).bind(uuid(),outcome,responseSummary,post.target_id).run();
     await env.DB.prepare(
-      "UPDATE social_post_targets SET publish_lock_token=NULL, publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
-    ).bind(post.target_id, lockToken).run();
+      "UPDATE social_post_targets SET publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+    ).bind(post.target_id,lockToken).run();
   }
 }
 
@@ -1779,9 +2545,11 @@ async function runScheduled(env) {
   if (!env.DB) return;
   await cleanupStaleUploads(env);
   if (!env.META_SYSTEM_USER_ACCESS_TOKEN) return;
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return;
   const due = await env.DB.prepare(
-    "SELECT p.id FROM social_posts p WHERE p.status IN ('scheduled','publishing') AND p.scheduled_at IS NOT NULL AND datetime(p.scheduled_at) <= datetime('now') AND COALESCE(p.approval_status,'approved')='approved' AND EXISTS (SELECT 1 FROM social_post_targets t WHERE t.post_id=p.id AND t.status != 'publish_unknown') ORDER BY p.scheduled_at ASC LIMIT 1"
-  ).all();
+    "SELECT p.id FROM social_posts p WHERE p.status IN ('scheduled','publishing') AND p.scheduled_at IS NOT NULL AND datetime(p.scheduled_at) <= datetime('now') AND COALESCE(p.approval_status,'approved')='approved' AND EXISTS (SELECT 1 FROM social_post_targets t JOIN social_channels c ON c.id=t.channel_id WHERE t.post_id=p.id AND t.status != 'publish_unknown' AND c.platform='instagram' AND c.status='connected' AND c.external_account_id=?) ORDER BY p.scheduled_at ASC LIMIT 1"
+  ).bind(accountId).all();
   for (const row of (due.results || [])) {
     const result = await publishDraft(row.id, env);
     // One post per Cron invocation keeps each run bounded and avoids concurrent publishing.
@@ -1818,25 +2586,28 @@ export default {
       if (request.method === "GET" && url.pathname === "/") { const html = DASHBOARD_HTML.replace("</head>", '<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#d94387"><link rel="icon" href="/icon.svg" type="image/svg+xml"></head>').replace("</body>", '<script>(function(){if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(function(){});}var promptEvent=null;var slot=document.querySelector(".install-slot");window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();promptEvent=e;if(!slot)return;var b=document.createElement("button");b.type="button";b.className="btn secondary";b.textContent="Установить";b.setAttribute("aria-label","Установить GlowRush Social");b.onclick=async function(){if(!promptEvent)return;var pending=promptEvent;promptEvent=null;try{await pending.prompt();await pending.userChoice;}catch(error){}finally{b.remove();}};slot.appendChild(b);});})();</script></body>'); return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}}); }
 
       if (request.method === "GET" && url.pathname === "/health") {
+        const accountId=resolveInstagramAccountId(env);
         const base = {
           service: "glowrush-social",
-          stage: "photo-and-reels-pwa",
+          stage: env.DEPLOYMENT_ENV || "production",
           database: Boolean(env.DB),
           mediaStorage: Boolean(env.MEDIA),
+          instagramAccountConfigured:Boolean(accountId),
           metaSystemUserTokenConfigured: Boolean(env.META_SYSTEM_USER_ACCESS_TOKEN),
           adminTokenConfigured: Boolean(env.SOCIAL_ADMIN_API_KEY || env.SOCIAL_ADMIN_TOKEN)
         };
+        if(!accountId)return json({ok:false,...base,instagram:{verified:false,error:"staging_test_account_id_missing"}},503);
         if (!env.META_SYSTEM_USER_ACCESS_TOKEN) {
           return json({ ok:false, ...base, instagram:{verified:false,error:"meta_token_missing"} }, 503);
         }
         try {
-          const profile = await graphGet("/" + INSTAGRAM_ACCOUNT_ID + "?fields=id,username", env.META_SYSTEM_USER_ACCESS_TOKEN);
-          const limit = await graphGet("/" + INSTAGRAM_ACCOUNT_ID + "/content_publishing_limit", env.META_SYSTEM_USER_ACCESS_TOKEN);
+          const profile = await graphGet("/" + accountId + "?fields=id,username", env.META_SYSTEM_USER_ACCESS_TOKEN);
+          const limit = await graphGet("/" + accountId + "/content_publishing_limit", env.META_SYSTEM_USER_ACCESS_TOKEN);
           return json({
             ok: true,
             ...base,
             instagram: {
-              verified: String(profile.id) === INSTAGRAM_ACCOUNT_ID,
+              verified: String(profile.id) === accountId,
               account: { id: String(profile.id), username: profile.username || null },
               publishing: { endpointAccessible: true, data: Array.isArray(limit.data) ? limit.data : [] }
             }
@@ -1945,6 +2716,12 @@ export default {
         if (request.method === "POST" && url.pathname === "/admin/ai/caption") {
           return await generateCaption(request,env);
         }
+        if(request.method==="POST"&&url.pathname==="/admin/ai/translate")return await translateCaption(request,env);
+        if(request.method==="GET"&&url.pathname==="/admin/ai/captions")return await listAiCaptionVariants(url,request,env);
+        if(request.method==="POST"&&url.pathname==="/admin/ai/captions")return await saveAiCaptionVariant(request,env);
+        const aiCaptionVariantMatch=url.pathname.match(/^\/admin\/ai\/captions\/([0-9a-f-]{36})$/i);
+        if(aiCaptionVariantMatch&&request.method==="PUT")return await updateAiCaptionVariant(request,aiCaptionVariantMatch[1],env);
+        if(aiCaptionVariantMatch&&request.method==="DELETE")return await deleteAiCaptionVariant(aiCaptionVariantMatch[1],request,env);
         if(request.method==="GET"&&url.pathname==="/admin/activity")return await listActivity(url,env);
         if(request.method==="GET"&&url.pathname==="/admin/notifications")return await listAdminNotifications(url,env);
         if(request.method==="POST"&&url.pathname==="/admin/notifications/read-all")return await markAllNotificationsRead(env);
@@ -1956,9 +2733,14 @@ export default {
         if (request.method === "GET" && url.pathname === "/admin/grid") {
           return await getInstagramGrid(env);
         }
+        if (request.method === "POST" && url.pathname === "/admin/grid/reorder") {
+          return await reorderInstagramGrid(request,env);
+        }
         if (request.method === "GET" && url.pathname === "/admin/planner") return await listPlannerItems(env);
         if (request.method === "POST" && url.pathname === "/admin/planner") return await createPlannerItem(request,env);
         const plannerItemMatch=url.pathname.match(/^\/admin\/planner\/([0-9a-f-]{36})$/i);
+        const plannerConvertMatch=url.pathname.startsWith("/admin/planner/")&&url.pathname.endsWith("/convert")?url.pathname.split("/")[3]:null;
+        if(plannerConvertMatch&&/^[0-9a-f-]{36}$/i.test(plannerConvertMatch)&&request.method==="POST")return await convertPlannerItem(request,plannerConvertMatch,env);
         if(plannerItemMatch&&request.method==="PUT")return await updatePlannerItem(request,plannerItemMatch[1],env);
         if(plannerItemMatch&&request.method==="DELETE")return await deletePlannerItem(plannerItemMatch[1],env);
 

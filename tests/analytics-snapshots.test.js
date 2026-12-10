@@ -94,13 +94,13 @@ test("snapshot reads are scoped to one Instagram account and requested period", 
 });
 
 test("analytics history never derives unique range reach by summing daily reach", () => {
-  const analyticsStart = worker.indexOf("async function getInstagramAnalytics");
-  const analyticsEnd = worker.indexOf("function gridMediaPreview", analyticsStart);
-  const endpoint = worker.slice(analyticsStart, analyticsEnd);
-  assert.ok(analyticsStart >= 0 && analyticsEnd > analyticsStart);
-  assert.match(endpoint, /for\s*\(const name of \["views", "accounts_engaged", "total_interactions"\]\)/);
-  assert.doesNotMatch(endpoint, /summary\.reach\s*=\s*trend\.reduce/);
-  assert.match(endpoint, /Daily reach is deliberately not summed/);
+  const helper=extractFunction(worker,"function addDailyAdditiveAnalyticsTotals(summary,trend)");
+  assert.match(helper,/\["views","accounts_engaged","total_interactions"\]/);
+  assert.doesNotMatch(helper,/result\.reach\s*=|reach:\s*values\.reduce/);
+  const endpoint=worker.slice(worker.indexOf("async function getInstagramAnalytics"),worker.indexOf("function gridMediaPreview"));
+  assert.match(endpoint,/buildAnalyticsComparison/);
+  assert.match(endpoint,/summary=addDailyAdditiveAnalyticsTotals\(summary,trend\)/);
+  assert.match(endpoint,/previousSummary=addDailyAdditiveAnalyticsTotals\(previousSummary,previousTrend\)/);
 });
 
 test("production migrations match the staging activity and analytics schemas", () => {

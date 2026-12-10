@@ -34,7 +34,8 @@ function extractFunction(source, marker) {
 const names = [
   "function normalizeMediaFolderName(value)",
   "function normalizeMediaTags(value)",
-  "function canDeleteMedia(usageCount,isDeleting)"
+  "function canDeleteMedia(usageCount,isDeleting)",
+  "function normalizeMediaListOptions(url)"
 ];
 const helpers = names.map(name => extractFunction(worker, name)).join("\n");
 const context = {};
@@ -63,4 +64,21 @@ test("media cannot be deleted while referenced or already deleting", () => {
   assert.equal(canDelete(1), false);
   assert.equal(canDelete(0, true), false);
   assert.equal(canDelete(null), true);
+});
+
+test("media library date filters validate inclusive date ranges and safe sort choices", () => {
+  context.URL = URL;
+  const normalize = query => vm.runInNewContext(
+    "normalizeMediaListOptions(new URL(" + JSON.stringify("https://example.test/admin/media?"+query) + "))",
+    context
+  );
+  const newest = normalize("from=2026-12-01&to=2026-12-10&sort=newest");
+  assert.equal(newest.ok, true);
+  assert.equal(newest.fromDate, "2026-12-01");
+  assert.equal(newest.toDate, "2026-12-10");
+  assert.match(newest.orderBy, /created_at DESC/);
+  assert.equal(normalize("from=2026-02-30").error, "invalid_media_date");
+  assert.equal(normalize("from=2026-12-11&to=2026-12-10").error, "invalid_media_date_range");
+  assert.equal(normalize("sort=created_by_user_input").error, "invalid_media_sort");
+  assert.match(normalize("sort=size").orderBy, /byte_size DESC/);
 });
