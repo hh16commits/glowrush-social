@@ -2240,7 +2240,7 @@ async function confirmReconcile(request,postId,env){
     "WHERE p.id=? AND c.platform='instagram' LIMIT 1"
   ).bind(postId).first();
   if(!post)return json({ok:false,error:"post_not_found"},404);
-  const publishLockActive=post.publish_lock_expires_at&&Date.parse(String(post.publish_lock_expires_at).replace(" ","T")+"Z")>Date.now();
+  const publishLockActive = post.publish_lock_expires_at && Date.parse(String(post.publish_lock_expires_at).replace(" ","T")+"Z")>Date.now();
   if(post.target_status!=="publish_unknown"||(post.publish_lock_token&&publishLockActive)){
     return json({ok:false,error:"post_not_reconcilable",message:"The target is not in a stable manual-review state."},409);
   }
