@@ -89,6 +89,7 @@ export function buildCaptionMessages(input) {
         "Do not translate brand/product names unless asked. Avoid keyword stuffing and excessive emoji. " +
         formatInstructions[input.format] + " " + styleInstructions[input.style || input.tone] + " " +
         lengthInstructions[input.length || "short"] + " " +
+        "Return only a valid JSON object with exactly these fields: " +
         '{"caption": string, "hashtags": string[], "cta": string, "storyOverlay": string}. ' +
         "Provide 5 to 8 relevant hashtags, including #GlowRush; do not include unrelated trending tags. " +
         "Return CTA separately (maximum 160 characters). Preserve the intent of requestedCallToAction when supplied; " +
