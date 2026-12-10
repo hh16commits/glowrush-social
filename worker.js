@@ -1707,7 +1707,7 @@ function plannerMediaExistsClause(ids){
 }
 async function listPlannerItems(env){
   const [itemsResult,mediaResult]=await Promise.all([
-    env.DB.prepare("SELECT i.id,i.item_type,i.title,i.caption,i.planned_at,i.status,i.created_at,i.updated_at,l.post_id AS linked_post_id,p.status AS publication_status,p.scheduled_at AS publication_scheduled_at,t.status AS publication_target_status,t.external_post_id AS publication_external_post_id FROM social_planner_items i LEFT JOIN social_planner_post_links l ON l.planner_item_id=i.id LEFT JOIN social_posts p ON p.id=l.post_id LEFT JOIN social_post_targets t ON t.post_id=p.id ORDER BY CASE WHEN i.planned_at IS NULL THEN 1 ELSE 0 END,i.planned_at ASC,i.created_at DESC LIMIT 100").all(),
+    env.DB.prepare("SELECT i.id,i.item_type,i.title,i.caption,i.planned_at,i.status,i.created_at,i.updated_at,l.post_id AS linked_post_id,p.status AS publication_status,p.approval_status AS publication_approval_status,p.scheduled_at AS publication_scheduled_at,t.status AS publication_target_status,t.external_post_id AS publication_external_post_id FROM social_planner_items i LEFT JOIN social_planner_post_links l ON l.planner_item_id=i.id LEFT JOIN social_posts p ON p.id=l.post_id LEFT JOIN social_post_targets t ON t.post_id=p.id ORDER BY CASE WHEN i.planned_at IS NULL THEN 1 ELSE 0 END,i.planned_at ASC,i.created_at DESC LIMIT 100").all(),
     env.DB.prepare("SELECT pm.item_id,pm.media_id,pm.position,m.mime_type,m.byte_size,m.original_filename,m.alt_text FROM social_planner_media pm JOIN social_media m ON m.id=pm.media_id ORDER BY pm.item_id,pm.position").all()
   ]);
   const byItem=new Map();
@@ -1718,7 +1718,7 @@ async function listPlannerItems(env){
       byteSize:Number(row.byte_size),filename:row.original_filename||"",altText:row.alt_text||""
     });
   }
-  const items=(itemsResult.results||[]).map(row=>({...row,media:byItem.get(row.id)||[],publication:row.linked_post_id?{postId:row.linked_post_id,status:row.publication_target_status||row.publication_status||"draft",scheduledAt:row.publication_scheduled_at||null,externalPostId:row.publication_external_post_id||null}:null}));
+  const items=(itemsResult.results||[]).map(row=>({...row,media:byItem.get(row.id)||[],publication:row.linked_post_id?{postId:row.linked_post_id,status:row.publication_status||"draft",targetStatus:row.publication_target_status||"pending",approvalStatus:row.publication_approval_status||null,scheduledAt:row.publication_scheduled_at||null,externalPostId:row.publication_external_post_id||null}:null}));
   return json({ok:true,items});
 }
 async function createPlannerItem(request,env){
