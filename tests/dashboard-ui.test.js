@@ -61,7 +61,7 @@ test("light and dark themes are toggleable and persist without overriding the sy
   assert.match(script, /matchMedia\("\(prefers-color-scheme: dark\)"\)/);
   assert.match(script, /dataset\.theme=next/);
   assert.ok(DASHBOARD_HTML.includes('html[data-theme="dark"] body'));
-  for (const selector of [".side", ".field", ".calendar-day", ".calendar-filter-toolbar", ".calendar-time-head", ".calendar-time-label", ".calendar-time-slot", ".activity-card", ".activity-toolbar", ".activity-message", ".activity-empty", ".growth-card", ".notification-panel"]) {
+  for (const selector of [".side", ".field", ".calendar-day", ".calendar-filter-toolbar", ".calendar-time-head", ".calendar-time-label", ".calendar-time-slot", ".activity-card", ".activity-toolbar", ".activity-message", ".activity-empty", ".media-library-card", ".media-library-toolbar", ".media-view-switch", ".media-folder-chips", ".media-folder-chip", ".media-library-message", ".media-card", ".media-card-preview", ".media-card-tag", ".media-card-actions button", ".media-library-footer", ".growth-card", ".notification-panel"]) {
     assert.ok(DASHBOARD_HTML.includes('html[data-theme="dark"] ' + selector), "dark theme missing " + selector);
   }
 });
