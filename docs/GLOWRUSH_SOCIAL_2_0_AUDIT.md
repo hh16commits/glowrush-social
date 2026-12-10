@@ -178,7 +178,7 @@ Reviewed current `main` after PR #23 and Production Worker version #40 rollout.
 
 - Main commit: `f049d1e4d6513f0824e24cfb0f4f9710ab7ab05343e0151c95c9f5c91860f3b6`.
 - Main push CI run #625 completed successfully.
-- PR #24 adds inline CSS structure validation to the existing dashboard script parser. Its CI run #626 completed successfully (`npm run check` and `npm test`).
+- PR #24 adds inline CSS structure validation to the existing dashboard script parser. CI run #637 completed successfully after the latest publisher recovery regression-test update (`npm run check` and `npm test`).
 - PR #24 is still a draft and has not been merged.
 - The validation checks CSS brace balance while respecting comments, quoted strings and escapes. It does not replace a real browser layout test.
 
@@ -223,3 +223,22 @@ Regression coverage was added to `tests/media-library.test.js`. CI run #630 pass
 A race review of the shared publisher found that a successful Meta response was followed by a conditional target update, but the code did not verify that the update actually changed exactly one row before marking the parent post as published. If the publishing lease/state changed concurrently, the parent row could be marked published while its target row had not accepted the same transition.
 
 The audit branch now checks the compare-and-set result for the target transition (publish_unknown + the same lock token + no existing external ID) and refuses to update the parent post unless exactly one target row was updated. A regression test covers the ordering and ownership guard. This is a source-level race hardening; live Instagram publishing has not been exercised.
+
+
+### Multipart upload concurrency finding — 2026-12-10
+
+A further source review found that multipart upload completion, user abort and stale-session cleanup do not claim an explicit session state before performing R2 operations. The D1 schema currently has no lifecycle state or lease on `social_upload_sessions`.
+
+The highest-impact interleaving is:
+1. `completeVideoUpload()` completes the R2 multipart object.
+2. Before it inserts the matching `social_media` row, scheduled `cleanupStaleUploads()` processes the same session (possible when an old upload is being resumed).
+3. Cleanup sees no registered media row and deletes the R2 object.
+4. Completion can then insert a D1 media row whose R2 object has already been removed.
+
+The same missing claim/lock also allows abort and completion requests to race. This is a confirmed source-level concurrency gap; it has not been reproduced against live R2/D1 resources.
+
+No quick code-only patch was made because a reliable fix needs an explicit upload-session lifecycle/lease and coordinated transitions for part upload, complete, abort and stale cleanup. That requires a new additive schema migration mirrored between Production and Staging, plus concurrency regression tests. The current PR explicitly avoids adding or applying migrations, so this remains an acceptance blocker rather than being hidden behind a fragile timestamp workaround.
+
+### Published-parent recovery follow-up — 2026-12-10
+
+The publisher retry path now repairs the parent `social_posts` row when the target already has a published status or external Instagram ID. This covers a Worker interruption after the target transition but before the parent transition. A regression test checks that recovery occurs before the `alreadyPublished` response. CI run #637 passed on the resulting PR head.
