@@ -2201,7 +2201,7 @@ async function getReconcileCandidates(postId, env) {
   if(!env.META_SYSTEM_USER_ACCESS_TOKEN)return json({ok:false,error:"meta_token_missing"},503);
   const isStory=post.post_type==="story";
   const edge=isStory
-    ?await graphGet("/"+encodeURIComponent(post.external_account_id)+"/stories?fields=id,media_type,timestamp,permalink&limit=50",env.META_SYSTEM_USER_ACCESS_TOKEN)
+    ?await graphGet("/"+encodeURIComponent(post.external_account_id)+"/stories?fields=id,caption,media_type,timestamp,permalink&limit=50",env.META_SYSTEM_USER_ACCESS_TOKEN)
     :await graphGet("/"+encodeURIComponent(post.external_account_id)+"/media?fields=id,caption,media_type,timestamp,permalink&limit=50",env.META_SYSTEM_USER_ACCESS_TOKEN);
   const expectedType=expectedInstagramMediaType(post.post_type,post.mime_type);
   const sourceTime=post.publish_unknown_at||post.created_at;
@@ -2209,7 +2209,7 @@ async function getReconcileCandidates(postId, env) {
   const candidates=(Array.isArray(edge.data)?edge.data:[]).map(item=>{
     const timestamp=Date.parse(item.timestamp||"");
     const timeMatches=Number.isFinite(timestamp)&&Number.isFinite(createdAt)&&timestamp>=createdAt-10*60*1000&&timestamp<=Date.now()+5*60*1000;
-    const captionMatches=isStory||String(item.caption||"")===String(post.caption||"");
+    const captionMatches=isStory?(item.caption==null||String(item.caption)===String(post.caption||"")):String(item.caption||"")===String(post.caption||"");
     const typeMatches=item.media_type===expectedType;
     return {
       id:String(item.id||""),caption:item.caption||"",mediaType:item.media_type||null,
@@ -2401,7 +2401,7 @@ async function publishDraft(postId, env) {
         const story=await graphPost(
           "/"+encodeURIComponent(post.external_account_id)+"/media",
           token,
-          buildStoryContainerPayload(assets[0],mediaUrl(assets[0]))
+          buildStoryContainerPayload(assets[0],mediaUrl(assets[0]),post.caption)
         );
         if(!story.id)throw new Error("Meta did not return a Story media container ID.");
         containerId=String(story.id);
@@ -2457,7 +2457,7 @@ async function publishDraft(postId, env) {
     );
     if(!published.id)throw new Error("Meta did not return the published media ID.");
     outcome="published";
-    responseSummary="instagram_media_id:"+String(published.id);
+    responseSummary="instagram_media_id:"+String(published.id)+(published.config_issue?":config_issue:"+String(published.config_issue):"");
     await env.DB.prepare(
       "UPDATE social_post_targets SET external_post_id=?,status='published',published_at=CURRENT_TIMESTAMP,error_message=NULL,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
     ).bind(String(published.id),post.target_id,lockToken).run();
@@ -2467,7 +2467,7 @@ async function publishDraft(postId, env) {
     await recordActivity(env,{action:"post.published",entityType:"post",entityId:postId,summary:"Публикация успешно отправлена в Instagram",metadata:{postType:post.post_type,mediaCount:assets.length}});
     await createAdminNotification(env,{type:"post.published",title:"Публикация опубликована",message:"Материал GlowRush успешно опубликован в Instagram.",entityType:"post",entityId:postId});
     const successMessage=isCarousel?"The Instagram Carousel was published successfully.":isStory?"The Instagram Story was published successfully.":isReel?"The Instagram Reel was published successfully.":"The Instagram photo was published successfully.";
-    return json({ok:true,published:true,postId,instagramMediaId:String(published.id),username:post.username,message:successMessage});
+    return json({ok:true,published:true,postId,instagramMediaId:String(published.id),username:post.username,configIssue:published.config_issue||null,message:successMessage});
   }catch(error){
     const message=error instanceof Error?error.message:"Instagram publishing failed";
     outcome=publishRequestStarted?"publish_unknown":"failed";
