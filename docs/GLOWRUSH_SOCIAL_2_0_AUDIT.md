@@ -218,3 +218,8 @@ The audit branch now adds best-effort compensation:
 
 Regression coverage was added to `tests/media-library.test.js`. CI run #630 passed after these changes. Cleanup is deliberately best-effort: a simultaneous R2 or D1 outage can still require operational review. No Production resources or data were changed.
 
+### Publishing state consistency follow-up — 2026-12-10
+
+A race review of the shared publisher found that a successful Meta response was followed by a conditional target update, but the code did not verify that the update actually changed exactly one row before marking the parent post as published. If the publishing lease/state changed concurrently, the parent row could be marked published while its target row had not accepted the same transition.
+
+The audit branch now checks the compare-and-set result for the target transition (publish_unknown + the same lock token + no existing external ID) and refuses to update the parent post unless exactly one target row was updated. A regression test covers the ordering and ownership guard. This is a source-level race hardening; live Instagram publishing has not been exercised.
