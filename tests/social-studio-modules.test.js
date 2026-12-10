@@ -466,6 +466,7 @@ test("AI caption history list returns parsed tags and bounded pagination", async
   const parseCaptionVariantRow=new vm.Script(parseRowSource+"\nparseCaptionVariantRow").runInNewContext(parseRowContext);
   const context={
     parseCaptionVariantRow,
+    adminContext:()=>({id:"editor-7",name:"Editor",role:"editor",actor:"Editor"}),
     json:(body,status=200)=>({body,status}),
     env:{DB:{prepare(sql){return {bind(...params){captured={sql,params};return {all:async()=>({results:[{
       id:"saved-1",product_name:"GlowRush Serum",language:"ru",format:"feed",style:"friendly",length:"short",
@@ -481,8 +482,8 @@ test("AI caption history list returns parsed tags and bounded pagination", async
   assert.equal(resolved.body.items.length,1);
   assert.deepEqual(JSON.parse(JSON.stringify(resolved.body.items[0].hashtags)),["#GlowRush","#KBeauty"]);
   assert.equal(captured.params[0],1);
-  assert.equal(captured.params[1],1);
-  assert.equal(captured.params[2],"legacy_admin");
+  assert.equal(captured.params[1],0);
+  assert.equal(captured.params[2],"editor-7");
   assert.equal(captured.params[3],51);
   assert.equal(captured.params[4],0);
   assert.match(captured.sql,/AND \(\?=1 OR created_by=\?\)/);
