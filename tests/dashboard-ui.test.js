@@ -83,7 +83,7 @@ test("phone layout keeps the month grid readable and controls comfortable to tap
 test("all visible search and filter fields expose accessible names", () => {
   for (const id of [
     "key", "historySearch", "historyFilter", "historyType",
-    "mediaSearch", "mediaTypeFilter", "mediaFolderFilter"
+    "mediaSearch", "mediaTypeFilter", "mediaFolderFilter", "mediaUploadedFrom", "mediaUploadedTo", "mediaSort"
   ]) {
     const input = Array.from(DASHBOARD_HTML.matchAll(/<(?:input|select)\b[^>]*>/g))
       .map(match => match[0])
