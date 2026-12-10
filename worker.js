@@ -1565,7 +1565,15 @@ async function startVideoUpload(request, env) {
   const id = uuid(), key = "instagram/reels/" + id + (ext === "mov" ? ".mov" : ".mp4");
   const chunkSize = VIDEO_CHUNK_SIZE, expectedParts = Math.ceil(size/chunkSize);
   const mpu = await env.MEDIA.createMultipartUpload(key,{httpMetadata:{contentType:mime,cacheControl:"public,max-age=3600"},customMetadata:{mediaId:id,mediaType:"reel"}});
-  await env.DB.prepare("INSERT INTO social_upload_sessions(id,upload_id,r2_key,mime_type,expected_size,original_filename,chunk_size,expected_parts) VALUES(?,?,?,?,?,?,?,?)").bind(id,mpu.uploadId,key,mime,size,filename,chunkSize,expectedParts).run();
+  try {
+    await env.DB.prepare("INSERT INTO social_upload_sessions(id,upload_id,r2_key,mime_type,expected_size,original_filename,chunk_size,expected_parts) VALUES(?,?,?,?,?,?,?,?)").bind(id,mpu.uploadId,key,mime,size,filename,chunkSize,expectedParts).run();
+  } catch (error) {
+    // Compensate for an R2 multipart upload that could not be registered in D1.
+    try { await env.MEDIA.resumeMultipartUpload(key,mpu.uploadId).abort(); } catch (cleanupError) {
+      console.error("Failed to abort unregistered video upload", id, cleanupError);
+    }
+    throw error;
+  }
   return json({ok:true,upload:{id,chunkSize,expectedParts}},201);
 }
 async function uploadVideoPart(request,env,id,n) {
@@ -1587,7 +1595,19 @@ async function completeVideoUpload(env,id) {
   const parts=q.results||[],total=parts.reduce((a,p)=>a+Number(p.byte_size),0);
   if(parts.length!==s.expected_parts||total!==s.expected_size) return json({ok:false,error:"upload_incomplete",expectedParts:s.expected_parts,receivedParts:parts.length},409);
   const done=await env.MEDIA.resumeMultipartUpload(s.r2_key,s.upload_id).complete(parts.map(p=>({partNumber:Number(p.part_number),etag:p.etag})));
-  await env.DB.prepare("INSERT INTO social_media(id,r2_key,mime_type,byte_size,original_filename) VALUES(?,?,?,?,?)").bind(id,s.r2_key,s.mime_type,s.expected_size,s.original_filename).run();
+  try {
+    await env.DB.prepare("INSERT INTO social_media(id,r2_key,mime_type,byte_size,original_filename) VALUES(?,?,?,?,?)").bind(id,s.r2_key,s.mime_type,s.expected_size,s.original_filename).run();
+  } catch (error) {
+    // The multipart upload is already complete; remove the unregistered R2 object.
+    try {
+      await env.MEDIA.delete(s.r2_key);
+      await env.DB.prepare("DELETE FROM social_upload_parts WHERE session_id=?").bind(id).run();
+      await env.DB.prepare("DELETE FROM social_upload_sessions WHERE id=?").bind(id).run();
+    } catch (cleanupError) {
+      console.error("Failed to clean up unregistered completed video upload", id, cleanupError);
+    }
+    throw error;
+  }
   await env.DB.prepare("DELETE FROM social_upload_parts WHERE session_id=?").bind(id).run();
   await env.DB.prepare("DELETE FROM social_upload_sessions WHERE id=?").bind(id).run();
   await recordActivity(env,{action:"media.uploaded",entityType:"media",entityId:id,summary:"Загружено видео в медиатеку",metadata:{mimeType:s.mime_type,sizeBytes:s.expected_size}});
@@ -1629,9 +1649,17 @@ async function uploadMedia(request, env) {
     customMetadata: { mediaId: id }
   });
 
-  await env.DB.prepare(
-    "INSERT INTO social_media (id, r2_key, mime_type, byte_size, original_filename, alt_text) VALUES (?, ?, 'image/jpeg', ?, ?, ?)"
-  ).bind(id, key, bytes.byteLength, filename, altText || null).run();
+  try {
+    await env.DB.prepare(
+      "INSERT INTO social_media (id, r2_key, mime_type, byte_size, original_filename, alt_text) VALUES (?, ?, 'image/jpeg', ?, ?, ?)"
+    ).bind(id, key, bytes.byteLength, filename, altText || null).run();
+  } catch (error) {
+    // Avoid leaving an R2 image with no corresponding media-library row.
+    try { await env.MEDIA.delete(key); } catch (cleanupError) {
+      console.error("Failed to clean up unregistered image upload", id, cleanupError);
+    }
+    throw error;
+  }
   await recordActivity(env,{action:"media.uploaded",entityType:"media",entityId:id,summary:"Загружено фото в медиатеку",metadata:{mimeType:"image/jpeg",sizeBytes:bytes.byteLength}});
 
   const publicUrl = publicOrigin(env) + "/media/" + id;
@@ -2536,6 +2564,12 @@ async function cleanupStaleUploads(env) {
   const stale = await env.DB.prepare("SELECT id,r2_key,upload_id FROM social_upload_sessions WHERE created_at < datetime('now','-24 hours') LIMIT 100").all();
   for (const session of (stale.results || [])) {
     try { await env.MEDIA.resumeMultipartUpload(session.r2_key,session.upload_id).abort(); } catch (_) {}
+    const registered = await env.DB.prepare("SELECT 1 AS present FROM social_media WHERE id=? LIMIT 1").bind(session.id).first();
+    if (!registered) {
+      try { await env.MEDIA.delete(session.r2_key); } catch (cleanupError) {
+        console.error("Failed to remove stale unregistered media object", session.id, cleanupError);
+      }
+    }
     await env.DB.prepare("DELETE FROM social_upload_parts WHERE session_id=?").bind(session.id).run();
     await env.DB.prepare("DELETE FROM social_upload_sessions WHERE id=?").bind(session.id).run();
   }
