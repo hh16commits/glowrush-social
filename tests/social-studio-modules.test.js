@@ -343,3 +343,31 @@ test("Instagram Grid exposes an explicit atomic save/cancel flow for future orde
   assert.ok(script.includes('async function saveScheduledGridOrder()'));
   assert.ok(script.includes('JSON.stringify({postIds})'));
 });
+
+test("AI Caption exposes six GlowRush styles and short/long length selectors", () => {
+  const { html, script } = dashboard();
+  assert.ok(html.includes('id="aiStyle"'));
+  assert.ok(html.includes('id="aiLength"'));
+  for (const style of ["premium","minimal","friendly","promotional","professional","beauty_expert"]) {
+    assert.ok(html.includes('value="' + style + '"'), "missing AI style " + style);
+  }
+  assert.ok(html.includes('value="short"'));
+  assert.ok(html.includes('value="long"'));
+  assert.ok(script.includes('style:$("aiStyle").value'));
+  assert.ok(script.includes('length:$("aiLength").value'));
+  assert.ok(script.includes('api("/admin/ai/caption"'));
+  assert.ok(!html.includes('id="aiTone"'), "legacy tone control should be replaced by the six-style selector");
+});
+
+test("AI Caption result keeps CTA, language, style and length structured and editable", () => {
+  const { script } = dashboard();
+  assert.ok(script.includes('function renderAiCaption(data)'));
+  assert.ok(script.includes('ctaInput.id="aiCtaEditable"'));
+  assert.ok(script.includes('data.style||data.tone'));
+  assert.ok(script.includes('data.length==="long"'));
+  assert.ok(script.includes('function aiCaptionCombinedText()'));
+  assert.ok(script.includes('api("/admin/ai/caption"'));
+  assert.ok(script.includes('cta:parsed.value.cta') || worker.includes('cta:parsed.value.cta'));
+  assert.ok(worker.includes('style:normalized.value.style'));
+  assert.ok(worker.includes('length:normalized.value.length'));
+});
