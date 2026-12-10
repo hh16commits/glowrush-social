@@ -1271,12 +1271,21 @@ async function reviewApproval(request,requestId,env){
   const pending=await env.DB.prepare("SELECT id,post_id FROM social_approval_requests WHERE id=? AND status='pending'").bind(requestId).first();
   if(!pending)return json({ok:false,error:"approval_not_pending"},409);
   const result=await env.DB.batch([
-    env.DB.prepare("UPDATE social_approval_requests SET status=?,reviewed_by=?,note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'")
-      .bind(decision,identity.name||identity.actor,note,requestId),
-    env.DB.prepare("UPDATE social_posts SET approval_status=?,status=CASE WHEN ?='approved' AND scheduled_at IS NOT NULL AND datetime(scheduled_at)>datetime('now') THEN 'scheduled' ELSE 'draft' END,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-      .bind(decision,decision,pending.post_id)
+    // Claim the post transition first. A competing decision can no longer
+    // overwrite it after the approval request has left the pending state.
+    env.DB.prepare(
+      "UPDATE social_posts SET approval_status=?,status=CASE WHEN ?='approved' AND scheduled_at IS NOT NULL AND datetime(scheduled_at)>datetime('now') THEN 'scheduled' ELSE 'draft' END,updated_at=CURRENT_TIMESTAMP "+
+      "WHERE id=? AND approval_status='pending' AND status IN ('draft','scheduled') "+
+      "AND EXISTS(SELECT 1 FROM social_approval_requests r WHERE r.id=? AND r.post_id=social_posts.id AND r.status='pending')"
+    ).bind(decision,decision,pending.post_id,requestId),
+    env.DB.prepare(
+      "UPDATE social_approval_requests SET status=?,reviewed_by=?,note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending' "+
+      "AND EXISTS(SELECT 1 FROM social_posts p WHERE p.id=social_approval_requests.post_id AND p.approval_status=?)"
+    ).bind(decision,identity.name||identity.actor,note,requestId,decision)
   ]);
-  if(Number(result?.[0]?.meta?.changes||0)!==1)return json({ok:false,error:"approval_conflict"},409);
+  if(Number(result?.[0]?.meta?.changes||0)!==1||Number(result?.[1]?.meta?.changes||0)!==1){
+    return json({ok:false,error:"approval_conflict"},409);
+  }
   await recordActivity(env,{actor:identity.name||identity.actor,action:"post.approval."+decision,entityType:"post",entityId:pending.post_id,summary:decision==="approved"?"Публикация одобрена":"Публикация возвращена на доработку",metadata:{note}});
   await createAdminNotification(env,{type:"post.approval."+decision,title:decision==="approved"?"Публикация одобрена":"Публикация отклонена",message:note||"Статус согласования обновлён.",entityType:"post",entityId:pending.post_id});
   return json({ok:true,decision,postId:pending.post_id});
