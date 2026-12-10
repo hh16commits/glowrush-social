@@ -118,14 +118,14 @@ function textFromModelResult(result) {
   const content = result?.choices?.[0]?.message?.content;
   if (typeof content === "string") return content.trim();
   if (Array.isArray(content)) {
-    return content.map(item => typeof item?.text === "string" ? item.text : "").join("\\n").trim();
+    return content.map(item => typeof item?.text === "string" ? item.text : "").join("\n").trim();
   }
   return "";
 }
 
 function extractJson(text) {
   const trimmed = text.trim();
-  const fenced = trimmed.match(/```(?:json)?\\s*([\\s\\S]*?)\\s*```/i);
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
   const candidate = fenced ? fenced[1] : trimmed;
   try { return JSON.parse(candidate); } catch {}
   const start = candidate.indexOf("{");
@@ -142,7 +142,7 @@ function normalizeHashtags(values) {
   const seen = new Set();
   for (const value of values.slice(0, 12)) {
     if (typeof value !== "string") continue;
-    const tag = value.replace(/^#+/, "").replace(/[^\\p{L}\\p{N}_]/gu, "").slice(0, 40);
+    const tag = value.replace(/^#+/, "").replace(/[^\p{L}\p{N}_]/gu, "").slice(0, 40);
     const key = tag.toLocaleLowerCase();
     if (tag && !seen.has(key)) {
       seen.add(key);
