@@ -32,5 +32,5 @@ test("All external publishing and scheduled paths reject an account mismatch", (
 const stagingConfig = readFileSync(new URL("../wrangler.staging.jsonc", import.meta.url), "utf8");
 
 test("Staging Worker must set an explicit DEPLOYMENT_ENV guard", () => {
-  assert.match(stagingConfig, /"DEPLOYMENT_ENV"\\s*:\\s*"staging"/);
+  assert.match(stagingConfig, /"DEPLOYMENT_ENV"\s*:\s*"staging"/);
 });
