@@ -134,3 +134,13 @@ test("planner status distinguishes approval, schedule, published and ambiguous o
   assert.ok(dashboardSource.includes(String.raw`publicationStatus===\"scheduled\"`));
   assert.ok(dashboardSource.includes(String.raw`targetStatus===\"publish_unknown\"`));
 });
+
+test("publisher only marks the parent post published after winning the target-state compare-and-set", () => {
+  const start=workerSource.indexOf("async function publishDraft(postId, env)");
+  const end=workerSource.indexOf("async function cleanupStaleUploads",start);
+  const publisher=workerSource.slice(start,end);
+  assert.match(publisher,/UPDATE social_post_targets SET external_post_id=\?,status='published'[\s\S]*?status='publish_unknown' AND external_post_id IS NULL/);
+  assert.match(publisher,/if\(Number\(markPublished\.meta\?\.changes\|\|0\)!==1\)[\s\S]*?Manual reconciliation is required/);
+  assert.ok(publisher.indexOf("if(Number(markPublished.meta?.changes||0)!==1)") < publisher.indexOf("UPDATE social_posts SET status='published'"));
+});
+
