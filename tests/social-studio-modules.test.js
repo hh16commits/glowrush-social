@@ -524,3 +524,125 @@ test("AI history migration is staged separately from Production migrations", () 
   assert.doesNotMatch(migration,/\bDROP\s+(TABLE|COLUMN|INDEX)\b/i);
   assert.equal(existsSync(new URL("../db/migrations/0007_ai_caption_variants.sql",import.meta.url)),false);
 });
+
+test("AI request limits enforce per-admin minute and daily caps", async () => {
+  const helper = [
+    functionSource(worker, "function tashkentDateKey(timestamp=Date.now())"),
+    functionSource(worker, "function secondsUntilTashkentMidnight(timestamp=Date.now())"),
+    functionSource(worker, "async function consumeAiRequestLimit(request,env,operation)")
+  ].join("\\n");
+  const store = new Map();
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...params) {
+          if (sql.includes("INSERT INTO social_ai_request_limits")) {
+            return {
+              all: async () => {
+                const [actorId,operation,minuteBucket,dayBucket,perMinute,perDay] = params;
+                const key=actorId+"|"+operation;
+                const current=store.get(key);
+                const minuteCount=current&&current.minuteBucket===minuteBucket?current.minuteCount:0;
+                const dayCount=current&&current.dayBucket===dayBucket?current.dayCount:0;
+                if(minuteCount>=perMinute||dayCount>=perDay)return {results:[]};
+                const next={
+                  minuteBucket,minuteCount:minuteCount+1,
+                  dayBucket,dayCount:dayCount+1
+                };
+                store.set(key,next);
+                return {results:[{minute_count:next.minuteCount,day_count:next.dayCount}]};
+              }
+            };
+          }
+          if (sql.includes("SELECT minute_bucket,minute_count,day_bucket,day_count")) {
+            return {first:async()=>store.get(params[0]+"|"+params[1])||null};
+          }
+          throw new Error("Unexpected SQL in test: "+sql);
+        }
+      };
+    }
+  };
+  const context={
+    Date,Intl,Object,String,Number,Math,
+    adminContext:()=>({id:"editor-1",role:"editor"}),
+    env:{DB:db}
+  };
+  const request={};
+  const call=new vm.Script(helper+"\\nconsumeAiRequestLimit(request,env,\"caption\")");
+  for(let i=0;i<5;i++){
+    const result=await call.runInNewContext({...context,request});
+    assert.equal(result.ok,true);
+  }
+  const blocked=await call.runInNewContext({...context,request});
+  assert.equal(blocked.ok,false);
+  assert.equal(blocked.status,429);
+  assert.equal(blocked.error,"ai_rate_limited");
+  assert.equal(blocked.scope,"actor");
+  assert.ok(blocked.retryAfterSeconds>=1);
+  assert.equal(store.get("editor-1|caption").minuteCount,5);
+  assert.equal(store.get("__account__|caption").dayCount,6);
+});
+
+test("AI request limits enforce an account-wide daily ceiling before consuming actor quota", async () => {
+  const helper = [
+    functionSource(worker, "function tashkentDateKey(timestamp=Date.now())"),
+    functionSource(worker, "function secondsUntilTashkentMidnight(timestamp=Date.now())"),
+    functionSource(worker, "async function consumeAiRequestLimit(request,env,operation)")
+  ].join("\\n");
+  const now=Date.now();
+  const dateParts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(now));
+  const date=Object.fromEntries(dateParts.map(part=>[part.type,part.value]));
+  const dayBucket=date.year+"-"+date.month+"-"+date.day;
+  const minuteBucket=Math.floor(now/60000);
+  const store=new Map([["__account__|caption",{minuteBucket,minuteCount:1,dayBucket,dayCount:300}]]);
+  const db={
+    prepare(sql){return {bind(...params){
+      if(sql.includes("INSERT INTO social_ai_request_limits"))return {all:async()=>{
+        const [actorId,operation,bucket,day,perMinute,perDay]=params;
+        const key=actorId+"|"+operation,current=store.get(key);
+        const minuteCount=current&&current.minuteBucket===bucket?current.minuteCount:0;
+        const dayCount=current&&current.dayBucket===day?current.dayCount:0;
+        if(minuteCount>=perMinute||dayCount>=perDay)return {results:[]};
+        const next={minuteBucket:bucket,minuteCount:minuteCount+1,dayBucket:day,dayCount:dayCount+1};
+        store.set(key,next);return {results:[{minute_count:next.minuteCount,day_count:next.dayCount}]};
+      }};
+      if(sql.includes("SELECT minute_bucket,minute_count,day_bucket,day_count"))return {first:async()=>store.get(params[0]+"|"+params[1])||null};
+      throw new Error("Unexpected SQL");
+    }}}
+  };
+  const context={Date,Intl,Object,String,Number,Math,adminContext:()=>({id:"editor-2"}),env:{DB:db},request:{}};
+  const result=await new vm.Script(helper+"\\nconsumeAiRequestLimit(request,env,\"caption\")").runInNewContext(context);
+  assert.equal(result.ok,false);
+  assert.equal(result.scope,"account");
+  assert.equal(result.status,429);
+  assert.equal(store.has("editor-2|caption"),false);
+});
+
+test("AI request limits fail closed if staging/production migration 0008 is missing", async () => {
+  const helper = [
+    functionSource(worker, "function tashkentDateKey(timestamp=Date.now())"),
+    functionSource(worker, "function secondsUntilTashkentMidnight(timestamp=Date.now())"),
+    functionSource(worker, "async function consumeAiRequestLimit(request,env,operation)")
+  ].join("\\n");
+  const context={
+    Date,Intl,Object,String,Number,Math,
+    adminContext:()=>({id:"owner"}),
+    env:{DB:{prepare(){throw new Error("no such table: social_ai_request_limits")}}},
+    request:{}
+  };
+  const result=await new vm.Script(helper+"\\nconsumeAiRequestLimit(request,env,\"translation\")").runInNewContext(context);
+  assert.equal(result.ok,false);
+  assert.equal(result.status,503);
+  assert.equal(result.error,"ai_rate_limit_not_ready");
+});
+
+test("AI endpoints cap request bodies and all model calls use a server-side quota", () => {
+  const parser=functionSource(worker,"async function readAiJson(request,maxBytes=8192)");
+  const rateResponse=functionSource(worker,"function aiRateLimitResponse(result)");
+  assert.match(worker,/const rate=await consumeAiRequestLimit\(request,env,\"caption\"\)/);
+  assert.match(worker,/const rate=await consumeAiRequestLimit\(request,env,\"translation\"\)/);
+  assert.match(worker,/const rate=await consumeAiRequestLimit\(request,env,\"ideas\"\)/);
+  assert.match(parser,/content-length/);
+  assert.match(parser,/byteLength\(raw\)>maxBytes/);
+  assert.match(rateResponse,/retryAfterSeconds/);
+});
