@@ -225,3 +225,81 @@ test("Instagram Grid scheduled-only mode excludes drafts and current posts", () 
   assert.equal(elements.get("instagramGrid").children.length, 4);
   assert.equal(elements.get("gridPreviewTitle").textContent, "Будущий профиль");
 });
+
+test("Grid reorder input accepts a complete unique list of scheduled post IDs", () => {
+  const normalizeFn = functionSource(worker, "function normalizeGridReorderInput(input)");
+  const context = { Array, Set, String };
+  new vm.Script(normalizeFn).runInNewContext(context);
+  const normalize = input => vm.runInNewContext(
+    "normalizeGridReorderInput(" + JSON.stringify(input) + ")",
+    context
+  );
+  const ids = [
+    "11111111-1111-4111-8111-111111111111",
+    "22222222-2222-4222-8222-222222222222"
+  ];
+  assert.equal(normalize({postIds:[]}).error, "grid_reorder_count_invalid");
+  assert.equal(normalize({postIds:[ids[0]]}).error, "grid_reorder_count_invalid");
+  assert.equal(normalize({postIds:[ids[0],ids[0]]}).error, "duplicate_post_id");
+  assert.equal(normalize({postIds:[ids[0],"not-a-uuid"]}).error, "invalid_post_id");
+  assert.deepEqual(JSON.parse(JSON.stringify(normalize({postIds:ids}))), {ok:true,postIds:ids});
+});
+
+test("Grid reorder preserves the existing schedule slots and assigns them in requested order", () => {
+  const normalizeFn = functionSource(worker, "function normalizeGridReorderInput(input)");
+  const planFn = functionSource(worker, "function buildGridReorderPlan(rows,postIds,now=Date.now())");
+  const context = { Array, Date, Map, Number, Set, String };
+  new vm.Script(normalizeFn + "\n" + planFn).runInNewContext(context);
+  const id1="11111111-1111-4111-8111-111111111111";
+  const id2="22222222-2222-4222-8222-222222222222";
+  const id3="33333333-3333-4333-8333-333333333333";
+  const rows=[
+    {id:id1,status:"scheduled",target_status:"pending",approval_status:"approved",scheduled_at:"2099-01-01T10:00:00.000Z"},
+    {id:id2,status:"scheduled",target_status:"pending",approval_status:"approved",scheduled_at:"2099-01-02T10:00:00.000Z"},
+    {id:id3,status:"scheduled",target_status:"failed",approval_status:"approved",scheduled_at:"2099-01-03T10:00:00.000Z"}
+  ];
+  const plan=vm.runInNewContext("buildGridReorderPlan("+JSON.stringify(rows)+","+JSON.stringify([id1,id2,id3])+",Date.parse('2098-12-01T00:00:00.000Z'))",context);
+  assert.equal(plan.ok,true);
+  assert.equal(plan.changed,true);
+  assert.deepEqual(JSON.parse(JSON.stringify(plan.assignments)),[
+    {id:id1,scheduledAt:"2099-01-03T10:00:00.000Z"},
+    {id:id2,scheduledAt:"2099-01-02T10:00:00.000Z"},
+    {id:id3,scheduledAt:"2099-01-01T10:00:00.000Z"}
+  ]);
+  const unchanged=vm.runInNewContext("buildGridReorderPlan("+JSON.stringify(rows)+","+JSON.stringify([id3,id2,id1])+",Date.parse('2098-12-01T00:00:00.000Z'))",context);
+  assert.equal(unchanged.changed,false);
+});
+
+test("Grid reorder rejects changed, due, locked and duplicate-time schedules", () => {
+  const planFn = functionSource(worker, "function buildGridReorderPlan(rows,postIds,now=Date.now())");
+  const context = { Array, Date, Map, Number, Set, String };
+  new vm.Script(planFn).runInNewContext(context);
+  const ids=["11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222"];
+  const rows=[
+    {id:ids[0],status:"scheduled",target_status:"pending",scheduled_at:"2099-01-01T10:00:00.000Z"},
+    {id:ids[1],status:"scheduled",target_status:"pending",scheduled_at:"2099-01-02T10:00:00.000Z"}
+  ];
+  const run=(data,order=ids,now="2098-12-01T00:00:00.000Z")=>vm.runInNewContext(
+    "buildGridReorderPlan("+JSON.stringify(data)+","+JSON.stringify(order)+",Date.parse("+JSON.stringify(now)+"))",
+    context
+  );
+  assert.equal(run(rows,[ids[0]]).error,"grid_reorder_set_changed");
+  assert.equal(run(rows,[ids[0],ids[0]]).error,"grid_reorder_set_changed");
+  assert.equal(run(rows,[ids[0],ids[1]],"2099-01-01T09:59:30.000Z").error,"grid_reorder_due_post");
+  assert.equal(run([{...rows[0],target_status:"publishing"},rows[1]]).error,"grid_reorder_post_locked");
+  assert.equal(run([{...rows[0],scheduled_at:rows[1].scheduled_at},rows[1]]).error,"grid_schedule_slots_not_unique");
+});
+
+test("Grid reorder is one guarded D1 update and is not granted to editors", () => {
+  assert.match(worker,/async function reorderInstagramGrid\(request,env\)/);
+  assert.match(worker,/POST" && url\.pathname === "\/admin\/grid\/reorder"/);
+  const start=worker.indexOf("async function reorderInstagramGrid(request,env)");
+  const end=worker.indexOf("async function graphPost",start);
+  const route=worker.slice(start,end);
+  assert.match(route,/json_each\(\?\)/);
+  assert.match(route,/SELECT COUNT\(\*\) FROM eligible/);
+  assert.match(route,/publish_lock_token IS NULL/);
+  assert.match(route,/datetime\(p\.scheduled_at\)>datetime\('now','\+1 minute'\)/);
+  assert.equal((route.match(/\.prepare\(/g)||[]).length,2);
+  assert.match(route,/grid_reorder_conflict/);
+});
