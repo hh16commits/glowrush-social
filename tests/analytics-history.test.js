@@ -238,7 +238,7 @@ test("Analytics dashboard renders current versus previous period comparison resp
     "analyticsCompareInteractions","analyticsCompareProfileViews",
     "analyticsCompareWebsiteClicks","analyticsCompareProfileLinks"
   ])assert.ok(html.includes('id="'+id+'"'),"missing analytics comparison UI: "+id);
-  const inline=html.match(/<script>([\\s\\S]*?)<\\/script>/i)?.[1]||"";
+  const inline=html.match(/<script>([\s\S]*?)<\/script>/i)?.[1]||"";
   assert.match(inline,/function renderAnalyticsComparison\(comparison,currentRange\)/);
   assert.match(inline,/changePercent/);
   assert.match(inline,/Meta не предоставила оба итога Reach/);
