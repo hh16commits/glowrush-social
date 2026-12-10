@@ -95,6 +95,17 @@ test("all visible search and filter fields expose accessible names", () => {
   assert.ok(DASHBOARD_HTML.includes('id="growthRefreshTeam" class="btn secondary" type="button" aria-label='));
 });
 
+test("Growth Hub staff name is isolated from saved login autofill", () => {
+  const input = Array.from(DASHBOARD_HTML.matchAll(/<input\b[^>]*>/g))
+    .map(match => match[0])
+    .find(tag => tag.includes('id="growthMemberName"'));
+  assert.ok(input, "Growth Hub staff-name input exists");
+  assert.match(input, /name="glowrush-team-member-name"/);
+  assert.match(input, /autocomplete="off"/);
+  assert.match(input, /autocapitalize="words"/);
+  assert.match(input, /spellcheck="false"/);
+});
+
 test("PWA install prompt renders inside the header slot rather than obscuring page content", () => {
   assert.ok(DASHBOARD_HTML.includes('class="install-slot"'));
   assert.doesNotMatch(rootRoute, /document\.body\.insertBefore/);
