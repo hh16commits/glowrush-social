@@ -1,3 +1,14 @@
+
+const DEFAULT_INSTAGRAM_ACCOUNT_ID = "17841473206961066";
+
+export function resolveInstagramAccountId(env) {
+  const configured = typeof env?.INSTAGRAM_ACCOUNT_ID === "string" ? env.INSTAGRAM_ACCOUNT_ID.trim() : "";
+  const valid = /^\\d{5,30}$/.test(configured);
+  const staging = String(env?.DEPLOYMENT_ENV || "").trim().toLowerCase() === "staging";
+  if (staging) return valid ? configured : null;
+  return valid ? configured : DEFAULT_INSTAGRAM_ACCOUNT_ID;
+}
+
 const IMAGE_MIME = "image/jpeg";
 const VIDEO_MIMES = new Set(["video/mp4", "video/quicktime"]);
 const POST_TYPES = new Set(["image", "reel", "carousel", "story"]);
