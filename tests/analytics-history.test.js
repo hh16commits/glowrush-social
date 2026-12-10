@@ -162,3 +162,85 @@ test("expanded analytics response and dashboard expose profile metrics and histo
   assert.match(inline, /profileMetrics\.profile_views/);
   assert.match(inline, /data\.history/);
 });
+
+test("previous analytics comparison uses an equal non-overlapping period", () => {
+  const rangeSource=functionSource(worker,"function buildPreviousAnalyticsRange(currentSince,days)");
+  const context={Math};
+  const rangeFn=new vm.Script(rangeSource+"\\nbuildPreviousAnalyticsRange").runInNewContext(context);
+  const seven=rangeFn(2_000_000,7);
+  assert.deepEqual(JSON.parse(JSON.stringify(seven)),{
+    since:2_000_000-7*86400,
+    until:2_000_000-1
+  });
+  assert.equal(seven.until+1,2_000_000);
+  assert.equal(seven.until-seven.since+1,7*86400);
+  const ninety=rangeFn(2_000_000,90);
+  assert.equal(ninety.until-ninety.since+1,90*86400);
+});
+
+test("daily additive metrics can fill missing period totals but daily unique reach is never summed", () => {
+  const source=functionSource(worker,"function addDailyAdditiveAnalyticsTotals(summary,trend)");
+  const context={Number,Array};
+  const add=new vm.Script(source+"\\naddDailyAdditiveAnalyticsTotals").runInNewContext(context);
+  const trend=[
+    {date:"2026-12-08",reach:100,views:240,accounts_engaged:31,total_interactions:42},
+    {date:"2026-12-09",reach:110,views:260,accounts_engaged:35,total_interactions:48}
+  ];
+  const values=add({reach:180},trend);
+  assert.equal(values.reach,180);
+  assert.equal(values.views,500);
+  assert.equal(values.accounts_engaged,66);
+  assert.equal(values.total_interactions,90);
+  const missingReach=add({},trend);
+  assert.equal(missingReach.reach,undefined);
+  assert.equal(missingReach.views,500);
+});
+
+test("analytics comparison reports absolute and percentage changes only when both periods exist", () => {
+  const source=functionSource(worker,"function buildAnalyticsComparison(current,previous)");
+  const compare=new vm.Script(source+"\\nbuildAnalyticsComparison").runInNewContext({Number,Math});
+  const result=compare(
+    {reach:120,views:250,accounts_engaged:60,total_interactions:40,profile_views:50,website_clicks:0},
+    {reach:100,views:200,accounts_engaged:50,total_interactions:0,profile_views:100,website_clicks:0}
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(result.reach)),{current:120,previous:100,delta:20,changePercent:20});
+  assert.deepEqual(JSON.parse(JSON.stringify(result.views)),{current:250,previous:200,delta:50,changePercent:25});
+  assert.equal(result.total_interactions.delta,40);
+  assert.equal(result.total_interactions.changePercent,null,"a zero previous value has no defined percentage change");
+  assert.equal(result.website_clicks.delta,0);
+  assert.equal(result.website_clicks.changePercent,null);
+  assert.equal(result.profile_links_taps.current,null);
+  assert.equal(result.profile_links_taps.previous,null);
+  assert.equal(result.profile_links_taps.delta,null);
+});
+
+test("analytics endpoint requests the previous interval independently and returns comparison metadata", () => {
+  const start=worker.indexOf("async function getInstagramAnalytics(url, env)");
+  const end=worker.indexOf("\n}\n\nfunction gridMediaPreview",start);
+  assert.ok(start>=0&&end>start);
+  const source=worker.slice(start,end);
+  assert.match(source,/buildPreviousAnalyticsRange\(since,days\)/);
+  assert.match(source,/previousSummaryQuery\.set\("period","total_over_range"\)/);
+  assert.match(source,/previousTrendQuery\.set\("period","day"\)/);
+  assert.match(source,/comparison:\s*\{/);
+  assert.match(source,/previousRange,/);
+  assert.match(source,/buildAnalyticsComparison\(/);
+  assert.doesNotMatch(source,/previousTrend\.map\(point=>point\.reach\).*reduce/s);
+});
+
+test("Analytics dashboard renders current versus previous period comparison responsively", () => {
+  const html=DASHBOARD_HTML;
+  for(const id of [
+    "analyticsComparisonPanel","analyticsComparisonRange","analyticsComparisonStatus",
+    "analyticsCompareReach","analyticsCompareViews","analyticsCompareEngaged",
+    "analyticsCompareInteractions","analyticsCompareProfileViews",
+    "analyticsCompareWebsiteClicks","analyticsCompareProfileLinks"
+  ])assert.ok(html.includes('id="'+id+'"'),"missing analytics comparison UI: "+id);
+  const inline=html.match(/<script>([\\s\\S]*?)<\\/script>/i)?.[1]||"";
+  assert.match(inline,/function renderAnalyticsComparison\(comparison,currentRange\)/);
+  assert.match(inline,/changePercent/);
+  assert.match(inline,/Meta не предоставила оба итога Reach/);
+  assert.ok(html.includes(".analytics-comparison-grid"));
+  assert.ok(html.includes("@media(max-width:560px)"));
+  assert.ok(html.includes("@media(max-width:360px)"));
+});
