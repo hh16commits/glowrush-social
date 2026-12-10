@@ -90,7 +90,6 @@ export function buildCaptionMessages(input) {
         formatInstructions[input.format] + " " + styleInstructions[input.style || input.tone] + " " +
         lengthInstructions[input.length || "short"] + " " +
         '{"caption": string, "hashtags": string[], "cta": string, "storyOverlay": string}. ' +
-        "{\\"caption\\": string, \\"hashtags\\": string[], \\"cta\\": string, \\"storyOverlay\\": string}. " +
         "Provide 5 to 8 relevant hashtags, including #GlowRush; do not include unrelated trending tags. " +
         "Return CTA separately (maximum 160 characters). Preserve the intent of requestedCallToAction when supplied; " +
         "otherwise write a gentle, relevant CTA without inventing a discount, delivery offer, stock claim or other promise. " +
