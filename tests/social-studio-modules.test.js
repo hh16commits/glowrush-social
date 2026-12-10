@@ -182,7 +182,7 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
     functionSource(script, "function updateScheduledGridOrder(ids)"),
     functionSource(script, "function moveScheduledGridPost(sourceId,targetId)"),
     functionSource(script, "function moveScheduledGridPostBy(id,delta)")
-  ].join("\\n");
+  ].join("\n");
   class Element {
     constructor(tag = "div") {
       this.tag = tag;
@@ -225,7 +225,7 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
     gridTypeLabel: item => vm.runInNewContext("gridTypeLabel(" + JSON.stringify(item) + ")", { String }),
     openGridLocalPost: () => {}
   };
-  new vm.Script(helpers + "\\n" + type + "\\n" + render + "\\nrenderInstagramGrid();").runInNewContext(context);
+  new vm.Script(helpers + "\n" + type + "\n" + render + "\nrenderInstagramGrid();").runInNewContext(context);
   const grid = elements.get("instagramGrid");
   assert.equal(grid.children.length, 2);
   assert.deepEqual(grid.children.map(tile => tile.attributes["aria-label"]), [
@@ -248,7 +248,7 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
   assert.equal(elements.get("gridOrderActions").hidden,false);
 
   context.gridMode = "planned";
-  new vm.Script(helpers + "\\n" + type + "\\n" + render + "\\nrenderInstagramGrid();").runInNewContext(context);
+  new vm.Script(helpers + "\n" + type + "\n" + render + "\nrenderInstagramGrid();").runInNewContext(context);
   assert.equal(elements.get("instagramGrid").children.length, 4);
   assert.equal(elements.get("gridPreviewTitle").textContent, "Будущий профиль");
   assert.equal(elements.get("gridOrderActions").hidden,true);
