@@ -164,7 +164,7 @@ export function canAccessAdminRoute(role, method, path) {
     if(verb==="GET")return true;
     if(verb==="POST"&&(
       route==="/admin/posts"||route==="/admin/media"||route==="/admin/video/start"||
-      route==="/admin/planner"||route==="/admin/ai/caption"||route==="/admin/ai/translate"||
+      route==="/admin/planner"||/^\\/admin\\/planner\\/[0-9a-f-]{36}\\/convert$/i.test(route)||route==="/admin/ai/caption"||route==="/admin/ai/translate"||
       route==="/admin/ai/captions"||route==="/admin/ai/ideas"||
       route==="/admin/campaigns"||route==="/admin/competitors"||route==="/admin/hashtags"||
       /^\/admin\/competitors\/[0-9a-f-]{36}\/observations$/i.test(route)||
