@@ -398,7 +398,11 @@ test("mobile calendar renders a quick reschedule action only for safely editable
 
   const publishing = eventFor(calendar, "publishing-touch");
   assert.ok(publishing);
-  assert.equal(publishing.cell.children.some(child => child.className === "calendar-quick-move"), false);
+  assert.equal(
+    publishing.cell.children.filter(child => child.className === "calendar-quick-move").length,
+    1,
+    "only the independently editable scheduled post should have a quick move action"
+  );
 });
 
 test("calendar date/time helper formats instants in Asia/Tashkent", () => {
