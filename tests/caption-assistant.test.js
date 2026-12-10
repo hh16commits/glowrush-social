@@ -80,3 +80,95 @@ test("empty and oversized model responses are rejected", () => {
   assert.equal(normalizeCaptionModelOutput({ response: " " }).error, "empty_ai_response");
   assert.equal(normalizeCaptionModelOutput({ response: JSON.stringify({ caption: "x".repeat(2201), hashtags: [] }) }).error, "invalid_ai_caption");
 });
+
+test("all six GlowRush copy styles and both caption lengths are normalized", () => {
+  const styles = ["premium", "minimal", "friendly", "promotional", "professional", "beauty_expert"];
+  for (const style of styles) {
+    const normalized = normalizeCaptionRequest({
+      productName: "GlowRush Serum", details: "Label states fragrance-free.", style, length: "long"
+    });
+    assert.equal(normalized.ok, true);
+    assert.equal(normalized.value.style, style);
+    assert.equal(normalized.value.tone, style);
+    assert.equal(normalized.value.length, "long");
+  }
+  assert.equal(normalizeCaptionRequest({
+    productName: "Serum", details: "Verified facts", style: "not-supported"
+  }).value.style, "friendly");
+  assert.equal(normalizeCaptionRequest({
+    productName: "Serum", details: "Verified facts", length: "short"
+  }).value.length, "short");
+  assert.equal(normalizeCaptionRequest({
+    productName: "Serum", details: "Verified facts", length: "invalid"
+  }).value.length, "short");
+});
+
+test("legacy tones are accepted as aliases without breaking older clients", () => {
+  const aliases = { warm: "friendly", expert: "professional", playful: "promotional" };
+  for (const [tone, style] of Object.entries(aliases)) {
+    const normalized = normalizeCaptionRequest({
+      productName: "Serum", details: "Label states fragrance-free.", tone
+    });
+    assert.equal(normalized.ok, true);
+    assert.equal(normalized.value.style, style);
+    assert.equal(normalized.value.tone, style);
+  }
+  const explicitStyleWins = normalizeCaptionRequest({
+    productName: "Serum", details: "Verified facts", style: "beauty_expert", tone: "warm"
+  });
+  assert.equal(explicitStyleWins.value.style, "beauty_expert");
+});
+
+test("caption prompt applies requested style and length while keeping cosmetic claims grounded", () => {
+  const normalized = normalizeCaptionRequest({
+    productName: "GlowRush Serum",
+    details: "Product label lists niacinamide.",
+    language: "uz",
+    style: "beauty_expert",
+    length: "long",
+    callToAction: "Mahsulotni ko‘ring"
+  });
+  const messages = buildCaptionMessages(normalized.value);
+  assert.match(messages[0].content, /Beauty-expert voice/);
+  assert.match(messages[0].content, /3–5 informative sentences/);
+  assert.match(messages[0].content, /Never invent ingredients/);
+  assert.match(messages[0].content, /Return CTA separately/);
+  assert.match(messages[1].content, /"style":"beauty_expert"/);
+  assert.match(messages[1].content, /"length":"long"/);
+  assert.match(messages[1].content, /Mahsulotni ko‘ring/);
+});
+
+test("structured caption output returns a separate CTA and style metadata", () => {
+  const result = normalizeCaptionModelOutput({
+    response: JSON.stringify({
+      caption: "A careful, simple skincare introduction.",
+      hashtags: ["#GlowRush", "#KBeauty"],
+      cta: "Discover the product",
+      storyOverlay: ""
+    })
+  }, {
+    format: "feed",
+    style: "promotional",
+    length: "short",
+    callToAction: "Shop the product page"
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.cta, "Discover the product");
+  assert.equal(result.value.style, "promotional");
+  assert.equal(result.value.length, "short");
+  assert.deepEqual(result.value.hashtags, ["#GlowRush", "#KBeauty"]);
+});
+
+test("requested CTA is retained when a model omits the separate CTA field", () => {
+  const result = normalizeCaptionModelOutput({
+    response: JSON.stringify({
+      caption: "A grounded description.",
+      hashtags: ["#GlowRush"],
+      storyOverlay: ""
+    })
+  }, { format: "reel", style: "professional", length: "long", callToAction: "Ask us for product details" });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.cta, "Ask us for product details");
+  assert.equal(result.value.style, "professional");
+  assert.equal(result.value.length, "long");
+});
