@@ -82,7 +82,7 @@ The latest-50-media lookup is intentionally bounded. If the post is older than t
 
 The merged Social 2.0 implementation on main includes Calendar 2.0 (month/week/day), a searchable media library, Instagram grid preview, a server-side AI caption assistant, and a separate Carousel/Stories planner. Carousel and Story plans remain planning records and are not automatically published by the existing photo/Reels scheduler. The activity log and notification inbox record supported administrative and publishing events. Until individual admin authentication exists, activity events identify the shared admin credential as `admin_api`, not a specific person.
 
-The Social 2.0 D1 migrations are additive: `0002_media_library.sql`, `0003_carousel_stories_planner.sql`, `0004_activity_notifications.sql`, `0005_analytics_snapshots.sql`, and `0006_growth_workspace.sql`. The staging environment uses its own isolated D1/R2/Worker resources and must not be pointed at Production. Review each migration against the live database and back up Production before any eventual Production rollout.
+The Social 2.0 D1 migrations are additive: `0002_media_library.sql`, `0003_carousel_stories_planner.sql`, `0004_activity_notifications.sql`, `0005_analytics_snapshots.sql`, `0006_growth_workspace.sql`, `0007_ai_caption_variants.sql`, `0008_ai_request_limits.sql`, and `0009_carousel_stories_publishing.sql`. The staging environment uses its own isolated D1/R2/Worker resources and must not be pointed at Production. Review each migration against the live database and back up Production before any eventual Production rollout.
 
 Production release completed (2026-12-09): migrations `0001_publish_safety.sql` through `0006_growth_workspace.sql` are applied and verified on the existing Production D1 database. The updated `glowrush-social` Worker is deployed at 100% traffic with its original Production D1 and R2 resources, the existing three secret bindings, and the new Workers AI binding. The existing every-minute Cron remains unchanged. No test posts were published. The pre-migration D1 export completed at Time Travel bookmark `0000001e-0000000a-0000513c-7f244256604ea3e0b389e18e0ffee053`.
 
@@ -133,3 +133,15 @@ CI remains verification-only: it does not deploy Workers or apply D1 migrations.
 
 
 Current main verification (2026-12-09): main commit `7bb566071a1204c5459cbef2d9bf186039441cfc80600b06b42931d69a59dd9b` passed GitHub Actions run #230 (https://github.com/hh16commits/glowrush-social/actions/runs/48285802704). Worker source uses environment-aware media URLs: Production retains its default origin, while Staging sets its own `PUBLIC_ORIGIN`. Production Worker version `b53f526c-9017-4983-87f1-5b53ba163a6a` was deployed at 100% traffic on 2026-12-09 11:16:33 UTC. A direct browser smoke test of `/health`, the dashboard and live AI inference remains pending.
+
+## Carousel & Stories publishing
+
+The Carousel & Stories planner can convert a saved plan exactly once into the common Instagram content workflow. A converted plan is linked to its social_posts record, so it cannot be converted or edited a second time from the planner. Editors create approval drafts; only owners and admins can trigger immediate publication. A scheduled plan is transferred to the existing Cron publisher after conversion.
+
+Carousel publishing creates one child media container per slide, preserves the chosen order, waits for each child to finish, then creates and publishes a CAROUSEL parent container. The current planner limit is 2–10 items and accepts JPEG images plus MP4/QuickTime videos. Child container IDs are persisted in social_post_targets.publish_media_state_json, so a later attempt resumes completed work rather than creating every child again.
+
+Story publishing creates a STORIES media container for the selected image or video and uses the same guarded media_publish step. Meta's Story read edge is used only for manual reconciliation; that edge is read-only. An expired or unavailable Story is not treated as proof that publishing failed.
+
+The existing safety invariant applies to all formats: the target is moved to publish_unknown before the media_publish network request. An ambiguous response blocks automatic republishing and requires manual reconciliation. A 202 processing response is resumable because container IDs remain stored.
+
+Migration 0009_carousel_stories_publishing.sql is additive and mirrored byte-for-byte in db/staging-migrations. It adds resumable multi-container state and the planner-to-post link. This feature-branch migration must be applied to isolated staging before deploying the Worker update. Production has not been changed by this feature work.
