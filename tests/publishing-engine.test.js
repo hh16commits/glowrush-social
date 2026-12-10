@@ -95,6 +95,14 @@ test("planner conversion is linked once and immediate publication requires role 
   assert.match(workerSource, /planner_item_already_converted/);
 });
 
+test("planner conversion validates the exact ordered snapshot and prevents post-link edits or deletes", () => {
+  assert.match(workerSource, /const snapshotSql=/);
+  assert.match(workerSource, /json_group_array\(media_id\)/);
+  assert.match(workerSource, /NOT EXISTS\(SELECT 1 FROM social_planner_post_links WHERE planner_item_id=\?\)/);
+  assert.match(workerSource, /DELETE FROM social_post_targets WHERE id=\? AND post_id=\?/);
+  assert.match(workerSource, /planner_item_already_converted/);
+});
+
 test("Carousel and Stories publishing migration is additive and mirrored to staging", () => {
   assert.match(mainMigration, /ALTER TABLE social_post_targets ADD COLUMN publish_media_state_json TEXT/);
   assert.match(mainMigration, /CREATE TABLE social_planner_post_links/);
