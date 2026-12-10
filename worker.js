@@ -1824,7 +1824,7 @@ async function convertPlannerItem(request,itemId,env){
   ).first();
   if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
   const needsApproval=identity.role==="editor";
-  const scheduledAt=mode==="schedule"||mode==="publish_now"&&item.planned_at&&Date.parse(item.planned_at)<=Date.now()+60_000?item.planned_at:null;
+  const scheduledAt=mode==="schedule"?item.planned_at:null;
   const postStatus=needsApproval?"draft":mode==="schedule"?"scheduled":"draft";
   const approvalStatus=needsApproval?"pending":"approved";
   const postId=uuid(),targetId=uuid(),mediaIds=JSON.stringify(assets.map(asset=>asset.id));
@@ -2701,8 +2701,8 @@ export default {
         if (request.method === "GET" && url.pathname === "/admin/planner") return await listPlannerItems(env);
         if (request.method === "POST" && url.pathname === "/admin/planner") return await createPlannerItem(request,env);
         const plannerItemMatch=url.pathname.match(/^\/admin\/planner\/([0-9a-f-]{36})$/i);
-        const plannerConvertMatch=url.pathname.match(/^\\/admin\\/planner\\/([0-9a-f-]{36})\\/convert$/i);
-        if(plannerConvertMatch&&request.method==="POST")return await convertPlannerItem(request,plannerConvertMatch[1],env);
+        const plannerConvertMatch=url.pathname.startsWith("/admin/planner/")&&url.pathname.endsWith("/convert")?url.pathname.split("/")[3]:null;
+        if(plannerConvertMatch&&/^[0-9a-f-]{36}$/i.test(plannerConvertMatch)&&request.method==="POST")return await convertPlannerItem(request,plannerConvertMatch,env);        if(plannerConvertMatch&&request.method==="POST")return await convertPlannerItem(request,plannerConvertMatch[1],env);
         if(plannerItemMatch&&request.method==="PUT")return await updatePlannerItem(request,plannerItemMatch[1],env);
         if(plannerItemMatch&&request.method==="DELETE")return await deletePlannerItem(plannerItemMatch[1],env);
 
