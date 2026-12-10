@@ -11,10 +11,10 @@ const readStringConstant = (name, source) => {
   const start = source.indexOf(marker);
   assert.ok(start >= 0, "missing " + name + " constant");
   const valueStart = start + marker.length;
-  const end = source.indexOf(";\\n", valueStart);
+  const end = source.indexOf(";\n", valueStart);
   assert.ok(end > valueStart, "unterminated " + name + " constant");
   return JSON.parse(source.slice(valueStart, end));
-};;
+};
 const serviceWorkerSource = readStringConstant("PWA_SERVICE_WORKER", workerSource);
 const installScript = readStringConstant("PWA_INSTALL_SCRIPT", workerSource);
 
