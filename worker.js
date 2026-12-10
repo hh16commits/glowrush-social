@@ -2265,7 +2265,7 @@ async function confirmReconcile(request,postId,env){
   if(!valid)return json({ok:false,error:"media_does_not_match_post",message:"Caption (where available), media type, or publication time does not match this post."},422);
   const update=await env.DB.prepare(
     "UPDATE social_post_targets SET external_post_id=?,status='published',published_at=?,error_message=NULL,publish_lock_token=NULL,publish_lock_expires_at=NULL "+
-    "WHERE id=? AND status='publish_unknown' AND external_post_id IS NULL AND (publish_lock_token IS NULL OR datetime(publish_lock_expires_at)<=datetime('now'))"
+    "WHERE id=? AND status='publish_unknown' AND external_post_id IS NULL AND (publish_lock_token IS NULL OR datetime(publish_lock_expires_at) <= datetime('now'))"
   ).bind(mediaId,item.timestamp,post.target_id).run();
   if(Number(update.meta?.changes||0)!==1)return json({ok:false,error:"reconciliation_race",message:"The target changed while reconciliation was in progress. Refresh and retry."},409);
   await env.DB.prepare(
@@ -2319,9 +2319,9 @@ async function publishDraft(postId, env) {
   if(isCarousel&&!savedCarouselState.ok)return json({ok:false,error:savedCarouselState.error,message:"Последовательность файлов изменилась. Необходимо проверить публикацию перед повтором."},409);
   const lockToken=uuid();
   const claim=await env.DB.prepare(
-    "UPDATE social_post_targets SET status='publishing',publish_lock_token=?,publish_lock_expires_at=datetime('now','+5 minutes'),publish_attempt_count=publish_attempt_count+1,error_message=NULL "+
+    "UPDATE social_post_targets SET status='publishing', publish_lock_token=?, publish_lock_expires_at=datetime('now','+5 minutes'), publish_attempt_count=publish_attempt_count+1, error_message=NULL "+
     "WHERE id=? AND external_post_id IS NULL AND media_ids_json=? AND status IN ('pending','failed','publishing') "+
-    "AND (publish_lock_expires_at IS NULL OR datetime(publish_lock_expires_at)<=datetime('now')) "+
+    "AND (publish_lock_expires_at IS NULL OR datetime(publish_lock_expires_at) <= datetime('now')) "+
     "AND EXISTS(SELECT 1 FROM social_posts p WHERE p.id=social_post_targets.post_id AND p.status=? AND p.caption=? AND p.post_type=? AND p.scheduled_at IS ?)"
   ).bind(lockToken,post.target_id,post.media_ids_json,post.post_status,post.caption,post.post_type,post.scheduled_at).run();
   if(Number(claim.meta?.changes||0)!==1){
@@ -2451,7 +2451,7 @@ async function publishDraft(postId, env) {
     if(Number(markSubmitting.meta?.changes||0)!==1)throw new Error("Could not persist the safe pre-publish state; Instagram publish was not started.");
     publishRequestStarted=true;
     const published=await graphPost(
-      "/"+encodeURIComponent(post.external_account_id)+"/media_publish",
+      "/" + encodeURIComponent(post.external_account_id) + "/media_publish",
       token,
       {creation_id:containerId}
     );
