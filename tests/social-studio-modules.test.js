@@ -405,7 +405,7 @@ test("AI translation Worker calls the existing Workers AI binding and returns se
       })};
     }}}
   };
-  new vm.Script(source+"\nresult=translateCaption(request,env);").runInNewContext({
+  const vmContext={
     ...context,
     request:{json:async()=>({
       caption:"GlowRush for everyday care.",
@@ -416,8 +416,8 @@ test("AI translation Worker calls the existing Workers AI binding and returns se
       targetLanguage:"uz",
       productName:"GlowRush Serum"
     })}
-  });
-  const result=await vm.runInNewContext("result",context);
+  };
+  const result=await new vm.Script(source+"\\ntranslateCaption(request,env)").runInNewContext(vmContext);
   assert.equal(result.status,200);
   assert.equal(result.body.language,"uz");
   assert.equal(result.body.sourceLanguage,"en");
@@ -461,6 +461,9 @@ test("AI caption history storage validates and writes normalized variants with a
 test("AI caption history list returns parsed tags and bounded pagination", async () => {
   const source=functionSource(worker,"async function listAiCaptionVariants(url,env)");
   let captured=null;
+  const parseRowSource=functionSource(worker,"function parseCaptionVariantRow(row)");
+  const parseRowContext={JSON,Number};
+  const parseCaptionVariantRow=new vm.Script(parseRowSource+"\\nparseCaptionVariantRow").runInNewContext(parseRowContext);
   const context={
     parseCaptionVariantRow,
     json:(body,status=200)=>({body,status}),
