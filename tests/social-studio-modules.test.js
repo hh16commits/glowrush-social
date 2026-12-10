@@ -163,3 +163,65 @@ test("Mobile calendar exposes a one-tap date/time action for editable scheduled 
   assert.ok(script.includes("calendarMovePost(post.id,values.date,Number(match[1]),Number(match[2]))"));
   assert.ok(script.includes('eventObject.stopPropagation?.()'));
 });
+
+test("Instagram Grid has a dedicated scheduled-only mode", () => {
+  const { html, script } = dashboard();
+  assert.ok(html.includes('id="gridScheduledMode"'));
+  assert.ok(html.includes("Только запланированное"));
+  assert.ok(script.includes('gridScheduledMode").onclick=()=>{gridMode="scheduled"'));
+  assert.ok(script.includes('gridMode==="scheduled"'));
+  assert.ok(script.includes("items=scheduled"));
+});
+
+test("Instagram Grid scheduled-only mode excludes drafts and current posts", () => {
+  const script = dashboard().script;
+  const render = functionSource(script, "function renderInstagramGrid()");
+  const type = functionSource(script, "function gridTypeLabel(item)");
+  class Element {
+    constructor(tag = "div") {
+      this.tag = tag;
+      this.children = [];
+      this.style = {};
+      this.attributes = {};
+      this.className = "";
+      this.textContent = "";
+      this.classList = { toggle: () => {} };
+    }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = [...nodes]; }
+    setAttribute(name, value) { this.attributes[name] = String(value); }
+  }
+  const ids = [
+    "instagramGrid","gridCurrentMode","gridPlannedMode","gridScheduledMode",
+    "gridDraftToggleWrap","gridPreviewTitle","gridPreviewDescription","gridPreviewCount"
+  ];
+  const elements = new Map(ids.map(id => [id, new Element()]));
+  const context = {
+    $: id => elements.get(id),
+    document: { createElement: tag => new Element(tag) },
+    gridMode: "scheduled",
+    gridIncludeDrafts: true,
+    gridCurrent: [{ id:"current", caption:"current-post", editable:true, status:"published" }],
+    gridScheduled: [
+      { id:"scheduled-late", caption:"scheduled-late", editable:true, status:"scheduled", scheduledAt:"2026-12-20T10:00:00.000Z" },
+      { id:"scheduled-soon", caption:"scheduled-soon", editable:true, status:"scheduled", scheduledAt:"2026-12-18T10:00:00.000Z" }
+    ],
+    gridDrafts: [{ id:"draft", caption:"draft-post", editable:true, status:"draft", createdAt:"2026-12-19T10:00:00.000Z" }],
+    gridTypeLabel: item => vm.runInNewContext("gridTypeLabel(" + JSON.stringify(item) + ")", { String }),
+    openGridLocalPost: () => {}
+  };
+  new vm.Script(type + "\n" + render + "\nrenderInstagramGrid();").runInNewContext(context);
+  const grid = elements.get("instagramGrid");
+  assert.equal(grid.children.length, 2);
+  assert.deepEqual(grid.children.map(tile => tile.attributes["aria-label"]), [
+    "scheduled-late · image", "scheduled-soon · image"
+  ]);
+  assert.equal(elements.get("gridPreviewTitle").textContent, "Только запланированное");
+  assert.equal(elements.get("gridPreviewCount").textContent, "2 материалов");
+  assert.equal(elements.get("gridDraftToggleWrap").style.display, "none");
+
+  context.gridMode = "planned";
+  new vm.Script(type + "\n" + render + "\nrenderInstagramGrid();").runInNewContext(context);
+  assert.equal(elements.get("instagramGrid").children.length, 4);
+  assert.equal(elements.get("gridPreviewTitle").textContent, "Будущий профиль");
+});
