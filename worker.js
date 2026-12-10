@@ -2519,9 +2519,14 @@ async function publishDraft(postId, env) {
     if(!published.id)throw new Error("Meta did not return the published media ID.");
     outcome="published";
     responseSummary="instagram_media_id:"+String(published.id)+(published.config_issue?":config_issue:"+String(published.config_issue):"");
-    await env.DB.prepare(
-      "UPDATE social_post_targets SET external_post_id=?,status='published',published_at=CURRENT_TIMESTAMP,error_message=NULL,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+    const markPublished=await env.DB.prepare(
+      "UPDATE social_post_targets SET external_post_id=?,status='published',published_at=CURRENT_TIMESTAMP,error_message=NULL,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=? AND status='publish_unknown' AND external_post_id IS NULL"
     ).bind(String(published.id),post.target_id,lockToken).run();
+    if(Number(markPublished.meta?.changes||0)!==1){
+      // The lease or target state changed while Meta was processing. Do not
+      // overwrite a concurrent reconciliation or report a false success.
+      throw new Error("Instagram accepted the media, but the publishing lock was no longer owned. Manual reconciliation is required.");
+    }
     await env.DB.prepare(
       "UPDATE social_posts SET status='published',published_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?"
     ).bind(postId).run();
