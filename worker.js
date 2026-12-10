@@ -89,9 +89,9 @@ async function consumeAiRequestLimit(request,env,operation){
       "THEN social_ai_request_limits.day_count+1 ELSE 1 END,"+
       "day_bucket=excluded.day_bucket,updated_at=CURRENT_TIMESTAMP "+
       "WHERE (CASE WHEN social_ai_request_limits.minute_bucket=excluded.minute_bucket "+
-      "THEN social_ai_request_limits.minute_count ELSE 0 END)<? "+
+      "THEN social_ai_request_limits.minute_count ELSE 0 END)<CAST(? AS INTEGER) "+
       "AND (CASE WHEN social_ai_request_limits.day_bucket=excluded.day_bucket "+
-      "THEN social_ai_request_limits.day_count ELSE 0 END)<? "+
+      "THEN social_ai_request_limits.day_count ELSE 0 END)<CAST(? AS INTEGER) "+
       "RETURNING minute_count,day_count"
     ).bind(key,operation,minuteBucket,dayBucket,perMinute,perDay).all();
     const row=result.results?.[0];
