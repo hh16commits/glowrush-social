@@ -1375,6 +1375,7 @@ async function generateContentIdeas(request,env){
   const body=await readAiJson(request);
   if(!body.ok)return aiRateLimitResponse(body);
   const input=body.value;
+  if(!input||typeof input!=="object"||Array.isArray(input))return json({ok:false,error:"invalid_ai_input"},400);
   const language=["ru","uz","en"].includes(input.language)?input.language:"ru";
   let product=null;
   if(input.productId){product=await getGlowRushProduct(input.productId,language);if(!product)return json({ok:false,error:"catalog_product_not_found"},404);}
