@@ -2240,7 +2240,8 @@ async function confirmReconcile(request,postId,env){
     "WHERE p.id=? AND c.platform='instagram' LIMIT 1"
   ).bind(postId).first();
   if(!post)return json({ok:false,error:"post_not_found"},404);
-  if(post.target_status!=="publish_unknown"||(post.publish_lock_token&&post.publish_lock_expires_at&&Date.parse(String(post.publish_lock_expires_at).replace(" ","T")+"Z")>Date.now())){
+  const publishLockActive=post.publish_lock_expires_at&&Date.parse(String(post.publish_lock_expires_at).replace(" ","T")+"Z")>Date.now();
+  if(post.target_status!=="publish_unknown"||(post.publish_lock_token&&publishLockActive)){
     return json({ok:false,error:"post_not_reconcilable",message:"The target is not in a stable manual-review state."},409);
   }
   if(!env.META_SYSTEM_USER_ACCESS_TOKEN)return json({ok:false,error:"meta_token_missing"},503);
@@ -2702,7 +2703,7 @@ export default {
         if (request.method === "POST" && url.pathname === "/admin/planner") return await createPlannerItem(request,env);
         const plannerItemMatch=url.pathname.match(/^\/admin\/planner\/([0-9a-f-]{36})$/i);
         const plannerConvertMatch=url.pathname.startsWith("/admin/planner/")&&url.pathname.endsWith("/convert")?url.pathname.split("/")[3]:null;
-        if(plannerConvertMatch&&/^[0-9a-f-]{36}$/i.test(plannerConvertMatch)&&request.method==="POST")return await convertPlannerItem(request,plannerConvertMatch,env);        if(plannerConvertMatch&&request.method==="POST")return await convertPlannerItem(request,plannerConvertMatch[1],env);
+        if(plannerConvertMatch&&/^[0-9a-f-]{36}$/i.test(plannerConvertMatch)&&request.method==="POST")return await convertPlannerItem(request,plannerConvertMatch,env);
         if(plannerItemMatch&&request.method==="PUT")return await updatePlannerItem(request,plannerItemMatch[1],env);
         if(plannerItemMatch&&request.method==="DELETE")return await deletePlannerItem(plannerItemMatch[1],env);
 
