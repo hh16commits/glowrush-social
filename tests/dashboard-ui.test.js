@@ -95,6 +95,18 @@ test("all visible search and filter fields expose accessible names", () => {
   assert.ok(DASHBOARD_HTML.includes('id="growthRefreshTeam" class="btn secondary" type="button" aria-label='));
 });
 
+test("admin key field identifies the current Worker and avoids saved-password autofill", () => {
+  const input = Array.from(DASHBOARD_HTML.matchAll(/<input\b[^>]*>/g))
+    .map(match => match[0])
+    .find(tag => tag.includes('id="key"'));
+  assert.ok(input, "admin key input exists");
+  assert.match(input, /name="glowrush-social-admin-api-key"/);
+  assert.match(input, /autocomplete="off"/);
+  assert.match(input, /data-lpignore="true"/);
+  assert.ok(DASHBOARD_HTML.includes("Ключ относится к текущему Worker."));
+  assert.ok(DASHBOARD_HTML.includes("Production и Preview используют разные ключи."));
+});
+
 test("Growth Hub staff name is isolated from saved login autofill", () => {
   const input = Array.from(DASHBOARD_HTML.matchAll(/<input\b[^>]*>/g))
     .map(match => match[0])
