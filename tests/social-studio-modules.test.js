@@ -459,7 +459,7 @@ test("AI caption history storage validates and writes normalized variants with a
 });
 
 test("AI caption history list returns parsed tags and bounded pagination", async () => {
-  const source=functionSource(worker,"async function listAiCaptionVariants(url,env)");
+  const source=functionSource(worker,"async function listAiCaptionVariants(url,request,env)");
   let captured=null;
   const parseRowSource=functionSource(worker,"function parseCaptionVariantRow(row)");
   const parseRowContext={JSON,Number};
@@ -475,14 +475,17 @@ test("AI caption history list returns parsed tags and bounded pagination", async
     }]})}}}}}}
   };
   const url={searchParams:new URLSearchParams("limit=200&offset=-5&favorites=1")};
-  const result=await new vm.Script(source+"\nresult=listAiCaptionVariants(url,env);").runInNewContext({...context,url});
+  const result=await new vm.Script(source+"\nresult=listAiCaptionVariants(url,request,env);").runInNewContext({...context,url,request:{}});
   const resolved=await result;
   assert.equal(resolved.status,200);
   assert.equal(resolved.body.items.length,1);
   assert.deepEqual(JSON.parse(JSON.stringify(resolved.body.items[0].hashtags)),["#GlowRush","#KBeauty"]);
   assert.equal(captured.params[0],1);
-  assert.equal(captured.params[1],51);
-  assert.equal(captured.params[2],0);
+  assert.equal(captured.params[1],1);
+  assert.equal(captured.params[2],"legacy_admin");
+  assert.equal(captured.params[3],51);
+  assert.equal(captured.params[4],0);
+  assert.match(captured.sql,/AND \(\?=1 OR created_by=\?\)/);
   assert.equal(resolved.body.hasMore,false);
 });
 
