@@ -108,3 +108,15 @@ test("Carousel and Stories publishing migration is additive and mirrored to stag
   assert.match(mainMigration, /CREATE TABLE social_planner_post_links/);
   assert.equal(stagingMigration, mainMigration);
 });
+
+test("planner status distinguishes approval, schedule, published and ambiguous outcomes", () => {
+  const list=functionSource(workerSource,"async function listPlannerItems(env)");
+  assert.match(list,/p\.approval_status AS publication_approval_status/);
+  assert.match(list,/targetStatus:row\.publication_target_status/);
+  assert.match(list,/approvalStatus:row\.publication_approval_status/);
+  const { script } = dashboard();
+  const renderer=functionSource(script,"function renderPlannerItems()");
+  assert.match(renderer,/approvalStatus===\"pending\"/);
+  assert.match(renderer,/publicationStatus===\"scheduled\"/);
+  assert.match(renderer,/targetStatus===\"publish_unknown\"/);
+});
