@@ -2344,7 +2344,7 @@ async function confirmReconcile(request,postId,env){
 async function publishDraft(postId, env) {
   const post = await env.DB.prepare(
     "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, p.approval_status, p.scheduled_at, "+
-    "t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, "+
+    "t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.published_at AS target_published_at, t.media_ids_json, "+
     "t.publish_media_state_json, t.publish_lock_expires_at, c.external_account_id, c.username, "+
     "m.id AS media_id, m.r2_key, m.mime_type, m.alt_text "+
     "FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id "+
@@ -2359,6 +2359,11 @@ async function publishDraft(postId, env) {
   if(String(post.external_account_id)!==accountId)return json({ok:false,error:"instagram_channel_account_mismatch"},409);
   if (post.approval_status && post.approval_status !== "approved") return json({ok:false,error:"approval_required",message:"Публикация ожидает согласования."},409);
   if (post.target_status === "published" || post.external_post_id) {
+    // Recover the parent status if the Worker stopped after the target was
+    // marked published but before the parent post transition was persisted.
+    await env.DB.prepare(
+      "UPDATE social_posts SET status='published',published_at=COALESCE(published_at,?),updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='published'"
+    ).bind(post.target_published_at||null,postId).run();
     return json({ ok:true,alreadyPublished:true,postId,instagramMediaId:post.external_post_id||null });
   }
   if (post.target_status === "publish_unknown") {
