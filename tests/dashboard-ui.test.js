@@ -16,7 +16,9 @@ const readStringConstant = (name, source) => {
   return JSON.parse(source.slice(valueStart, end));
 };
 const serviceWorkerSource = readStringConstant("PWA_SERVICE_WORKER", workerSource);
-const installScript = readStringConstant("PWA_INSTALL_SCRIPT", workerSource);
+const rootRouteStart = workerSource.indexOf('if (request.method === "GET" && url.pathname === "/")');
+const healthRouteStart = workerSource.indexOf('if (request.method === "GET" && url.pathname === "/health")', rootRouteStart);
+const rootRoute = workerSource.slice(rootRouteStart, healthRouteStart);
 
 const scriptStart = DASHBOARD_HTML.indexOf("<script>");
 const scriptEnd = DASHBOARD_HTML.indexOf("</script>", scriptStart);
@@ -94,10 +96,12 @@ test("all visible search and filter fields expose accessible names", () => {
 });
 
 test("PWA install prompt renders inside the header slot rather than obscuring page content", () => {
-  assert.doesNotMatch(installScript, /document\.body\.insertBefore/);
-  assert.match(installScript, /querySelector\("\.install-slot"\)/);
-  assert.match(installScript, /slot\.appendChild\(b\)/);
-  assert.match(installScript, /aria-label/);
+  assert.ok(DASHBOARD_HTML.includes('class="install-slot"'));
+  assert.doesNotMatch(rootRoute, /document\\.body\\.insertBefore/);
+  assert.match(rootRoute, /querySelector\\("\\.install-slot"\\)/);
+  assert.match(rootRoute, /slot\\.appendChild\\(b\\)/);
+  assert.match(rootRoute, /aria-label/);
   new Script(serviceWorkerSource, { filename: "pwa:service-worker" });
-  assert.match(serviceWorkerSource, /await cache\.put\(r,response\.clone\(\)\)/);
+  assert.match(serviceWorkerSource, /await cache\\.put\\(r,response\\.clone\\(\\)\\)/);
+  assert.match(serviceWorkerSource, /glowrush-social-shell-v3/);
 });
