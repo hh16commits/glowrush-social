@@ -1,4 +1,5 @@
 import { isSupportedVideoHeader } from "./video-validation.js";
+import { normalizeMetaGraphError, formatMetaGraphError } from "./meta-api-error.js";
 import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId, isValidInstagramMediaId } from "./publishing-engine.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
@@ -208,13 +209,10 @@ async function graphGet(path, token) {
   const response = await fetch(url.toString(), { headers: { accept: "application/json" } });
   const body = await response.json().catch(() => ({}));
   if (!response.ok || body.error) {
-    const err = body.error || {};
-    throw new Error(
-      "Meta Graph API request failed" +
-      (err.code ? " (code " + err.code + ")" : "") +
-      (err.error_subcode ? " / subcode " + err.error_subcode : "") +
-      (err.message ? ": " + err.message : "")
-    );
+    const metaError=normalizeMetaGraphError(body.error||{});
+    const error=new Error(formatMetaGraphError(metaError));
+    error.metaError=metaError;
+    throw error;
   }
   return body;
 }
@@ -2594,6 +2592,7 @@ export default {
           mediaStorage: Boolean(env.MEDIA),
           instagramAccountConfigured:Boolean(accountId),
           metaSystemUserTokenConfigured: Boolean(env.META_SYSTEM_USER_ACCESS_TOKEN),
+          metaApiVersion: META_API_VERSION,
           adminTokenConfigured: Boolean(env.SOCIAL_ADMIN_API_KEY || env.SOCIAL_ADMIN_TOKEN)
         };
         if(!accountId)return json({ok:false,...base,instagram:{verified:false,error:"staging_test_account_id_missing"}},503);
@@ -2615,7 +2614,11 @@ export default {
         } catch (error) {
           return json({
             ok:false, ...base,
-            instagram:{verified:false,error:error instanceof Error ? error.message : "Meta verification failed"}
+            instagram:{
+              verified:false,
+              error:error instanceof Error ? error.message : "Meta verification failed",
+              ...(error && typeof error==="object" && error.metaError ? {metaError:error.metaError} : {})
+            }
           }, 502);
         }
       }
