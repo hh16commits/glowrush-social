@@ -8,7 +8,8 @@ import {
   buildCarouselParentPayload,
   buildStoryContainerPayload,
   expectedInstagramMediaType,
-  normalizeCarouselContainerState
+  normalizeCarouselContainerState,
+  isValidInstagramMediaId
 } from "../publishing-engine.js";
 
 const id = n => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
@@ -55,6 +56,18 @@ test("builds Story containers with the current Meta caption behavior", () => {
   assert.deepEqual(buildStoryContainerPayload({mime_type:"image/jpeg"}, "https://cdn.test/story.jpg", ""), {
     media_type:"STORIES", image_url:"https://cdn.test/story.jpg"
   });
+});
+
+test("accepts real numeric Instagram media IDs for manual reconciliation", () => {
+  assert.equal(isValidInstagramMediaId("17841473206961066"), true);
+  assert.equal(isValidInstagramMediaId("12345"), true);
+  assert.equal(isValidInstagramMediaId("9".repeat(30)), true);
+  assert.equal(isValidInstagramMediaId("1234"), false);
+  assert.equal(isValidInstagramMediaId("9".repeat(31)), false);
+  assert.equal(isValidInstagramMediaId("1784147320696106x"), false);
+  assert.equal(isValidInstagramMediaId(""), false);
+  assert.equal(isValidInstagramMediaId(null), false);
+  assert.match(workerSource, /if\(!isValidInstagramMediaId\(mediaId\)\)/);
 });
 
 test("maps Graph API media types correctly for reconciliation", () => {
