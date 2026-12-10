@@ -41,6 +41,107 @@ async function digestAdminKey(value) {
 function adminContext(request) {
   return ADMIN_CONTEXT.get(request)||{id:"legacy_admin",name:"Administrator",role:"owner",actor:"admin_api"};
 }
+
+function tashkentDateKey(timestamp=Date.now()){
+  const parts=new Intl.DateTimeFormat("en-GB",{
+    timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit",day:"2-digit"
+  }).formatToParts(new Date(timestamp));
+  const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+  return values.year+"-"+values.month+"-"+values.day;
+}
+
+function secondsUntilTashkentMidnight(timestamp=Date.now()){
+  const date=tashkentDateKey(timestamp).split("-").map(Number);
+  const nextMidnightUtc=Date.UTC(date[0],date[1]-1,date[2]+1)-5*60*60*1000;
+  return Math.max(1,Math.ceil((nextMidnightUtc-timestamp)/1000));
+}
+
+async function readAiJson(request,maxBytes=8192){
+  const declared=Number(request.headers.get("Content-Length")||0);
+  if(Number.isFinite(declared)&&declared>maxBytes)return {ok:false,status:413,error:"ai_payload_too_large"};
+  let raw;
+  try{raw=await request.text()}catch{return {ok:false,status:400,error:"invalid_json"}}
+  if(new TextEncoder().encode(raw).byteLength>maxBytes)return {ok:false,status:413,error:"ai_payload_too_large"};
+  try{return {ok:true,value:JSON.parse(raw)}}catch{return {ok:false,status:400,error:"invalid_json"}}
+}
+
+async function consumeAiRequestLimit(request,env,operation){
+  const policies={
+    caption:{perMinute:5,perDay:60,accountPerDay:300},
+    translation:{perMinute:8,perDay:120,accountPerDay:300},
+    ideas:{perMinute:3,perDay:30,accountPerDay:150}
+  };
+  const policy=policies[operation];
+  if(!policy)return {ok:false,status:400,error:"ai_operation_invalid"};
+  if(!env.DB)return {ok:false,status:503,error:"ai_rate_limit_not_ready"};
+  const now=Date.now(),minuteBucket=Math.floor(now/60000),dayBucket=tashkentDateKey(now);
+  const identity=adminContext(request);
+  const actorId=String(identity.id||identity.actor||"legacy_admin").slice(0,160);
+  const bump=async(key,perMinute,perDay)=>{
+    const result=await env.DB.prepare(
+      "INSERT INTO social_ai_request_limits(actor_id,operation,minute_bucket,minute_count,day_bucket,day_count) "+
+      "VALUES(?,?,?,1,?,1) "+
+      "ON CONFLICT(actor_id,operation) DO UPDATE SET "+
+      "minute_count=CASE WHEN social_ai_request_limits.minute_bucket=excluded.minute_bucket "+
+      "THEN social_ai_request_limits.minute_count+1 ELSE 1 END,"+
+      "minute_bucket=excluded.minute_bucket,"+
+      "day_count=CASE WHEN social_ai_request_limits.day_bucket=excluded.day_bucket "+
+      "THEN social_ai_request_limits.day_count+1 ELSE 1 END,"+
+      "day_bucket=excluded.day_bucket,updated_at=CURRENT_TIMESTAMP "+
+      "WHERE (CASE WHEN social_ai_request_limits.minute_bucket=excluded.minute_bucket "+
+      "THEN social_ai_request_limits.minute_count ELSE 0 END)<? "+
+      "AND (CASE WHEN social_ai_request_limits.day_bucket=excluded.day_bucket "+
+      "THEN social_ai_request_limits.day_count ELSE 0 END)<? "+
+      "RETURNING minute_count,day_count"
+    ).bind(key,operation,minuteBucket,dayBucket,perMinute,perDay).all();
+    const row=result.results?.[0];
+    if(row)return {ok:true,minuteCount:Number(row.minute_count),dayCount:Number(row.day_count)};
+    const current=await env.DB.prepare(
+      "SELECT minute_bucket,minute_count,day_bucket,day_count "+
+      "FROM social_ai_request_limits WHERE actor_id=? AND operation=? LIMIT 1"
+    ).bind(key,operation).first();
+    const minuteBlocked=Number(current?.minute_bucket)===minuteBucket&&Number(current?.minute_count)>=perMinute;
+    const dayBlocked=current?.day_bucket===dayBucket&&Number(current?.day_count)>=perDay;
+    return {
+      ok:false,
+      minuteBlocked,
+      dayBlocked,
+      retryAfterSeconds:Math.max(
+        minuteBlocked?Math.max(1,60-Math.floor((now%60000)/1000)):0,
+        dayBlocked?secondsUntilTashkentMidnight(now):0
+      )
+    };
+  };
+  try{
+    // Apply the account-wide ceiling first so blocked requests do not consume an actor's quota.
+    const account=await bump("__account__",60,policy.accountPerDay);
+    if(!account.ok)return {ok:false,status:429,error:"ai_rate_limited",retryAfterSeconds:account.retryAfterSeconds,scope:"account"};
+    const actor=await bump(actorId,policy.perMinute,policy.perDay);
+    if(!actor.ok)return {ok:false,status:429,error:"ai_rate_limited",retryAfterSeconds:actor.retryAfterSeconds,scope:"actor"};
+    return {ok:true,remainingPerMinute:Math.max(0,policy.perMinute-actor.minuteCount),remainingToday:Math.max(0,policy.perDay-actor.dayCount)};
+  }catch(_error){
+    return {ok:false,status:503,error:"ai_rate_limit_not_ready"};
+  }
+}
+
+function aiRateLimitResponse(result){
+  if(result.ok)return null;
+  if(result.error==="ai_rate_limited"){
+    return json({
+      ok:false,error:result.error,
+      message:"Достигнут лимит AI-запросов. Повторите попытку позже.",
+      retryAfterSeconds:result.retryAfterSeconds
+    },429);
+  }
+  if(result.error==="ai_payload_too_large"){
+    return json({ok:false,error:result.error,message:"Слишком большой запрос. Максимальный размер — 8 КБ."},413);
+  }
+  if(result.error==="invalid_json")return json({ok:false,error:result.error},400);
+  if(result.error==="ai_rate_limit_not_ready"){
+    return json({ok:false,error:result.error,message:"Таблица лимитов AI ещё не применена в этой среде. Обратитесь к администратору."},503);
+  }
+  return json({ok:false,error:result.error||"ai_request_failed"},result.status||400);
+}
 async function isAuthorized(request, env) {
   const auth=request.headers.get("Authorization")||"";
   if(!auth.startsWith("Bearer "))return false;
@@ -523,8 +624,9 @@ async function getGlowRushProduct(productId,locale="ru"){
 }
 
 async function generateCaption(request,env){
-  let input;
-  try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const body=await readAiJson(request);
+  if(!body.ok)return aiRateLimitResponse(body);
+  let input=body.value;
   let catalogProduct=null;
   if(input&&typeof input.productId==="string"){
     catalogProduct=await getGlowRushProduct(input.productId,input.language||"ru");
@@ -547,6 +649,8 @@ async function generateCaption(request,env){
   if(!env.AI||typeof env.AI.run!=="function"){
     return json({ok:false,error:"ai_binding_missing",message:"Workers AI не подключён к этой среде."},503);
   }
+  const rate=await consumeAiRequestLimit(request,env,"caption");
+  const rateResponse=aiRateLimitResponse(rate);if(rateResponse)return rateResponse;
   try{
     const result=await env.AI.run("@cf/zai-org/glm-4.7-flash",{
       messages:buildCaptionMessages(normalized.value),
@@ -578,8 +682,9 @@ async function generateCaption(request,env){
 }
 
 async function translateCaption(request,env){
-  let input;
-  try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const body=await readAiJson(request);
+  if(!body.ok)return aiRateLimitResponse(body);
+  const input=body.value;
   const normalized=normalizeCaptionTranslationRequest(input);
   if(!normalized.ok){
     const messages={
@@ -596,6 +701,8 @@ async function translateCaption(request,env){
   if(!env.AI||typeof env.AI.run!=="function"){
     return json({ok:false,error:"ai_binding_missing",message:"Workers AI не подключён к этой среде."},503);
   }
+  const rate=await consumeAiRequestLimit(request,env,"translation");
+  const rateResponse=aiRateLimitResponse(rate);if(rateResponse)return rateResponse;
   try{
     const result=await env.AI.run("@cf/zai-org/glm-4.7-flash",{
       messages:buildCaptionTranslationMessages(normalized.value),
@@ -1265,7 +1372,9 @@ async function recyclePost(request,sourcePostId,env){
 }
 
 async function generateContentIdeas(request,env){
-  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const body=await readAiJson(request);
+  if(!body.ok)return aiRateLimitResponse(body);
+  const input=body.value;
   const language=["ru","uz","en"].includes(input.language)?input.language:"ru";
   let product=null;
   if(input.productId){product=await getGlowRushProduct(input.productId,language);if(!product)return json({ok:false,error:"catalog_product_not_found"},404);}
@@ -1276,6 +1385,8 @@ async function generateContentIdeas(request,env){
   const seasonalContext=String(input.seasonalContext||"").trim().slice(0,200);
   if(!productName)return json({ok:false,error:"product_name_required"},400);
   if(!env.AI||typeof env.AI.run!=="function")return json({ok:false,error:"ai_binding_missing"},503);
+  const rate=await consumeAiRequestLimit(request,env,"ideas");
+  const rateResponse=aiRateLimitResponse(rate);if(rateResponse)return rateResponse;
   try{
     const output=await env.AI.run("@cf/zai-org/glm-4.7-flash",{messages:buildContentIdeasMessages({productName,productFacts,audience,campaignGoal,seasonalContext,language}),max_completion_tokens:1200,temperature:0.7,stream:false});
     const parsed=normalizeContentIdeas(output);if(!parsed.ok)return json({ok:false,error:parsed.error},502);
