@@ -172,3 +172,96 @@ test("requested CTA is retained when a model omits the separate CTA field", () =
   assert.equal(result.value.style, "professional");
   assert.equal(result.value.length, "long");
 });
+
+
+test("caption translation validates source and target language and field sizes", () => {
+  assert.equal(normalizeCaptionTranslationRequest(null).error, "invalid_translation_input");
+  assert.equal(normalizeCaptionTranslationRequest({caption:"",targetLanguage:"uz"}).error, "translation_caption_required");
+  assert.equal(normalizeCaptionTranslationRequest({caption:"Text",targetLanguage:"de"}).error, "translation_target_language_invalid");
+  assert.equal(normalizeCaptionTranslationRequest({caption:"Text",sourceLanguage:"ru",targetLanguage:"ru"}).error, "translation_language_unchanged");
+  assert.equal(normalizeCaptionTranslationRequest({caption:"x".repeat(2201),targetLanguage:"en"}).error, "translation_caption_too_long");
+  assert.equal(normalizeCaptionTranslationRequest({caption:"Text",cta:"x".repeat(161),targetLanguage:"en"}).error, "translation_cta_too_long");
+  const valid = normalizeCaptionTranslationRequest({
+    caption:"GlowRush serum for everyday care.",
+    cta:"Explore the product",
+    storyOverlay:"Discover GlowRush",
+    productName:"GlowRush Serum",
+    sourceLanguage:"en",
+    targetLanguage:"uz",
+    hashtags:["#GlowRush","#KBeauty"]
+  });
+  assert.equal(valid.ok,true);
+  assert.equal(valid.value.targetLanguageName,"Uzbek in Latin script");
+  assert.deepEqual(valid.value.hashtags,["#GlowRush","#KBeauty"]);
+});
+
+test("translation prompt preserves brand/product names and forbids adding claims or offers", () => {
+  const input=normalizeCaptionTranslationRequest({
+    caption:"Medicube Collagen Night Wrapping Mask — lightweight texture.",
+    cta:"Write to us in Direct",
+    storyOverlay:"Discover GlowRush",
+    productName:"Medicube Collagen Night Wrapping Mask",
+    sourceLanguage:"en",
+    targetLanguage:"ru"
+  }).value;
+  const messages=buildCaptionTranslationMessages(input);
+  assert.equal(messages.length,2);
+  assert.match(messages[0].content,/Translate only the text that is provided/);
+  assert.match(messages[0].content,/Do not add ingredients, benefits, medical or clinical claims/);
+  assert.match(messages[0].content,/product names, brand names/);
+  assert.match(messages[0].content,/valid JSON object/);
+  assert.match(messages[1].content,/Medicube Collagen Night Wrapping Mask/);
+  assert.match(messages[1].content,/Write to us in Direct/);
+});
+
+test("translation output requires separate translated CTA and Story overlay fields", () => {
+  const input=normalizeCaptionTranslationRequest({
+    caption:"Original caption",
+    cta:"Original CTA",
+    storyOverlay:"Original overlay",
+    sourceLanguage:"en",
+    targetLanguage:"ru",
+    hashtags:["#GlowRush","#KBeauty"]
+  }).value;
+  const result=normalizeCaptionTranslationOutput({
+    response:JSON.stringify({
+      caption:"Переведённая подпись",
+      cta:"Напишите нам в Direct",
+      storyOverlay:"Откройте GlowRush"
+    })
+  },input);
+  assert.equal(result.ok,true);
+  assert.equal(result.value.language,"ru");
+  assert.equal(result.value.sourceLanguage,"en");
+  assert.deepEqual(result.value.hashtags,["#GlowRush","#KBeauty"]);
+  assert.equal(normalizeCaptionTranslationOutput({response:'{"caption":"Only caption"}'},input).error,"translated_cta_missing");
+  assert.equal(normalizeCaptionTranslationOutput({response:"not json"},input).error,"invalid_translation_response");
+});
+
+test("saved AI caption variants validate content and normalize metadata", () => {
+  assert.equal(normalizeCaptionVariantRequest(null).error,"invalid_caption_variant");
+  assert.equal(normalizeCaptionVariantRequest({language:"ru",caption:""}).error,"caption_variant_caption_invalid");
+  assert.equal(normalizeCaptionVariantRequest({language:"de",caption:"Some text"}).error,"caption_variant_language_invalid");
+  assert.equal(normalizeCaptionVariantRequest({language:"ru",caption:"x".repeat(2201)}).error,"caption_variant_caption_invalid");
+  const result=normalizeCaptionVariantRequest({
+    productName:" GlowRush Serum ",
+    language:"ru",
+    format:"reel",
+    style:"beauty_expert",
+    length:"long",
+    caption:" A verified caption ",
+    cta:" Ask us for details ",
+    hashtags:["#GlowRush","#KBeauty","#kbeauty"],
+    storyOverlay:"Overlay",
+    variantType:"translated",
+    sourceLanguage:"en",
+    isFavorite:true
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.value.productName,"GlowRush Serum");
+  assert.equal(result.value.caption,"A verified caption");
+  assert.deepEqual(result.value.hashtags,["#GlowRush","#KBeauty"]);
+  assert.equal(result.value.variantType,"translated");
+  assert.equal(result.value.sourceLanguage,"en");
+  assert.equal(result.value.isFavorite,true);
+});
