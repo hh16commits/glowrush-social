@@ -776,6 +776,7 @@ function parseCaptionVariantRow(row){
     sourceLanguage:row.source_language||null,
     isFavorite:Number(row.is_favorite)===1,
     actorName:row.actor_name||"Administrator",
+    canManage:Number(row.can_manage)===1,
     createdAt:row.created_at,
     updatedAt:row.updated_at
   };
@@ -790,9 +791,10 @@ async function listAiCaptionVariants(url,request,env){
   const identity=adminContext(request);
   const canViewAll=["owner","admin","approver","viewer"].includes(identity.role);
   const createdBy=identity.id||"legacy_admin";
+  const canManageAll=["owner","admin"].includes(identity.role);
   try{
     const result=await env.DB.prepare(
-      "SELECT id,product_name,language,format,style,length,caption,cta,hashtags_json,story_overlay,"+
+      "SELECT id,created_by,product_name,language,format,style,length,caption,cta,hashtags_json,story_overlay,"+
       "variant_type,source_language,is_favorite,actor_name,created_at,updated_at "+
       "FROM social_ai_caption_variants WHERE (?=0 OR is_favorite=1) "+
       "AND (?=1 OR created_by=?) "+
@@ -800,7 +802,10 @@ async function listAiCaptionVariants(url,request,env){
     ).bind(favoritesOnly?1:0,canViewAll?1:0,createdBy,limit+1,offset).all();
     const rows=result.results||[];
     const hasMore=rows.length>limit;
-    return json({ok:true,items:rows.slice(0,limit).map(parseCaptionVariantRow),limit,offset,hasMore});
+    const items=rows.slice(0,limit).map(row=>parseCaptionVariantRow({
+      ...row,can_manage:canManageAll||row.created_by===createdBy?1:0
+    }));
+    return json({ok:true,items,limit,offset,hasMore});
   }catch(_error){
     return json({ok:false,error:"ai_history_not_ready",message:"Хранилище AI History доступно после применения staging-миграции 0007 к тестовой D1."},503);
   }
@@ -830,7 +835,7 @@ async function saveAiCaptionVariant(request,env){
       summary:"Сохранён вариант AI-подписи",
       metadata:{language:value.language,style:value.style,length:value.length,variantType:value.variantType}
     });
-    return json({ok:true,item:{id,...value,actorName:identity.name||"Administrator",createdAt:new Date().toISOString()}},201);
+    return json({ok:true,item:{id,...value,canManage:true,actorName:identity.name||"Administrator",createdAt:new Date().toISOString()}},201);
   }catch(_error){
     return json({ok:false,error:"ai_history_not_ready",message:"Хранилище AI History доступно после применения staging-миграции 0007 к тестовой D1."},503);
   }
