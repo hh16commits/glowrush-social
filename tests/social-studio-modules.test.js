@@ -117,3 +117,26 @@ test("Grid Preview does not accept non-HTTPS media URLs", () => {
   );
   assert.equal(result.thumbnailUrl, null);
 });
+
+test("Media Library exposes date filters, sorting, accessible grid/list views and responsive layout", () => {
+  const { html, script } = dashboard();
+  for (const id of ["mediaUploadedFrom","mediaUploadedTo","mediaSort","mediaGridMode","mediaListMode"]) {
+    assert.ok(html.includes('id="' + id + '"'), "missing media control: " + id);
+  }
+  assert.ok(html.includes('aria-label="Медиа загружено начиная с даты"'));
+  assert.ok(html.includes('aria-label="Медиа загружено по дату"'));
+  assert.ok(html.includes('role="group" aria-label="Вид медиатеки"'));
+  assert.ok(html.includes(".media-grid.list-view"));
+  assert.ok(html.includes("@media(max-width:720px)"));
+  assert.ok(script.includes('params.set("from",fromDate)'));
+  assert.ok(script.includes('params.set("to",toDate)'));
+  assert.ok(script.includes('params.set("sort",$("mediaSort").value||"newest")'));
+  assert.ok(script.includes('mediaViewMode==="list"'));
+});
+
+test("Publishing notifications provide a deep link to the matching post", () => {
+  const { script } = dashboard();
+  assert.ok(script.includes("function openNotificationEntity(item)"));
+  assert.ok(script.includes('item.entity_type==="post"&&item.entity_id'));
+  assert.ok(script.includes('row.dataset.postId=post.id'));
+});
