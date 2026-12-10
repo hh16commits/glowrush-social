@@ -479,7 +479,7 @@ test("AI caption history list returns parsed tags and bounded pagination", async
     json:(body,status=200)=>({body,status}),
     env:{DB:{prepare(sql){return {bind(...params){captured={sql,params};return {all:async()=>({results:[{
       id:"saved-1",product_name:"GlowRush Serum",language:"ru",format:"feed",style:"friendly",length:"short",
-      caption:"Saved copy",cta:"Learn more",hashtags_json:'["#GlowRush","#KBeauty"]',
+      created_by:"editor-7",caption:"Saved copy",cta:"Learn more",hashtags_json:'["#GlowRush","#KBeauty"]',
       story_overlay:"",variant_type:"generated",source_language:null,is_favorite:1,actor_name:"Editor",
       created_at:"2026-12-10 08:00:00",updated_at:"2026-12-10 08:00:00"
     }]})}}}}}}
@@ -490,6 +490,7 @@ test("AI caption history list returns parsed tags and bounded pagination", async
   assert.equal(resolved.status,200);
   assert.equal(resolved.body.items.length,1);
   assert.deepEqual(JSON.parse(JSON.stringify(resolved.body.items[0].hashtags)),["#GlowRush","#KBeauty"]);
+  assert.equal(resolved.body.items[0].canManage,true);
   assert.equal(captured.params[0],1);
   assert.equal(captured.params[1],0);
   assert.equal(captured.params[2],"editor-7");
@@ -703,4 +704,23 @@ test("AI history migrations 0007 and 0008 are mirrored and additive", () => {
   assert.match(migration,/CREATE TABLE social_ai_request_limits/);
   assert.match(migration,/PRIMARY KEY\(actor_id, operation\)/);
   assert.match(migration,/CHECK\(operation IN \('caption','translation','ideas'\)\)/);
+});
+
+test("AI history UI hides favorite and delete controls for read-only roles", () => {
+  const { script } = dashboard();
+  const renderer=functionSource(script,"function renderAiCaptionHistory()");
+  assert.match(renderer,/if\(item\.canManage\)/);
+  assert.match(renderer,/actions\.append\(open\)/);
+  assert.match(renderer,/toggleAiCaptionFavorite\(item\)/);
+  assert.match(renderer,/deleteAiCaptionHistoryItem\(item\)/);
+  assert.match(worker,/can_manage:canManageAll\|\|row\.created_by===createdBy\?1:0/);
+  assert.match(worker,/const canManageAll=\[\"owner\",\"admin\"\]\.includes\(identity\.role\)/);
+});
+
+test("AI history list allows owner/admin to manage all rows but keeps approver/viewer read-only", () => {
+  const source=functionSource(worker,"async function listAiCaptionVariants(url,request,env)");
+  assert.match(source,/const canViewAll=\[\"owner\",\"admin\",\"approver\",\"viewer\"\]\.includes\(identity\.role\)/);
+  assert.match(source,/const canManageAll=\[\"owner\",\"admin\"\]\.includes\(identity\.role\)/);
+  assert.match(source,/created_by===createdBy\?1:0/);
+  assert.match(source,/AND \(\?=1 OR created_by=\?\)/);
 });
