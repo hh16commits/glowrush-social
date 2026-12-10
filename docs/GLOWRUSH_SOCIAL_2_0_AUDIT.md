@@ -167,3 +167,41 @@ This correction is merged in `main` at `668a106d0a29e9e3756f00f84112ed27e08073f9
 - [ ] Exercise Feed, Reels, Carousel and Story against the dedicated test account.
 - [ ] Exercise controlled `publish_unknown` reconciliation without retrying an uncertain publication.
 - [ ] Verify Production Analytics 7/30/90 and Production owner login separately; no Production deployment was made.
+
+---
+
+## Follow-up audit — 2026-12-10 23:36 UTC+5
+
+Reviewed current `main` after PR #23 and Production Worker version #40 rollout.
+
+### Current repository and CI state
+
+- Main commit: `f049d1e4d6513f0824e24cfb0f4f9710ab7ab05343e0151c95c9f5c91860f3b6`.
+- Main push CI run #625 completed successfully.
+- PR #24 adds inline CSS structure validation to the existing dashboard script parser. Its CI run #626 completed successfully (`npm run check` and `npm test`).
+- PR #24 is still a draft and has not been merged.
+- The validation checks CSS brace balance while respecting comments, quoted strings and escapes. It does not replace a real browser layout test.
+
+### Confirmed code-review observations
+
+- Dashboard rendering uses DOM APIs and `textContent`; a source scan found no `innerHTML`, `insertAdjacentHTML`, `eval()`, `new Function()` or `document.write()` sinks in `dashboard-ui.js`. This is a positive source-level observation, not a complete XSS assessment.
+- All `/admin/*` routes pass through `requireAdmin()` and role authorization before route dispatch. The owner key is compared using SHA-256 digests and a constant-time byte comparison; staff keys are stored as SHA-256 hashes.
+- The public `/health` route performs live Meta account/profile and publishing-limit reads. It is not an authenticated dashboard acceptance test and can fail independently of application rendering.
+- `/media/{uuid}` is intentionally readable without admin authentication so Meta can fetch media during publishing. Treat media UUIDs as public-access identifiers; do not store confidential assets in this media library.
+- Staging configuration has separate D1/R2 resources and a staging account-ID guard. The staging Cron is configured every minute; this is distinct from the older baseline note that described no Cron trigger and should be treated as a documentation/configuration discrepancy.
+- Video validation confirms the MP4/MOV container signature and multipart byte sizes, not full codec, duration, resolution, frame-rate or rotation compatibility.
+
+### Acceptance blockers still open
+
+1. Owner login in Production has not been verified in an authenticated browser session. Do not request or paste the owner key into chat; enter it locally in the dashboard.
+2. Staging does not have dedicated admin and Meta test credentials. Do not copy Production credentials into Staging.
+3. Analytics periods and metric cards have not been fully verified against live Instagram Insights in the browser.
+4. Feed/Reel, Carousel, Story publishing and manual `publish_unknown` reconciliation still require a dedicated test account and controlled end-to-end acceptance.
+5. Browser-based responsive, keyboard, touch and visual regression tests are not part of the current CI workflow.
+6. No full media codec validation is implemented; UI copy must not imply that container-signature validation guarantees Instagram compatibility.
+
+### Safety
+
+- Production Worker version #40 remains the deployed version recorded for this audit cycle; no deployment was performed by this follow-up.
+- No D1 data, R2 objects, secret values, Meta account settings or Instagram posts were changed.
+- PR #24 is a CI-hardening slice only, not a declaration that the full application has passed acceptance.
