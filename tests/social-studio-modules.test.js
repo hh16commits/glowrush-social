@@ -203,8 +203,8 @@ test("Instagram Grid scheduled-only mode excludes drafts and current posts", () 
     gridIncludeDrafts: true,
     gridCurrent: [{ id:"current", caption:"current-post", editable:true, status:"published" }],
     gridScheduled: [
-      { id:"scheduled-late", caption:"scheduled-late", editable:true, status:"scheduled", scheduledAt:"2026-12-20T10:00:00.000Z" },
-      { id:"scheduled-soon", caption:"scheduled-soon", editable:true, status:"scheduled", scheduledAt:"2026-12-18T10:00:00.000Z" }
+      { id:"scheduled-late", caption:"scheduled-late", editable:true, status:"scheduled", postType:"image", scheduledAt:"2026-12-20T10:00:00.000Z" },
+      { id:"scheduled-soon", caption:"scheduled-soon", editable:true, status:"scheduled", postType:"image", scheduledAt:"2026-12-18T10:00:00.000Z" }
     ],
     gridDrafts: [{ id:"draft", caption:"draft-post", editable:true, status:"draft", createdAt:"2026-12-19T10:00:00.000Z" }],
     gridTypeLabel: item => vm.runInNewContext("gridTypeLabel(" + JSON.stringify(item) + ")", { String }),
