@@ -77,10 +77,22 @@ async function consumeAiRequestLimit(request,env,operation){
   const now=Date.now(),minuteBucket=Math.floor(now/60000),dayBucket=tashkentDateKey(now);
   const identity=adminContext(request);
   const actorId=String(identity.id||identity.actor||"legacy_admin").slice(0,160);
-  const bump=async(key,perMinute,perDay)=>{
+  try{
+    // One D1 statement reserves both the team and actor budget or reserves neither.
+    // This prevents rejected actor requests from consuming the shared account allowance.
     const result=await env.DB.prepare(
+      "WITH limits(actor_id,operation,minute_bucket,day_bucket,max_minute,max_day) AS ("+
+        "VALUES(?,?,?,?,?,?),(?,?,?,?,?,?)"+
+      "), allowed AS ("+
+        "SELECT CASE WHEN EXISTS ("+
+          "SELECT 1 FROM limits l LEFT JOIN social_ai_request_limits current "+
+          "ON current.actor_id=l.actor_id AND current.operation=l.operation "+
+          "WHERE (CASE WHEN current.minute_bucket=l.minute_bucket THEN current.minute_count ELSE 0 END)>=l.max_minute "+
+          "OR (CASE WHEN current.day_bucket=l.day_bucket THEN current.day_count ELSE 0 END)>=l.max_day"+
+        ") THEN 0 ELSE 1 END AS ok"+
+      ") "+
       "INSERT INTO social_ai_request_limits(actor_id,operation,minute_bucket,minute_count,day_bucket,day_count) "+
-      "VALUES(?,?,?,1,?,1) "+
+      "SELECT l.actor_id,l.operation,l.minute_bucket,1,l.day_bucket,1 FROM limits l,allowed WHERE allowed.ok=1 "+
       "ON CONFLICT(actor_id,operation) DO UPDATE SET "+
       "minute_count=CASE WHEN social_ai_request_limits.minute_bucket=excluded.minute_bucket "+
       "THEN social_ai_request_limits.minute_count+1 ELSE 1 END,"+
@@ -89,36 +101,46 @@ async function consumeAiRequestLimit(request,env,operation){
       "THEN social_ai_request_limits.day_count+1 ELSE 1 END,"+
       "day_bucket=excluded.day_bucket,updated_at=CURRENT_TIMESTAMP "+
       "WHERE (CASE WHEN social_ai_request_limits.minute_bucket=excluded.minute_bucket "+
-      "THEN social_ai_request_limits.minute_count ELSE 0 END)<CAST(? AS INTEGER) "+
-      "AND (CASE WHEN social_ai_request_limits.day_bucket=excluded.day_bucket "+
-      "THEN social_ai_request_limits.day_count ELSE 0 END)<CAST(? AS INTEGER) "+
-      "RETURNING minute_count,day_count"
-    ).bind(key,operation,minuteBucket,dayBucket,perMinute,perDay).all();
-    const row=result.results?.[0];
-    if(row)return {ok:true,minuteCount:Number(row.minute_count),dayCount:Number(row.day_count)};
+      "THEN social_ai_request_limits.minute_count ELSE 0 END)<("+
+        "SELECT max_minute FROM limits WHERE actor_id=excluded.actor_id"+
+      ") AND (CASE WHEN social_ai_request_limits.day_bucket=excluded.day_bucket "+
+      "THEN social_ai_request_limits.day_count ELSE 0 END)<("+
+        "SELECT max_day FROM limits WHERE actor_id=excluded.actor_id"+
+      ") RETURNING actor_id,minute_count,day_count"
+    ).bind(
+      "__account__",operation,minuteBucket,dayBucket,60,policy.accountPerDay,
+      actorId,operation,minuteBucket,dayBucket,policy.perMinute,policy.perDay
+    ).all();
+    const rows=result.results||[];
+    if(rows.length===2){
+      const actor=rows.find(row=>row.actor_id===actorId);
+      return {
+        ok:true,
+        remainingPerMinute:Math.max(0,policy.perMinute-Number(actor.minute_count)),
+        remainingToday:Math.max(0,policy.perDay-Number(actor.day_count))
+      };
+    }
     const current=await env.DB.prepare(
-      "SELECT minute_bucket,minute_count,day_bucket,day_count "+
-      "FROM social_ai_request_limits WHERE actor_id=? AND operation=? LIMIT 1"
-    ).bind(key,operation).first();
-    const minuteBlocked=Number(current?.minute_bucket)===minuteBucket&&Number(current?.minute_count)>=perMinute;
-    const dayBlocked=current?.day_bucket===dayBucket&&Number(current?.day_count)>=perDay;
-    return {
-      ok:false,
-      minuteBlocked,
-      dayBlocked,
-      retryAfterSeconds:Math.max(
-        minuteBlocked?Math.max(1,60-Math.floor((now%60000)/1000)):0,
-        dayBlocked?secondsUntilTashkentMidnight(now):0
-      )
+      "SELECT actor_id,minute_bucket,minute_count,day_bucket,day_count "+
+      "FROM social_ai_request_limits WHERE operation=? AND actor_id IN (?,?)"
+    ).bind(operation,"__account__",actorId).all();
+    const entries=new Map((current.results||[]).map(row=>[row.actor_id,row]));
+    const blocked=(row,perMinute,perDay)=>{
+      const minuteBlocked=Number(row?.minute_bucket)===minuteBucket&&Number(row?.minute_count)>=perMinute;
+      const dayBlocked=row?.day_bucket===dayBucket&&Number(row?.day_count)>=perDay;
+      return {
+        blocked:minuteBlocked||dayBlocked,
+        retryAfterSeconds:Math.max(
+          minuteBlocked?Math.max(1,60-Math.floor((now%60000)/1000)):0,
+          dayBlocked?secondsUntilTashkentMidnight(now):0
+        )
+      };
     };
-  };
-  try{
-    // Apply the account-wide ceiling first so blocked requests do not consume an actor's quota.
-    const account=await bump("__account__",60,policy.accountPerDay);
-    if(!account.ok)return {ok:false,status:429,error:"ai_rate_limited",retryAfterSeconds:account.retryAfterSeconds,scope:"account"};
-    const actor=await bump(actorId,policy.perMinute,policy.perDay);
-    if(!actor.ok)return {ok:false,status:429,error:"ai_rate_limited",retryAfterSeconds:actor.retryAfterSeconds,scope:"actor"};
-    return {ok:true,remainingPerMinute:Math.max(0,policy.perMinute-actor.minuteCount),remainingToday:Math.max(0,policy.perDay-actor.dayCount)};
+    const account=blocked(entries.get("__account__"),60,policy.accountPerDay);
+    if(account.blocked)return {ok:false,status:429,error:"ai_rate_limited",retryAfterSeconds:account.retryAfterSeconds,scope:"account"};
+    const actor=blocked(entries.get(actorId),policy.perMinute,policy.perDay);
+    if(actor.blocked)return {ok:false,status:429,error:"ai_rate_limited",retryAfterSeconds:actor.retryAfterSeconds,scope:"actor"};
+    return {ok:false,status:503,error:"ai_rate_limit_conflict"};
   }catch(_error){
     return {ok:false,status:503,error:"ai_rate_limit_not_ready"};
   }
