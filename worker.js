@@ -565,6 +565,7 @@ async function getInstagramAnalytics(url, env) {
       snapshotError: snapshotWrite.error
     },
     comparison: {
+      currentRange:{since,until},
       previousRange,
       metrics:comparisonMetrics,
       errors:{
