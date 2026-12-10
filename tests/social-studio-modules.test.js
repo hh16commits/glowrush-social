@@ -472,7 +472,7 @@ test("AI caption history list returns parsed tags and bounded pagination", async
       caption:"Saved copy",cta:"Learn more",hashtags_json:'["#GlowRush","#KBeauty"]',
       story_overlay:"",variant_type:"generated",source_language:null,is_favorite:1,actor_name:"Editor",
       created_at:"2026-12-10 08:00:00",updated_at:"2026-12-10 08:00:00"
-    }]})}}}}}
+    }]})}}}}}}
   };
   const url={searchParams:new URLSearchParams("limit=200&offset=-5&favorites=1")};
   const result=await new vm.Script(source+"\nresult=listAiCaptionVariants(url,env);").runInNewContext({...context,url});
