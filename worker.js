@@ -652,19 +652,23 @@ function parseCaptionVariantRow(row){
   };
 }
 
-async function listAiCaptionVariants(url,env){
+async function listAiCaptionVariants(url,request,env){
   const rawLimit=Number(url.searchParams.get("limit")||30);
   const rawOffset=Number(url.searchParams.get("offset")||0);
   const limit=Number.isInteger(rawLimit)?Math.max(1,Math.min(50,rawLimit)):30;
   const offset=Number.isInteger(rawOffset)?Math.max(0,Math.min(10000,rawOffset)):0;
   const favoritesOnly=url.searchParams.get("favorites")==="1";
+  const identity=adminContext(request);
+  const canViewAll=["owner","admin","approver","viewer"].includes(identity.role);
+  const createdBy=identity.id||"legacy_admin";
   try{
     const result=await env.DB.prepare(
       "SELECT id,product_name,language,format,style,length,caption,cta,hashtags_json,story_overlay,"+
       "variant_type,source_language,is_favorite,actor_name,created_at,updated_at "+
       "FROM social_ai_caption_variants WHERE (?=0 OR is_favorite=1) "+
+      "AND (?=1 OR created_by=?) "+
       "ORDER BY is_favorite DESC,created_at DESC,id DESC LIMIT ? OFFSET ?"
-    ).bind(favoritesOnly?1:0,limit+1,offset).all();
+    ).bind(favoritesOnly?1:0,canViewAll?1:0,createdBy,limit+1,offset).all();
     const rows=result.results||[];
     const hasMore=rows.length>limit;
     return json({ok:true,items:rows.slice(0,limit).map(parseCaptionVariantRow),limit,offset,hasMore});
@@ -2270,7 +2274,7 @@ export default {
           return await generateCaption(request,env);
         }
         if(request.method==="POST"&&url.pathname==="/admin/ai/translate")return await translateCaption(request,env);
-        if(request.method==="GET"&&url.pathname==="/admin/ai/captions")return await listAiCaptionVariants(url,env);
+        if(request.method==="GET"&&url.pathname==="/admin/ai/captions")return await listAiCaptionVariants(url,request,env);
         if(request.method==="POST"&&url.pathname==="/admin/ai/captions")return await saveAiCaptionVariant(request,env);
         const aiCaptionVariantMatch=url.pathname.match(/^\/admin\/ai\/captions\/([0-9a-f-]{36})$/i);
         if(aiCaptionVariantMatch&&request.method==="PUT")return await updateAiCaptionVariant(request,aiCaptionVariantMatch[1],env);
