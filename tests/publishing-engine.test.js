@@ -76,9 +76,7 @@ test("persists ordered carousel children and refuses to reuse state for changed 
   assert.equal(normalizeCarouselContainerState("{broken", ids).error, "publish_media_state_invalid");
 });
 
-import { readFileSync } from "node:fs";
-
-const workerSource = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+const mainMigration = readFileSync(new URL("../db/migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
 const mainMigration = readFileSync(new URL("../db/migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
 const stagingMigration = readFileSync(new URL("../db/staging-migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
 
