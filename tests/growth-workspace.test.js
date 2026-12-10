@@ -240,3 +240,10 @@ test("AI translation and saved caption history follow editor/viewer role permiss
     assert.equal(canAccessAdminRoute(role,method,path),expected,role+" "+method+" "+path);
   }
 });
+
+test("editors can convert Carousel and Story plans only into approval drafts", () => {
+  const id = "123e4567-e89b-12d3-a456-426614174000";
+  assert.equal(canAccessAdminRoute("editor", "POST", "/admin/planner/" + id + "/convert"), true);
+  assert.equal(canAccessAdminRoute("editor", "POST", "/admin/posts/" + id + "/publish"), false);
+  assert.equal(canAccessAdminRoute("viewer", "POST", "/admin/planner/" + id + "/convert"), false);
+});
