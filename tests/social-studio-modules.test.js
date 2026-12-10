@@ -140,3 +140,15 @@ test("Publishing notifications provide a deep link to the matching post", () => 
   assert.ok(script.includes('item.entity_type==="post"&&item.entity_id'));
   assert.ok(script.includes('row.dataset.postId=post.id'));
 });
+
+test("Calendar exposes responsive status/type filters and conflict feedback styles", () => {
+  const { html, script } = dashboard();
+  assert.ok(html.includes('id="calendarStatusFilter"'));
+  assert.ok(html.includes('id="calendarTypeFilter"'));
+  assert.ok(html.includes('aria-label="Фильтр календаря по статусу"'));
+  assert.ok(html.includes('aria-label="Фильтр календаря по типу контента"'));
+  assert.ok(html.includes(".calendar-filter-toolbar"));
+  assert.ok(html.includes(".calendar-time-slot.conflict"));
+  assert.ok(script.includes('calendarStatusFilter").onchange=renderCalendar'));
+  assert.ok(script.includes('calendarTypeFilter").onchange=renderCalendar'));
+});
