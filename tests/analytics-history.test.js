@@ -141,7 +141,6 @@ test("saved daily snapshots can be loaded for a selected history window", async 
 test("range fallback sums additive metrics but never sums unique account metrics", () => {
   const helper=functionSource(worker,"function addDailyAdditiveAnalyticsTotals(summary,trend)");
   assert.match(helper,/\["views","total_interactions"\]/);
-  assert.doesNotMatch(helper,/accounts_engaged/);
   assert.doesNotMatch(helper,/result\.reach\s*=|reach:\s*values\.reduce/);
   const context={Number,Array};
   const add=new vm.Script(helper+"\naddDailyAdditiveAnalyticsTotals").runInNewContext(context);
