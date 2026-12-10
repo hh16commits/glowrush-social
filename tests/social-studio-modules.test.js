@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import vm from "node:vm";
 
 import { DASHBOARD_HTML } from "../dashboard-ui.js";
+import { normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "../caption-assistant.js";
 const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
 
 function quotedLiteral(source, start) {
@@ -370,4 +371,149 @@ test("AI Caption result keeps CTA, language, style and length structured and edi
   assert.ok(script.includes('cta:parsed.value.cta') || worker.includes('cta:parsed.value.cta'));
   assert.ok(worker.includes('style:normalized.value.style'));
   assert.ok(worker.includes('length:normalized.value.length'));
+});
+
+test("Worker exposes authenticated translation and saved AI caption history endpoints", () => {
+  assert.match(worker,/url\.pathname===\"\/admin\/ai\/translate\"/);
+  assert.match(worker,/url\.pathname===\"\/admin\/ai\/captions\"/);
+  assert.match(worker,/async function translateCaption\(request,env\)/);
+  assert.match(worker,/async function listAiCaptionVariants\(url,env\)/);
+  assert.match(worker,/async function saveAiCaptionVariant\(request,env\)/);
+  assert.match(worker,/async function updateAiCaptionVariant\(request,id,env\)/);
+  assert.match(worker,/async function deleteAiCaptionVariant\(id,request,env\)/);
+  assert.match(worker,/social_ai_caption_variants/);
+  assert.match(worker,/normalizeCaptionVariantRequest/);
+});
+
+test("AI translation Worker calls the existing Workers AI binding and returns separate translated fields", async () => {
+  const source=functionSource(worker,"async function translateCaption(request,env)");
+  const context={
+    normalizeCaptionTranslationRequest,
+    buildCaptionTranslationMessages,
+    normalizeCaptionTranslationOutput,
+    adminContext:()=>({id:"editor-1",name:"Content Editor",role:"editor",actor:"Content Editor"}),
+    recordActivity:async (_env,event)=>{context.events.push(event)},
+    events:[],
+    json:(body,status=200)=>({body,status}),
+    Date,
+    env:{AI:{run:async (_model,options)=>{
+      context.modelOptions=options;
+      return {response:JSON.stringify({
+        caption:"GlowRush kundalik parvarish uchun.",
+        cta:"Mahsulotni ko‘ring",
+        storyOverlay:"GlowRush bilan tanishing"
+      })};
+    }}}
+  };
+  new vm.Script(source+"\nresult=translateCaption(request,env);").runInNewContext({
+    ...context,
+    request:{json:async()=>({
+      caption:"GlowRush for everyday care.",
+      cta:"Discover the product",
+      storyOverlay:"Meet GlowRush",
+      hashtags:["#GlowRush","#KBeauty"],
+      sourceLanguage:"en",
+      targetLanguage:"uz",
+      productName:"GlowRush Serum"
+    })}
+  });
+  const result=await vm.runInNewContext("result",context);
+  assert.equal(result.status,200);
+  assert.equal(result.body.language,"uz");
+  assert.equal(result.body.sourceLanguage,"en");
+  assert.equal(result.body.caption,"GlowRush kundalik parvarish uchun.");
+  assert.equal(result.body.cta,"Mahsulotni ko‘ring");
+  assert.deepEqual(JSON.parse(JSON.stringify(result.body.hashtags)),["#GlowRush","#KBeauty"]);
+  assert.equal(context.modelOptions.temperature,0.15);
+  assert.equal(context.events[0].action,"ai.caption.translated");
+});
+
+test("AI caption history storage validates and writes normalized variants with admin identity", async () => {
+  const source=functionSource(worker,"async function saveAiCaptionVariant(request,env)");
+  const statements=[];
+  const context={
+    normalizeCaptionVariantRequest,
+    uuid:()=>"11111111-1111-4111-8111-111111111111",
+    adminContext:()=>({id:"editor-7",name:"GlowRush Editor",role:"editor",actor:"GlowRush Editor"}),
+    recordActivity:async (_env,event)=>{context.events.push(event)},
+    events:[],
+    json:(body,status=200)=>({body,status}),
+    env:{DB:{prepare(sql){return {bind(...params){return {run:async()=>{statements.push({sql,params});return {meta:{changes:1}}}}}}}}}
+  };
+  const req={json:async()=>({
+    productName:"GlowRush Serum",language:"ru",format:"feed",style:"premium",length:"short",
+    caption:"A careful product caption.",cta:"Write to us in Direct",hashtags:["#GlowRush","#KBeauty"],
+    storyOverlay:"",variantType:"generated",isFavorite:true
+  })};
+  const result=await new vm.Script(source+"\nresult=saveAiCaptionVariant(request,env);").runInNewContext({ ...context,request:req });
+  const resolved=await result;
+  assert.equal(resolved.status,201);
+  assert.equal(resolved.body.item.id,"11111111-1111-4111-8111-111111111111");
+  assert.equal(statements.length,1);
+  assert.match(statements[0].sql,/INSERT INTO social_ai_caption_variants/);
+  assert.equal(statements[0].params[1],"editor-7");
+  assert.equal(statements[0].params[2],"GlowRush Editor");
+  assert.equal(statements[0].params[13],null);
+  assert.equal(statements[0].params[14],1);
+  assert.equal(context.events[0].action,"ai.caption.saved");
+});
+
+test("AI caption history list returns parsed tags and bounded pagination", async () => {
+  const source=functionSource(worker,"async function listAiCaptionVariants(url,env)");
+  let captured=null;
+  const context={
+    parseCaptionVariantRow,
+    json:(body,status=200)=>({body,status}),
+    env:{DB:{prepare(sql){return {bind(...params){captured={sql,params};return {all:async()=>({results:[{
+      id:"saved-1",product_name:"GlowRush Serum",language:"ru",format:"feed",style:"friendly",length:"short",
+      caption:"Saved copy",cta:"Learn more",hashtags_json:'["#GlowRush","#KBeauty"]',
+      story_overlay:"",variant_type:"generated",source_language:null,is_favorite:1,actor_name:"Editor",
+      created_at:"2026-12-10 08:00:00",updated_at:"2026-12-10 08:00:00"
+    }]})}}}}}
+  };
+  const url={searchParams:new URLSearchParams("limit=200&offset=-5&favorites=1")};
+  const result=await new vm.Script(source+"\nresult=listAiCaptionVariants(url,env);").runInNewContext({...context,url});
+  const resolved=await result;
+  assert.equal(resolved.status,200);
+  assert.equal(resolved.body.items.length,1);
+  assert.deepEqual(JSON.parse(JSON.stringify(resolved.body.items[0].hashtags)),["#GlowRush","#KBeauty"]);
+  assert.equal(captured.params[0],1);
+  assert.equal(captured.params[1],51);
+  assert.equal(captured.params[2],0);
+  assert.equal(resolved.body.hasMore,false);
+});
+
+test("favorite and delete actions are scoped to the current editor unless admin", async () => {
+  const updateSource=functionSource(worker,"async function updateAiCaptionVariant(request,id,env)");
+  const deleteSource=functionSource(worker,"async function deleteAiCaptionVariant(id,request,env)");
+  const operations=[];
+  const context={
+    adminContext:()=>({id:"editor-1",name:"Editor",role:"editor",actor:"Editor"}),
+    recordActivity:async (_env,event)=>{operations.push({activity:event.action})},
+    json:(body,status=200)=>({body,status}),
+    env:{DB:{prepare(sql){return {bind(...params){return {run:async()=>{operations.push({sql,params});return {meta:{changes:1}}}}}}}}}
+  };
+  const update=await new vm.Script(updateSource+"\nupdateAiCaptionVariant(request,id,env)").runInNewContext({
+    ...context,request:{json:async()=>({isFavorite:true})},id:"11111111-1111-4111-8111-111111111111"
+  });
+  const updated=await update;
+  assert.equal(updated.body.isFavorite,true);
+  assert.equal(operations[0].params[2],0);
+  assert.equal(operations[0].params[3],"editor-1");
+  operations.length=0;
+  const deleted=await new vm.Script(deleteSource+"\ndeleteAiCaptionVariant(id,request,env)").runInNewContext({
+    ...context,id:"11111111-1111-4111-8111-111111111111",request:{}
+  });
+  assert.equal(deleted.body.deleted,true);
+  assert.equal(operations[0].params[1],0);
+  assert.equal(operations[0].params[2],"editor-1");
+});
+
+test("AI history migration is staged separately from Production migrations", () => {
+  const migration=readFileSync(new URL("../db/staging-migrations/0007_ai_caption_variants.sql",import.meta.url),"utf8");
+  assert.match(migration,/CREATE TABLE social_ai_caption_variants/);
+  assert.match(migration,/is_favorite INTEGER NOT NULL DEFAULT 0/);
+  assert.match(migration,/variant_type TEXT NOT NULL DEFAULT 'generated'/);
+  assert.doesNotMatch(migration,/\bDROP\s+(TABLE|COLUMN|INDEX)\b/i);
+  assert.equal(existsSync(new URL("../db/migrations/0007_ai_caption_variants.sql",import.meta.url)),false);
 });
