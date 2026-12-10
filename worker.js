@@ -662,6 +662,125 @@ async function getInstagramGrid(env){
   });
 }
 
+
+function normalizeGridReorderInput(input){
+  if(!input||typeof input!=="object"||Array.isArray(input)||!Array.isArray(input.postIds)){
+    return {ok:false,error:"invalid_grid_reorder_input"};
+  }
+  const postIds=input.postIds.map(value=>typeof value==="string"?value.trim():"");
+  if(postIds.length<2||postIds.length>100)return {ok:false,error:"grid_reorder_count_invalid"};
+  if(postIds.some(id=>!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))){
+    return {ok:false,error:"invalid_post_id"};
+  }
+  if(new Set(postIds).size!==postIds.length)return {ok:false,error:"duplicate_post_id"};
+  return {ok:true,postIds};
+}
+
+function buildGridReorderPlan(rows,postIds,now=Date.now()){
+  if(!Array.isArray(rows)||!Array.isArray(postIds))return {ok:false,error:"grid_reorder_set_changed"};
+  if(rows.length!==postIds.length||rows.length<2||rows.length>100)return {ok:false,error:"grid_reorder_set_changed"};
+  const byId=new Map();
+  for(const row of rows){
+    if(!row||typeof row.id!=="string"||byId.has(row.id))return {ok:false,error:"grid_reorder_set_changed"};
+    if(row.status!=="scheduled"||!["pending","failed"].includes(row.target_status)||row.external_post_id||
+       row.publish_lock_token||row.publish_lock_expires_at||
+       (row.approval_status&&row.approval_status!=="approved")){
+      return {ok:false,error:"grid_reorder_post_locked"};
+    }
+    const timestamp=Date.parse(row.scheduled_at||"");
+    if(!Number.isFinite(timestamp))return {ok:false,error:"grid_reorder_schedule_invalid"};
+    if(timestamp<now+60_000)return {ok:false,error:"grid_reorder_due_post"};
+    byId.set(row.id,{...row,timestamp});
+  }
+  if(postIds.some(id=>!byId.has(id))||new Set(postIds).size!==postIds.length){
+    return {ok:false,error:"grid_reorder_set_changed"};
+  }
+  const slots=[...byId.values()].sort((a,b)=>b.timestamp-a.timestamp);
+  if(new Set(slots.map(row=>row.timestamp)).size!==slots.length){
+    return {ok:false,error:"grid_schedule_slots_not_unique"};
+  }
+  const assignments=postIds.map((id,index)=>({id,scheduledAt:slots[index].scheduled_at}));
+  const changed=assignments.some(item=>byId.get(item.id).scheduled_at!==item.scheduledAt);
+  return {ok:true,changed,assignments};
+}
+
+async function reorderInstagramGrid(request,env){
+  let input;
+  try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizeGridReorderInput(input);
+  if(!normalized.ok)return json({ok:false,error:normalized.error},400);
+  const rows=await env.DB.prepare(
+    "SELECT p.id,p.status,p.approval_status,p.scheduled_at,"+
+    "t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at "+
+    "FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id "+
+    "JOIN social_channels c ON c.id=t.channel_id "+
+    "WHERE c.platform='instagram' AND c.status='connected' "+
+    "AND p.status='scheduled' AND p.post_type IN ('image','reel') AND p.scheduled_at IS NOT NULL "+
+    "AND COALESCE(p.approval_status,'approved')='approved' "+
+    "AND COALESCE(t.status,'pending') IN ('pending','failed') "+
+    "AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL "+
+    "ORDER BY p.scheduled_at DESC,p.created_at DESC LIMIT 101"
+  ).all();
+  if((rows.results||[]).length>100)return json({ok:false,error:"grid_reorder_limit_exceeded",message:"Слишком много запланированных публикаций для одной операции. Обновите очередь и повторите попытку."},409);
+  const plan=buildGridReorderPlan(rows.results||[],normalized.postIds,Date.now());
+  if(!plan.ok){
+    const messages={
+      grid_reorder_set_changed:"Очередь изменилась. Обновите Instagram Grid и повторите попытку.",
+      grid_reorder_post_locked:"Одна из публикаций уже начала отправляться или недоступна для изменения.",
+      grid_reorder_due_post:"В очереди есть публикация, время которой уже наступило или наступит менее чем через минуту. Обновите сетку.",
+      grid_reorder_schedule_invalid:"Не удалось проверить время одной из публикаций.",
+      grid_schedule_slots_not_unique:"У нескольких публикаций одинаковое время. Измените расписание в календаре перед перестановкой."
+    };
+    return json({ok:false,error:plan.error,message:messages[plan.error]||"Не удалось переставить публикации."},409);
+  }
+  if(!plan.changed)return json({ok:true,reordered:false,assignments:plan.assignments});
+  const statement=env.DB.prepare(
+    "WITH requested AS ("+
+      "SELECT json_extract(value,'$.id') AS id,json_extract(value,'$.scheduledAt') AS scheduled_at FROM json_each(?)"+
+    "), eligible AS ("+
+      "SELECT DISTINCT p.id FROM requested r "+
+      "JOIN social_posts p ON p.id=r.id "+
+      "JOIN social_post_targets t ON t.post_id=p.id "+
+      "JOIN social_channels c ON c.id=t.channel_id "+
+      "WHERE c.platform='instagram' AND c.status='connected' "+
+      "AND p.status='scheduled' AND p.post_type IN ('image','reel') AND p.scheduled_at IS NOT NULL "+
+      "AND COALESCE(p.approval_status,'approved')='approved' "+
+      "AND COALESCE(t.status,'pending') IN ('pending','failed') "+
+      "AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL "+
+      "AND datetime(p.scheduled_at)>datetime('now','+1 minute') "+
+      "AND NOT EXISTS ("+
+        "SELECT 1 FROM social_post_targets blocked "+
+        "JOIN social_channels blocked_channel ON blocked_channel.id=blocked.channel_id "+
+        "WHERE blocked.post_id=p.id AND blocked_channel.platform='instagram' "+
+        "AND (blocked.status NOT IN ('pending','failed') OR blocked.external_post_id IS NOT NULL "+
+        "OR blocked.publish_lock_token IS NOT NULL OR blocked.publish_lock_expires_at IS NOT NULL)"+
+      ")"+
+    ") "+
+    "UPDATE social_posts SET "+
+      "scheduled_at=(SELECT requested.scheduled_at FROM requested WHERE requested.id=social_posts.id),"+
+      "updated_at=CURRENT_TIMESTAMP "+
+    "WHERE id IN (SELECT id FROM requested) "+
+      "AND status='scheduled' AND scheduled_at IS NOT NULL "+
+      "AND COALESCE(approval_status,'approved')='approved' "+
+      "AND datetime(scheduled_at)>datetime('now','+1 minute') "+
+      "AND (SELECT COUNT(*) FROM eligible)=(SELECT COUNT(*) FROM requested)"
+  ).bind(JSON.stringify(plan.assignments));
+  const result=await statement.run();
+  if(Number(result.meta?.changes||0)!==plan.assignments.length){
+    return json({ok:false,error:"grid_reorder_conflict",message:"Очередь изменилась во время сохранения. Ни одна публикация не была переставлена; обновите сетку."},409);
+  }
+  const identity=adminContext(request);
+  await recordActivity(env,{
+    actor:identity.name||identity.actor,
+    action:"grid.schedule.reordered",
+    entityType:"instagram_grid",
+    entityId:"scheduled",
+    summary:"Изменён порядок запланированных публикаций",
+    metadata:{count:plan.assignments.length,postIds:normalized.postIds}
+  });
+  return json({ok:true,reordered:true,assignments:plan.assignments});
+}
+
 async function graphPost(path, token, params) {
   const body = new URLSearchParams(params);
   body.set("access_token", token);
@@ -1983,6 +2102,9 @@ export default {
         }
         if (request.method === "GET" && url.pathname === "/admin/grid") {
           return await getInstagramGrid(env);
+        }
+        if (request.method === "POST" && url.pathname === "/admin/grid/reorder") {
+          return await reorderInstagramGrid(request,env);
         }
         if (request.method === "GET" && url.pathname === "/admin/planner") return await listPlannerItems(env);
         if (request.method === "POST" && url.pathname === "/admin/planner") return await createPlannerItem(request,env);
