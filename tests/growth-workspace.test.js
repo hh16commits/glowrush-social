@@ -219,3 +219,24 @@ test("Grid schedule reordering is available only to owner and admin roles", () =
   assert.equal(canAccessAdminRoute("viewer","POST",route),false);
   assert.equal(canAccessAdminRoute("viewer","GET",route),true);
 });
+
+test("AI translation and saved caption history follow editor/viewer role permissions", () => {
+  const id="123e4567-e89b-12d3-a456-426614174000";
+  const cases=[
+    ["editor","POST","/admin/ai/translate",true],
+    ["editor","POST","/admin/ai/captions",true],
+    ["editor","PUT","/admin/ai/captions/"+id,true],
+    ["editor","DELETE","/admin/ai/captions/"+id,true],
+    ["editor","DELETE","/admin/ai/captions/not-a-uuid",false],
+    ["approver","GET","/admin/ai/captions",true],
+    ["approver","POST","/admin/ai/captions",false],
+    ["viewer","GET","/admin/ai/captions",true],
+    ["viewer","PUT","/admin/ai/captions/"+id,false],
+    ["viewer","DELETE","/admin/ai/captions/"+id,false],
+    ["admin","DELETE","/admin/ai/captions/"+id,true],
+    ["owner","POST","/admin/ai/translate",true]
+  ];
+  for(const [role,method,path,expected] of cases){
+    assert.equal(canAccessAdminRoute(role,method,path),expected,role+" "+method+" "+path);
+  }
+});
