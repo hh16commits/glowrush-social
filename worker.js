@@ -1,6 +1,6 @@
 import { isSupportedVideoHeader } from "./video-validation.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
-import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput } from "./caption-assistant.js";
+import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
 import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct } from "./growth-workspace.js";
 const PWA_MANIFEST = "{\"id\":\"/\",\"name\":\"GlowRush Social\",\"short_name\":\"GlowRush\",\"description\":\"Планирование и автопубликация контента GlowRush в Instagram\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"display_override\":[\"standalone\",\"minimal-ui\"],\"orientation\":\"portrait\",\"background_color\":\"#fff6fa\",\"theme_color\":\"#d94387\",\"categories\":[\"business\",\"productivity\",\"social\"],\"icons\":[{\"src\":\"/icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"},{\"src\":\"/icon.svg\",\"sizes\":\"192x192\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"},{\"src\":\"/icon.svg\",\"sizes\":\"512x512\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"}]}";
 const PWA_SERVICE_WORKER = "const CACHE=\"glowrush-social-shell-v3\";\nconst SHELL=[\"/\",\"/manifest.webmanifest\",\"/icon.svg\"];\nself.addEventListener(\"install\",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));\nself.addEventListener(\"activate\",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(\"glowrush-social-\")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\nself.addEventListener(\"fetch\",e=>{const r=e.request,u=new URL(r.url);if(r.method!==\"GET\"||u.origin!==self.location.origin)return;if(u.pathname.startsWith(\"/admin/\")||u.pathname.startsWith(\"/media/\")||u.pathname===\"/health\")return;if(SHELL.includes(u.pathname)){e.respondWith(fetch(r).then(async response=>{try{const cache=await caches.open(CACHE);await cache.put(r,response.clone())}catch{}return response}).catch(()=>caches.match(r).then(response=>response||caches.match(\"/\"))));}});";
@@ -574,6 +574,179 @@ async function generateCaption(request,env){
     });
   }catch(_error){
     return json({ok:false,error:"ai_generation_failed",message:"Не удалось создать подпись. Проверьте доступность Workers AI и повторите попытку."},502);
+  }
+}
+
+async function translateCaption(request,env){
+  let input;
+  try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizeCaptionTranslationRequest(input);
+  if(!normalized.ok){
+    const messages={
+      translation_caption_required:"Нет текста для перевода.",
+      translation_caption_too_long:"Подпись слишком длинная для перевода.",
+      translation_cta_too_long:"CTA превышает допустимую длину.",
+      translation_story_overlay_too_long:"Текст Story overlay слишком длинный.",
+      translation_product_name_too_long:"Название продукта слишком длинное.",
+      translation_target_language_invalid:"Выберите язык перевода.",
+      translation_language_unchanged:"Выбранный язык совпадает с исходным."
+    };
+    return json({ok:false,error:normalized.error,message:messages[normalized.error]||"Проверьте текст и язык перевода."},400);
+  }
+  if(!env.AI||typeof env.AI.run!=="function"){
+    return json({ok:false,error:"ai_binding_missing",message:"Workers AI не подключён к этой среде."},503);
+  }
+  try{
+    const result=await env.AI.run("@cf/zai-org/glm-4.7-flash",{
+      messages:buildCaptionTranslationMessages(normalized.value),
+      max_completion_tokens:850,
+      temperature:0.15,
+      stream:false
+    });
+    const parsed=normalizeCaptionTranslationOutput(result,normalized.value);
+    if(!parsed.ok)return json({ok:false,error:"ai_translation_invalid",message:"Модель вернула неполный перевод. Исходный текст сохранён; попробуйте ещё раз."},502);
+    const identity=adminContext(request);
+    await recordActivity(env,{
+      actor:identity.name||identity.actor,
+      action:"ai.caption.translated",
+      entityType:"ai_caption",
+      summary:"Переведена AI-подпись",
+      metadata:{sourceLanguage:normalized.value.sourceLanguage,targetLanguage:normalized.value.targetLanguage,model:"@cf/zai-org/glm-4.7-flash"}
+    });
+    return json({
+      ok:true,
+      model:"@cf/zai-org/glm-4.7-flash",
+      sourceLanguage:parsed.value.sourceLanguage,
+      language:parsed.value.language,
+      caption:parsed.value.caption,
+      cta:parsed.value.cta,
+      storyOverlay:parsed.value.storyOverlay,
+      hashtags:parsed.value.hashtags,
+      generatedAt:new Date().toISOString()
+    });
+  }catch(_error){
+    return json({ok:false,error:"ai_translation_failed",message:"Не удалось перевести подпись. Проверьте доступность Workers AI и повторите попытку."},502);
+  }
+}
+
+function parseCaptionVariantRow(row){
+  let hashtags=[];
+  try{const parsed=JSON.parse(row.hashtags_json||"[]");if(Array.isArray(parsed))hashtags=parsed.filter(value=>typeof value==="string").slice(0,12)}catch{}
+  return {
+    id:row.id,
+    productName:row.product_name||"",
+    language:row.language,
+    format:row.format,
+    style:row.style,
+    length:row.length,
+    caption:row.caption,
+    cta:row.cta||"",
+    hashtags,
+    storyOverlay:row.story_overlay||"",
+    variantType:row.variant_type||"generated",
+    sourceLanguage:row.source_language||null,
+    isFavorite:Number(row.is_favorite)===1,
+    actorName:row.actor_name||"Administrator",
+    createdAt:row.created_at,
+    updatedAt:row.updated_at
+  };
+}
+
+async function listAiCaptionVariants(url,env){
+  const rawLimit=Number(url.searchParams.get("limit")||30);
+  const rawOffset=Number(url.searchParams.get("offset")||0);
+  const limit=Number.isInteger(rawLimit)?Math.max(1,Math.min(50,rawLimit)):30;
+  const offset=Number.isInteger(rawOffset)?Math.max(0,Math.min(10000,rawOffset)):0;
+  const favoritesOnly=url.searchParams.get("favorites")==="1";
+  try{
+    const result=await env.DB.prepare(
+      "SELECT id,product_name,language,format,style,length,caption,cta,hashtags_json,story_overlay,"+
+      "variant_type,source_language,is_favorite,actor_name,created_at,updated_at "+
+      "FROM social_ai_caption_variants WHERE (?=0 OR is_favorite=1) "+
+      "ORDER BY is_favorite DESC,created_at DESC,id DESC LIMIT ? OFFSET ?"
+    ).bind(favoritesOnly?1:0,limit+1,offset).all();
+    const rows=result.results||[];
+    const hasMore=rows.length>limit;
+    return json({ok:true,items:rows.slice(0,limit).map(parseCaptionVariantRow),limit,offset,hasMore});
+  }catch(_error){
+    return json({ok:false,error:"ai_history_not_ready",message:"Хранилище AI History доступно после применения staging-миграции 0007 к тестовой D1."},503);
+  }
+}
+
+async function saveAiCaptionVariant(request,env){
+  let input;
+  try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const normalized=normalizeCaptionVariantRequest(input);
+  if(!normalized.ok)return json({ok:false,error:normalized.error,message:"Проверьте текст, язык и параметры сохраняемого варианта."},400);
+  const value=normalized.value,identity=adminContext(request),id=uuid();
+  try{
+    await env.DB.prepare(
+      "INSERT INTO social_ai_caption_variants("+
+      "id,created_by,actor_name,product_name,language,format,style,length,caption,cta,hashtags_json,"+
+      "story_overlay,variant_type,source_language,is_favorite) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(
+      id,identity.id||"legacy_admin",identity.name||identity.actor||"Administrator",
+      value.productName,value.language,value.format,value.style,value.length,value.caption,value.cta,
+      JSON.stringify(value.hashtags),value.storyOverlay,value.variantType,value.sourceLanguage,value.isFavorite?1:0
+    ).run();
+    await recordActivity(env,{
+      actor:identity.name||identity.actor,
+      action:"ai.caption.saved",
+      entityType:"ai_caption_variant",
+      entityId:id,
+      summary:"Сохранён вариант AI-подписи",
+      metadata:{language:value.language,style:value.style,length:value.length,variantType:value.variantType}
+    });
+    return json({ok:true,item:{id,...value,actorName:identity.name||"Administrator",createdAt:new Date().toISOString()}},201);
+  }catch(_error){
+    return json({ok:false,error:"ai_history_not_ready",message:"Хранилище AI History доступно после применения staging-миграции 0007 к тестовой D1."},503);
+  }
+}
+
+async function updateAiCaptionVariant(request,id,env){
+  let input;
+  try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  if(!input||typeof input!=="object"||Array.isArray(input)||typeof input.isFavorite!=="boolean"){
+    return json({ok:false,error:"invalid_favorite_value",message:"Для изменения избранного передайте isFavorite: true или false."},400);
+  }
+  const identity=adminContext(request),isPrivileged=["owner","admin"].includes(identity.role);
+  try{
+    const result=await env.DB.prepare(
+      "UPDATE social_ai_caption_variants SET is_favorite=?,updated_at=CURRENT_TIMESTAMP "+
+      "WHERE id=? AND (?=1 OR created_by=?)"
+    ).bind(input.isFavorite?1:0,id,isPrivileged?1:0,identity.id||"legacy_admin").run();
+    if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"caption_variant_not_found"},404);
+    await recordActivity(env,{
+      actor:identity.name||identity.actor,
+      action:"ai.caption.favorite.updated",
+      entityType:"ai_caption_variant",
+      entityId:id,
+      summary:input.isFavorite?"AI-вариант добавлен в избранное":"AI-вариант удалён из избранного",
+      metadata:{isFavorite:input.isFavorite}
+    });
+    return json({ok:true,id,isFavorite:input.isFavorite});
+  }catch(_error){
+    return json({ok:false,error:"ai_history_not_ready",message:"Хранилище AI History доступно после применения staging-миграции 0007 к тестовой D1."},503);
+  }
+}
+
+async function deleteAiCaptionVariant(id,request,env){
+  const identity=adminContext(request),isPrivileged=["owner","admin"].includes(identity.role);
+  try{
+    const result=await env.DB.prepare(
+      "DELETE FROM social_ai_caption_variants WHERE id=? AND (?=1 OR created_by=?)"
+    ).bind(id,isPrivileged?1:0,identity.id||"legacy_admin").run();
+    if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"caption_variant_not_found"},404);
+    await recordActivity(env,{
+      actor:identity.name||identity.actor,
+      action:"ai.caption.deleted",
+      entityType:"ai_caption_variant",
+      entityId:id,
+      summary:"Удалён сохранённый AI-вариант"
+    });
+    return json({ok:true,id,deleted:true});
+  }catch(_error){
+    return json({ok:false,error:"ai_history_not_ready",message:"Хранилище AI History доступно после применения staging-миграции 0007 к тестовой D1."},503);
   }
 }
 
@@ -2096,6 +2269,12 @@ export default {
         if (request.method === "POST" && url.pathname === "/admin/ai/caption") {
           return await generateCaption(request,env);
         }
+        if(request.method==="POST"&&url.pathname==="/admin/ai/translate")return await translateCaption(request,env);
+        if(request.method==="GET"&&url.pathname==="/admin/ai/captions")return await listAiCaptionVariants(url,env);
+        if(request.method==="POST"&&url.pathname==="/admin/ai/captions")return await saveAiCaptionVariant(request,env);
+        const aiCaptionVariantMatch=url.pathname.match(/^\/admin\/ai\/captions\/([0-9a-f-]{36})$/i);
+        if(aiCaptionVariantMatch&&request.method==="PUT")return await updateAiCaptionVariant(request,aiCaptionVariantMatch[1],env);
+        if(aiCaptionVariantMatch&&request.method==="DELETE")return await deleteAiCaptionVariant(aiCaptionVariantMatch[1],request,env);
         if(request.method==="GET"&&url.pathname==="/admin/activity")return await listActivity(url,env);
         if(request.method==="GET"&&url.pathname==="/admin/notifications")return await listAdminNotifications(url,env);
         if(request.method==="POST"&&url.pathname==="/admin/notifications/read-all")return await markAllNotificationsRead(env);
