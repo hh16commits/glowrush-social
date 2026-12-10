@@ -82,3 +82,21 @@ test("media library date filters validate inclusive date ranges and safe sort ch
   assert.equal(normalize("sort=created_by_user_input").error, "invalid_media_sort");
   assert.match(normalize("sort=size").orderBy, /byte_size DESC/);
 });
+
+test("media upload paths compensate for R2 objects when D1 registration fails", () => {
+  const start = worker.indexOf("async function startVideoUpload");
+  const complete = worker.indexOf("async function completeVideoUpload");
+  const image = worker.indexOf("async function uploadMedia");
+  const cleanup = worker.indexOf("async function cleanupStaleUploads");
+  assert.ok(start >= 0 && complete > start && image > complete && cleanup > image);
+  const startBlock = worker.slice(start, complete);
+  const completeBlock = worker.slice(complete, image);
+  const imageBlock = worker.slice(image, worker.indexOf("function normalizeMediaFolderName", image));
+  const cleanupBlock = worker.slice(cleanup, worker.indexOf("async function runScheduled", cleanup));
+  assert.match(startBlock, /catch \(error\)[\s\S]*?resumeMultipartUpload\(key,mpu\.uploadId\)\.abort\(\)/);
+  assert.match(completeBlock, /catch \(error\)[\s\S]*?env\.MEDIA\.delete\(s\.r2_key\)/);
+  assert.match(imageBlock, /catch \(error\)[\s\S]*?env\.MEDIA\.delete\(key\)/);
+  assert.match(cleanupBlock, /SELECT 1 AS present FROM social_media WHERE id=\?/);
+  assert.match(cleanupBlock, /if \(!registered\)[\s\S]*?env\.MEDIA\.delete\(session\.r2_key\)/);
+});
+
