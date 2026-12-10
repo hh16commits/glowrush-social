@@ -24,7 +24,7 @@ function validateCssBraces(css, filename) {
     }
     if (quote) {
       if (escaped) { escaped = false; continue; }
-      if (char === "\\\\") { escaped = true; continue; }
+      if (char === "\\") { escaped = true; continue; }
       if (char === quote) quote = null;
       continue;
     }
