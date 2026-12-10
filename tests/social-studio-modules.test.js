@@ -645,6 +645,7 @@ test("AI endpoints cap request bodies and all model calls use a server-side quot
   assert.match(parser,/content-length/);
   assert.match(parser,/byteLength\(raw\)>maxBytes/);
   assert.match(rateResponse,/retryAfterSeconds/);
+  assert.equal(worker.split("END)<CAST(? AS INTEGER)").length-1,2);
 });
 
 test("AI Translation and History UI expose responsive translation, save, favorite and restore flows", () => {
