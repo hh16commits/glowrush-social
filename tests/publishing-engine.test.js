@@ -77,7 +77,7 @@ test("persists ordered carousel children and refuses to reuse state for changed 
 });
 
 const mainMigration = readFileSync(new URL("../db/migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
-const mainMigration = readFileSync(new URL("../db/migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
+
 const stagingMigration = readFileSync(new URL("../db/staging-migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
 
 test("Worker connects Carousel and Story container helpers to the shared publisher", () => {
