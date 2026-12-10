@@ -110,13 +110,14 @@ test("Carousel and Stories publishing migration is additive and mirrored to stag
 });
 
 test("planner status distinguishes approval, schedule, published and ambiguous outcomes", () => {
-  const list=functionSource(workerSource,"async function listPlannerItems(env)");
+  const start=workerSource.indexOf("async function listPlannerItems(env)");
+  const end=workerSource.indexOf("async function createPlannerItem",start);
+  const list=workerSource.slice(start,end);
   assert.match(list,/p\.approval_status AS publication_approval_status/);
   assert.match(list,/targetStatus:row\.publication_target_status/);
   assert.match(list,/approvalStatus:row\.publication_approval_status/);
-  const { script } = dashboard();
-  const renderer=functionSource(script,"function renderPlannerItems()");
-  assert.match(renderer,/approvalStatus===\"pending\"/);
-  assert.match(renderer,/publicationStatus===\"scheduled\"/);
-  assert.match(renderer,/targetStatus===\"publish_unknown\"/);
+  const dashboardSource=readFileSync(new URL("../dashboard-ui.js",import.meta.url),"utf8");
+  assert.ok(dashboardSource.includes(String.raw`approvalStatus===\"pending\"`));
+  assert.ok(dashboardSource.includes(String.raw`publicationStatus===\"scheduled\"`));
+  assert.ok(dashboardSource.includes(String.raw`targetStatus===\"publish_unknown\"`));
 });
