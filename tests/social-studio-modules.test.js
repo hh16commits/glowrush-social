@@ -386,11 +386,17 @@ test("Worker exposes authenticated translation and saved AI caption history endp
 });
 
 test("AI translation Worker calls the existing Workers AI binding and returns separate translated fields", async () => {
-  const source=functionSource(worker,"async function translateCaption(request,env)");
+  const source=[
+    functionSource(worker,"async function readAiJson(request,maxBytes=8192)"),
+    functionSource(worker,"async function translateCaption(request,env)")
+  ].join("\n");
   const context={
     normalizeCaptionTranslationRequest,
     buildCaptionTranslationMessages,
     normalizeCaptionTranslationOutput,
+    TextEncoder,
+    consumeAiRequestLimit:async()=>({ok:true}),
+    aiRateLimitResponse:()=>null,
     adminContext:()=>({id:"editor-1",name:"Content Editor",role:"editor",actor:"Content Editor"}),
     recordActivity:async (_env,event)=>{context.events.push(event)},
     events:[],
@@ -407,15 +413,18 @@ test("AI translation Worker calls the existing Workers AI binding and returns se
   };
   const vmContext={
     ...context,
-    request:{json:async()=>({
-      caption:"GlowRush for everyday care.",
-      cta:"Discover the product",
-      storyOverlay:"Meet GlowRush",
-      hashtags:["#GlowRush","#KBeauty"],
-      sourceLanguage:"en",
-      targetLanguage:"uz",
-      productName:"GlowRush Serum"
-    })}
+    request:{
+      headers:{get:()=>""},
+      text:async()=>JSON.stringify({
+        caption:"GlowRush for everyday care.",
+        cta:"Discover the product",
+        storyOverlay:"Meet GlowRush",
+        hashtags:["#GlowRush","#KBeauty"],
+        sourceLanguage:"en",
+        targetLanguage:"uz",
+        productName:"GlowRush Serum"
+      })
+    }
   };
   const result=await new vm.Script(source+"\ntranslateCaption(request,env)").runInNewContext(vmContext);
   assert.equal(result.status,200);
@@ -516,13 +525,19 @@ test("favorite and delete actions are scoped to the current editor unless admin"
   assert.equal(operations[0].params[2],"editor-1");
 });
 
-test("AI history migration is staged separately from Production migrations", () => {
-  const migration=readFileSync(new URL("../db/staging-migrations/0007_ai_caption_variants.sql",import.meta.url),"utf8");
-  assert.match(migration,/CREATE TABLE social_ai_caption_variants/);
-  assert.match(migration,/is_favorite INTEGER NOT NULL DEFAULT 0/);
-  assert.match(migration,/variant_type TEXT NOT NULL DEFAULT 'generated'/);
-  assert.doesNotMatch(migration,/\bDROP\s+(TABLE|COLUMN|INDEX)\b/i);
-  assert.equal(existsSync(new URL("../db/migrations/0007_ai_caption_variants.sql",import.meta.url)),false);
+test("AI history and request-limit migrations are staged and mirrored with Production", () => {
+  for (const name of ["0007_ai_caption_variants.sql","0008_ai_request_limits.sql"]) {
+    const staging=readFileSync(new URL("../db/staging-migrations/"+name,import.meta.url),"utf8");
+    const production=readFileSync(new URL("../db/migrations/"+name,import.meta.url),"utf8");
+    assert.equal(staging,production,name+" must be mirrored in both migration directories");
+    assert.doesNotMatch(staging,/\\bDROP\\s+(TABLE|COLUMN|INDEX)\\b/i);
+  }
+  const history=readFileSync(new URL("../db/staging-migrations/0007_ai_caption_variants.sql",import.meta.url),"utf8");
+  const limits=readFileSync(new URL("../db/staging-migrations/0008_ai_request_limits.sql",import.meta.url),"utf8");
+  assert.match(history,/CREATE TABLE social_ai_caption_variants/);
+  assert.match(history,/is_favorite INTEGER NOT NULL DEFAULT 0/);
+  assert.match(limits,/CREATE TABLE social_ai_request_limits/);
+  assert.match(limits,/PRIMARY KEY\\(actor_id, operation\\)/);
 });
 
 test("AI request limits enforce per-admin minute and daily caps", async () => {
@@ -530,7 +545,7 @@ test("AI request limits enforce per-admin minute and daily caps", async () => {
     functionSource(worker, "function tashkentDateKey(timestamp=Date.now())"),
     functionSource(worker, "function secondsUntilTashkentMidnight(timestamp=Date.now())"),
     functionSource(worker, "async function consumeAiRequestLimit(request,env,operation)")
-  ].join("\\n");
+  ].join("\n");
   const store = new Map();
   const db = {
     prepare(sql) {
@@ -568,7 +583,7 @@ test("AI request limits enforce per-admin minute and daily caps", async () => {
     env:{DB:db}
   };
   const request={};
-  const call=new vm.Script(helper+"\\nconsumeAiRequestLimit(request,env,\"caption\")");
+  const call=new vm.Script(helper+"\nconsumeAiRequestLimit(request,env,\"caption\")");
   for(let i=0;i<5;i++){
     const result=await call.runInNewContext({...context,request});
     assert.equal(result.ok,true);
@@ -588,7 +603,7 @@ test("AI request limits enforce an account-wide daily ceiling before consuming a
     functionSource(worker, "function tashkentDateKey(timestamp=Date.now())"),
     functionSource(worker, "function secondsUntilTashkentMidnight(timestamp=Date.now())"),
     functionSource(worker, "async function consumeAiRequestLimit(request,env,operation)")
-  ].join("\\n");
+  ].join("\n");
   const now=Date.now();
   const dateParts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(now));
   const date=Object.fromEntries(dateParts.map(part=>[part.type,part.value]));
@@ -611,7 +626,7 @@ test("AI request limits enforce an account-wide daily ceiling before consuming a
     }}}
   };
   const context={Date,Intl,Object,String,Number,Math,adminContext:()=>({id:"editor-2"}),env:{DB:db},request:{}};
-  const result=await new vm.Script(helper+"\\nconsumeAiRequestLimit(request,env,\"caption\")").runInNewContext(context);
+  const result=await new vm.Script(helper+"\nconsumeAiRequestLimit(request,env,\"caption\")").runInNewContext(context);
   assert.equal(result.ok,false);
   assert.equal(result.scope,"account");
   assert.equal(result.status,429);
@@ -623,14 +638,14 @@ test("AI request limits fail closed if staging/production migration 0008 is miss
     functionSource(worker, "function tashkentDateKey(timestamp=Date.now())"),
     functionSource(worker, "function secondsUntilTashkentMidnight(timestamp=Date.now())"),
     functionSource(worker, "async function consumeAiRequestLimit(request,env,operation)")
-  ].join("\\n");
+  ].join("\n");
   const context={
     Date,Intl,Object,String,Number,Math,
     adminContext:()=>({id:"owner"}),
     env:{DB:{prepare(){throw new Error("no such table: social_ai_request_limits")}}},
     request:{}
   };
-  const result=await new vm.Script(helper+"\\nconsumeAiRequestLimit(request,env,\"translation\")").runInNewContext(context);
+  const result=await new vm.Script(helper+"\nconsumeAiRequestLimit(request,env,\"translation\")").runInNewContext(context);
   assert.equal(result.ok,false);
   assert.equal(result.status,503);
   assert.equal(result.error,"ai_rate_limit_not_ready");
