@@ -12,7 +12,7 @@ export function normalizeAdminInvite(input) {
   return {ok:true,value:{name,email:email||null,role}};
 }
 
-export export function normalizeAdminRoleUpdate(input) {
+export function normalizeAdminRoleUpdate(input) {
   if(!input||typeof input!=="object"||Array.isArray(input))return {ok:false,error:"invalid_admin_role_update"};
   const value={};
   if(Object.hasOwn(input,"name")){
