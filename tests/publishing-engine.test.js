@@ -43,12 +43,15 @@ test("builds the correct Carousel child and parent container payloads", () => {
   assert.throws(() => buildCarouselParentPayload("", ["12345"]), /carousel_children_invalid/);
 });
 
-test("builds Story containers without sending an unsupported caption field", () => {
-  assert.deepEqual(buildStoryContainerPayload({mime_type:"image/jpeg"}, "https://cdn.test/story.jpg"), {
-    media_type:"STORIES", image_url:"https://cdn.test/story.jpg"
+test("builds Story containers with the current Meta caption behavior", () => {
+  assert.deepEqual(buildStoryContainerPayload({mime_type:"image/jpeg"}, "https://cdn.test/story.jpg", "GlowRush"), {
+    media_type:"STORIES", image_url:"https://cdn.test/story.jpg", caption:"GlowRush"
   });
-  assert.deepEqual(buildStoryContainerPayload({mime_type:"video/mp4"}, "https://cdn.test/story.mp4"), {
-    media_type:"STORIES", video_url:"https://cdn.test/story.mp4"
+  assert.deepEqual(buildStoryContainerPayload({mime_type:"video/mp4"}, "https://cdn.test/story.mp4", "GlowRush"), {
+    media_type:"STORIES", video_url:"https://cdn.test/story.mp4", caption:"GlowRush"
+  });
+  assert.deepEqual(buildStoryContainerPayload({mime_type:"image/jpeg"}, "https://cdn.test/story.jpg", ""), {
+    media_type:"STORIES", image_url:"https://cdn.test/story.jpg"
   });
 });
 
