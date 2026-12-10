@@ -96,7 +96,7 @@ test("all visible search and filter fields expose accessible names", () => {
 });
 
 test("Growth Hub staff name is isolated from saved login autofill", () => {
-  const input = Array.from(DASHBOARD_HTML.matchAll(/<input\\b[^>]*>/g))
+  const input = Array.from(DASHBOARD_HTML.matchAll(/<input\b[^>]*>/g))
     .map(match => match[0])
     .find(tag => tag.includes('id="growthMemberName"'));
   assert.ok(input, "Growth Hub staff-name input exists");
