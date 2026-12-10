@@ -173,10 +173,16 @@ test("Instagram Grid has a dedicated scheduled-only mode", () => {
   assert.ok(script.includes("items=scheduled"));
 });
 
-test("Instagram Grid scheduled-only mode excludes drafts and current posts", () => {
+test("Instagram Grid scheduled-only mode excludes drafts/current posts and supports mobile reordering", () => {
   const script = dashboard().script;
   const render = functionSource(script, "function renderInstagramGrid()");
   const type = functionSource(script, "function gridTypeLabel(item)");
+  const helpers = [
+    functionSource(script, "function scheduledGridItems()"),
+    functionSource(script, "function updateScheduledGridOrder(ids)"),
+    functionSource(script, "function moveScheduledGridPost(sourceId,targetId)"),
+    functionSource(script, "function moveScheduledGridPostBy(id,delta)")
+  ].join("\\n");
   class Element {
     constructor(tag = "div") {
       this.tag = tag;
@@ -185,7 +191,9 @@ test("Instagram Grid scheduled-only mode excludes drafts and current posts", () 
       this.attributes = {};
       this.className = "";
       this.textContent = "";
-      this.classList = { toggle: () => {} };
+      this.classList = { toggle: () => {}, add: () => {}, remove: () => {} };
+      this.hidden = false;
+      this.disabled = false;
     }
     append(...nodes) { this.children.push(...nodes); }
     replaceChildren(...nodes) { this.children = [...nodes]; }
@@ -193,7 +201,8 @@ test("Instagram Grid scheduled-only mode excludes drafts and current posts", () 
   }
   const ids = [
     "instagramGrid","gridCurrentMode","gridPlannedMode","gridScheduledMode",
-    "gridDraftToggleWrap","gridPreviewTitle","gridPreviewDescription","gridPreviewCount"
+    "gridDraftToggleWrap","gridPreviewTitle","gridPreviewDescription","gridPreviewCount",
+    "gridOrderHint","gridOrderActions","gridSaveOrder","gridCancelOrder"
   ];
   const elements = new Map(ids.map(id => [id, new Element()]));
   const context = {
@@ -201,6 +210,12 @@ test("Instagram Grid scheduled-only mode excludes drafts and current posts", () 
     document: { createElement: tag => new Element(tag) },
     gridMode: "scheduled",
     gridIncludeDrafts: true,
+    gridOrderIds:["scheduled-late","scheduled-soon"],
+    gridOrderOriginalIds:["scheduled-late","scheduled-soon"],
+    gridOrderDirty:false,
+    gridOrderSaving:false,
+    connected:true,
+    trialMode:false,
     gridCurrent: [{ id:"current", caption:"current-post", editable:true, status:"published" }],
     gridScheduled: [
       { id:"scheduled-late", caption:"scheduled-late", editable:true, status:"scheduled", postType:"image", scheduledAt:"2026-12-20T10:00:00.000Z" },
@@ -210,7 +225,7 @@ test("Instagram Grid scheduled-only mode excludes drafts and current posts", () 
     gridTypeLabel: item => vm.runInNewContext("gridTypeLabel(" + JSON.stringify(item) + ")", { String }),
     openGridLocalPost: () => {}
   };
-  new vm.Script(type + "\n" + render + "\nrenderInstagramGrid();").runInNewContext(context);
+  new vm.Script(helpers + "\\n" + type + "\\n" + render + "\\nrenderInstagramGrid();").runInNewContext(context);
   const grid = elements.get("instagramGrid");
   assert.equal(grid.children.length, 2);
   assert.deepEqual(grid.children.map(tile => tile.attributes["aria-label"]), [
@@ -219,11 +234,24 @@ test("Instagram Grid scheduled-only mode excludes drafts and current posts", () 
   assert.equal(elements.get("gridPreviewTitle").textContent, "Только запланированное");
   assert.equal(elements.get("gridPreviewCount").textContent, "2 материалов");
   assert.equal(elements.get("gridDraftToggleWrap").style.display, "none");
+  assert.equal(elements.get("gridOrderHint").hidden, false);
+
+  const orderControls=grid.children[0].children.find(child=>child.className==="instagram-grid-order-controls");
+  assert.ok(orderControls);
+  const down=orderControls.children.find(child=>child.textContent==="↓");
+  down.onclick({preventDefault(){},stopPropagation(){}});
+  assert.equal(context.gridOrderDirty,true);
+  assert.deepEqual(context.gridOrderIds,["scheduled-soon","scheduled-late"]);
+  assert.deepEqual(grid.children.map(tile=>tile.attributes["aria-label"]),[
+    "scheduled-soon · image","scheduled-late · image"
+  ]);
+  assert.equal(elements.get("gridOrderActions").hidden,false);
 
   context.gridMode = "planned";
-  new vm.Script(type + "\n" + render + "\nrenderInstagramGrid();").runInNewContext(context);
+  new vm.Script(helpers + "\\n" + type + "\\n" + render + "\\nrenderInstagramGrid();").runInNewContext(context);
   assert.equal(elements.get("instagramGrid").children.length, 4);
   assert.equal(elements.get("gridPreviewTitle").textContent, "Будущий профиль");
+  assert.equal(elements.get("gridOrderActions").hidden,true);
 });
 
 test("Grid reorder input accepts a complete unique list of scheduled post IDs", () => {
@@ -302,4 +330,16 @@ test("Grid reorder is one guarded D1 update and is not granted to editors", () =
   assert.match(route,/datetime\(p\.scheduled_at\)>datetime\('now','\+1 minute'\)/);
   assert.equal((route.match(/\.prepare\(/g)||[]).length,2);
   assert.match(route,/grid_reorder_conflict/);
+});
+
+test("Instagram Grid exposes an explicit atomic save/cancel flow for future order changes", () => {
+  const { html, script } = dashboard();
+  assert.ok(html.includes('id="gridOrderActions"'));
+  assert.ok(html.includes('id="gridSaveOrder"'));
+  assert.ok(html.includes('id="gridCancelOrder"'));
+  assert.ok(html.includes('id="gridOrderHint"'));
+  assert.ok(script.includes('api("/admin/grid/reorder"'));
+  assert.ok(script.includes('function cancelScheduledGridOrder()'));
+  assert.ok(script.includes('async function saveScheduledGridOrder()'));
+  assert.ok(script.includes('JSON.stringify({postIds})'));
 });
