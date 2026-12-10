@@ -83,9 +83,11 @@ test("all visible search and filter fields expose accessible names", () => {
     "key", "historySearch", "historyFilter", "historyType",
     "mediaSearch", "mediaTypeFilter", "mediaFolderFilter"
   ]) {
-    const input = DASHBOARD_HTML.match(new RegExp("<(?:input|select)[^>]*id=\\"" + id + "\\"[^>]*>"));
+    const input = Array.from(DASHBOARD_HTML.matchAll(/<(?:input|select)\b[^>]*>/g))
+      .map(match => match[0])
+      .find(tag => tag.includes('id="' + id + '"'));
     assert.ok(input, "missing form control " + id);
-    assert.match(input[0], /aria-label=/, "missing accessible name for " + id);
+    assert.match(input, /aria-label=/, "missing accessible name for " + id);
   }
   assert.ok(DASHBOARD_HTML.includes('id="revealKey" type="button" aria-label='));
   assert.ok(DASHBOARD_HTML.includes('id="growthRefreshTeam" class="btn secondary" type="button" aria-label='));
