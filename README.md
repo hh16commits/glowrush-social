@@ -144,7 +144,16 @@ Story publishing creates a STORIES media container for the selected image or vid
 
 The existing safety invariant applies to all formats: the target is moved to publish_unknown before the media_publish network request. An ambiguous response blocks automatic republishing and requires manual reconciliation. A 202 processing response is resumable because container IDs remain stored.
 
-Migration 0009_carousel_stories_publishing.sql is additive and mirrored byte-for-byte in db/staging-migrations. It adds resumable multi-container state and the planner-to-post link. This feature-branch migration must be applied to isolated staging before deploying the Worker update. Production has not been changed by this feature work.
+Migration 0009_carousel_stories_publishing.sql is additive and mirrored byte-for-byte in db/staging-migrations. It adds resumable multi-container state and the planner-to-post link. It has been applied and verified on isolated Staging D1 only. Feature Worker version #8 (branch commit 2ed6f2e) is deployed at 100% to the separate glowrush-social-staging Worker with its dedicated D1/R2, Staging PUBLIC_ORIGIN, AI binding, no Cron schedules and no Secrets. Production Worker and Production D1 remain unchanged by this feature work.
 
 
 Story caption note: Meta's Instagram Platform changelog dated 20 October 2026 states that a caption set when creating a Story container now appears on the published Story. GlowRush sends the planner caption for Stories. The Worker also returns Meta's non-blocking `config_issue` field when present so the dashboard can call it out for manual inspection.
+
+### Staging verification update — 2026-12-10
+- Latest CI: GitHub Actions #498 (push) and #499 (pull request) passed npm run check and npm test.
+- Cloudflare Staging Worker version #8 (90e02521-2c27-46ea-b4e3-b08c0389daf8) is active at 100% on glowrush-social-staging; it contains the latest CI-verified planner conversion snapshot/concurrency guards from PR #6.
+- The Staging Worker retains only its isolated D1 (glowrush-social-staging-db), isolated R2 (glowrush-social-staging-media), AI binding and Staging PUBLIC_ORIGIN. Its Cron schedule list and Secrets list are both empty.
+- Staging D1 read-only verification confirms migration 0009 is recorded and its new planner-link table is empty after smoke-test cleanup. Temporary planner, media and channel smoke-test records were removed.
+- A direct SQL snapshot test confirmed that ordered media changes invalidate the conversion snapshot, and the post-link edit/delete guards reject changes after conversion.
+- Direct HTTP requests to the workers.dev endpoint and an authenticated Meta publish were not verified in this environment. The staging Worker has no Secrets or test Meta credentials; no secrets have been added. These live integration tests remain a release prerequisite.
+- Production glowrush-social Worker, Production D1 and existing secrets were not changed. Production D1 read-only check confirms the 0009 column and migration journal entry are absent.
