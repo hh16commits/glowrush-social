@@ -205,3 +205,16 @@ Reviewed current `main` after PR #23 and Production Worker version #40 rollout.
 - Production Worker version #40 remains the deployed version recorded for this audit cycle; no deployment was performed by this follow-up.
 - No D1 data, R2 objects, secret values, Meta account settings or Instagram posts were changed.
 - PR #24 is a CI-hardening slice only, not a declaration that the full application has passed acceptance.
+
+### Media upload reliability follow-up — 2026-12-10
+
+A source-level failure-path review found that R2 writes and D1 media registration were separate operations. If D1 registration failed after an R2 upload succeeded, an unreferenced R2 object or multipart upload could remain.
+
+The audit branch now adds best-effort compensation:
+- Abort a newly created multipart upload if its D1 session row cannot be created.
+- Delete a completed video object if its media-library row cannot be registered; remove its session rows only after the object deletion succeeds.
+- Delete a JPEG object if its media-library row cannot be registered.
+- During stale multipart cleanup, check whether a matching media-library row exists; delete the R2 object only when it is not registered, then remove stale session metadata.
+
+Regression coverage was added to `tests/media-library.test.js`. CI run #630 passed after these changes. Cleanup is deliberately best-effort: a simultaneous R2 or D1 outage can still require operational review. No Production resources or data were changed.
+
