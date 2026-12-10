@@ -179,3 +179,98 @@ export function normalizeCaptionModelOutput(result, formatOrOptions = "feed") {
     }
   };
 }
+
+
+export function normalizeCaptionTranslationRequest(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok:false,error:"invalid_translation_input" };
+  const caption=typeof input.caption==="string"?input.caption.trim():"";
+  const cta=typeof input.cta==="string"?input.cta.trim():"";
+  const storyOverlay=typeof input.storyOverlay==="string"?input.storyOverlay.trim():"";
+  const productName=typeof input.productName==="string"?input.productName.trim():"";
+  const sourceLanguage=input.sourceLanguage==="auto"||Object.hasOwn(LANGUAGES,input.sourceLanguage)?input.sourceLanguage:"auto";
+  const targetLanguage=Object.hasOwn(LANGUAGES,input.targetLanguage)?input.targetLanguage:"";
+  if(!caption)return {ok:false,error:"translation_caption_required"};
+  if(caption.length>2200)return {ok:false,error:"translation_caption_too_long"};
+  if(cta.length>160)return {ok:false,error:"translation_cta_too_long"};
+  if(storyOverlay.length>90)return {ok:false,error:"translation_story_overlay_too_long"};
+  if(productName.length>120)return {ok:false,error:"translation_product_name_too_long"};
+  if(!targetLanguage)return {ok:false,error:"translation_target_language_invalid"};
+  if(sourceLanguage!=="auto"&&sourceLanguage===targetLanguage)return {ok:false,error:"translation_language_unchanged"};
+  return {ok:true,value:{caption,cta,storyOverlay,productName,sourceLanguage,targetLanguage,targetLanguageName:LANGUAGES[targetLanguage]}};
+}
+
+export function buildCaptionTranslationMessages(input) {
+  const source=input.sourceLanguage==="auto"?"the detected source language":LANGUAGES[input.sourceLanguage];
+  return [
+    {
+      role:"system",
+      content:
+        "You are a professional translator for GlowRush, a Korean cosmetics e-commerce brand. " +
+        "Translate the supplied Instagram copy from "+source+" into "+input.targetLanguageName+". " +
+        "Translate only the text that is provided. Do not summarize, expand, rewrite as an advertisement, or add new information. " +
+        "Preserve meaning, tone, product names, brand names, model names, numbers, measurements, prices, discounts, URLs and product terminology. " +
+        "Do not add ingredients, benefits, medical or clinical claims, certifications, stock, availability, shipping promises, or offers. " +
+        "If a product or brand name is not meant to be translated, keep it exactly as written. " +
+        "Translate caption, CTA and Story overlay as separate fields. Keep a field empty when its source field is empty. " +
+        "Return only a valid JSON object with exactly the fields caption, cta and storyOverlay."
+    },
+    {
+      role:"user",
+      content:JSON.stringify({
+        productName:input.productName||null,
+        caption:input.caption,
+        cta:input.cta,
+        storyOverlay:input.storyOverlay,
+        targetLanguage:input.targetLanguage
+      })
+    }
+  ];
+}
+
+export function normalizeCaptionTranslationOutput(result, input) {
+  const raw=textFromModelResult(result);
+  if(!raw)return {ok:false,error:"empty_translation_response"};
+  const parsed=extractJson(raw);
+  if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {ok:false,error:"invalid_translation_response"};
+  const caption=typeof parsed.caption==="string"?parsed.caption.trim():"";
+  const cta=typeof parsed.cta==="string"?parsed.cta.trim():"";
+  const storyOverlay=typeof parsed.storyOverlay==="string"?parsed.storyOverlay.trim():"";
+  if(!caption||caption.length>2200)return {ok:false,error:"invalid_translated_caption"};
+  if(cta.length>160)return {ok:false,error:"invalid_translated_cta"};
+  if(storyOverlay.length>90)return {ok:false,error:"invalid_translated_story_overlay"};
+  if(input.cta&&!cta)return {ok:false,error:"translated_cta_missing"};
+  if(input.storyOverlay&&!storyOverlay)return {ok:false,error:"translated_story_overlay_missing"};
+  return {ok:true,value:{caption,cta,storyOverlay,language:input.targetLanguage,sourceLanguage:input.sourceLanguage}};
+}
+
+export function normalizeCaptionVariantRequest(input) {
+  if(!input||typeof input!=="object"||Array.isArray(input))return {ok:false,error:"invalid_caption_variant"};
+  const productName=typeof input.productName==="string"?input.productName.trim():"";
+  const language=Object.hasOwn(LANGUAGES,input.language)?input.language:"";
+  const format=FORMATS.has(input.format)?input.format:"feed";
+  const style=STYLES.has(input.style)?input.style:LEGACY_STYLE_ALIASES[input.tone]||"friendly";
+  const length=LENGTHS.has(input.length)?input.length:"short";
+  const caption=typeof input.caption==="string"?input.caption.trim():"";
+  const cta=typeof input.cta==="string"?input.cta.trim():"";
+  const storyOverlay=typeof input.storyOverlay==="string"?input.storyOverlay.trim():"";
+  const variantType=input.variantType==="translated"?"translated":"generated";
+  const sourceLanguage=Object.hasOwn(LANGUAGES,input.sourceLanguage)?input.sourceLanguage:null;
+  const rawTags=Array.isArray(input.hashtags)?input.hashtags:[];
+  const hashtags=[];
+  const seen=new Set();
+  for(const value of rawTags.slice(0,12)){
+    if(typeof value!=="string")continue;
+    const tag=value.replace(/^#+/,"").replace(/[^\p{L}\p{N}_]/gu,"").slice(0,40);
+    const key=tag.toLocaleLowerCase();
+    if(tag&&!seen.has(key)){seen.add(key);hashtags.push("#"+tag);}
+  }
+  if(productName.length>120)return {ok:false,error:"caption_variant_product_name_too_long"};
+  if(!language)return {ok:false,error:"caption_variant_language_invalid"};
+  if(!caption||caption.length>2200)return {ok:false,error:"caption_variant_caption_invalid"};
+  if(cta.length>160)return {ok:false,error:"caption_variant_cta_invalid"};
+  if(storyOverlay.length>90)return {ok:false,error:"caption_variant_story_overlay_invalid"};
+  return {ok:true,value:{
+    productName,language,format,style,length,caption,cta,storyOverlay,
+    hashtags,variantType,sourceLanguage,isFavorite:input.isFavorite===true
+  }};
+}
