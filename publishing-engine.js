@@ -62,10 +62,12 @@ export function buildCarouselParentPayload(caption, childContainerIds) {
   return { media_type: "CAROUSEL", children: childContainerIds.join(","), caption: String(caption || "") };
 }
 
-export function buildStoryContainerPayload(asset, mediaUrl) {
+export function buildStoryContainerPayload(asset, mediaUrl, caption = "") {
   const mime = String(asset?.mime_type || asset?.mimeType || "");
-  if (mime === IMAGE_MIME) return { media_type: "STORIES", image_url: mediaUrl };
-  if (VIDEO_MIMES.has(mime)) return { media_type: "STORIES", video_url: mediaUrl };
+  const text = typeof caption === "string" ? caption.trim() : "";
+  const captionFields = text ? { caption: text } : {};
+  if (mime === IMAGE_MIME) return { media_type: "STORIES", image_url: mediaUrl, ...captionFields };
+  if (VIDEO_MIMES.has(mime)) return { media_type: "STORIES", video_url: mediaUrl, ...captionFields };
   throw new TypeError("story_media_type_unsupported");
 }
 
