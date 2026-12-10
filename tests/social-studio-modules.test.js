@@ -530,17 +530,17 @@ test("AI history and request-limit migrations are staged and mirrored with Produ
     const staging=readFileSync(new URL("../db/staging-migrations/"+name,import.meta.url),"utf8");
     const production=readFileSync(new URL("../db/migrations/"+name,import.meta.url),"utf8");
     assert.equal(staging,production,name+" must be mirrored in both migration directories");
-    assert.doesNotMatch(staging,/\\bDROP\\s+(TABLE|COLUMN|INDEX)\\b/i);
+    assert.doesNotMatch(staging,/\bDROP\s+(TABLE|COLUMN|INDEX)\b/i);
   }
   const history=readFileSync(new URL("../db/staging-migrations/0007_ai_caption_variants.sql",import.meta.url),"utf8");
   const limits=readFileSync(new URL("../db/staging-migrations/0008_ai_request_limits.sql",import.meta.url),"utf8");
   assert.match(history,/CREATE TABLE social_ai_caption_variants/);
   assert.match(history,/is_favorite INTEGER NOT NULL DEFAULT 0/);
   assert.match(limits,/CREATE TABLE social_ai_request_limits/);
-  assert.match(limits,/PRIMARY KEY\\(actor_id, operation\\)/);
+  assert.match(limits,/PRIMARY KEY\(actor_id, operation\)/);
 });
 
-test("AI request limits enforce per-admin minute and daily caps", async () => {
+test("AI request limits enforce per-admin minute and daily caps atomically", async () => {
   const helper = [
     functionSource(worker, "function tashkentDateKey(timestamp=Date.now())"),
     functionSource(worker, "function secondsUntilTashkentMidnight(timestamp=Date.now())"),
@@ -551,51 +551,60 @@ test("AI request limits enforce per-admin minute and daily caps", async () => {
     prepare(sql) {
       return {
         bind(...params) {
-          if (sql.includes("INSERT INTO social_ai_request_limits")) {
-            return {
-              all: async () => {
-                const [actorId,operation,minuteBucket,dayBucket,perMinute,perDay] = params;
-                const key=actorId+"|"+operation;
-                const current=store.get(key);
-                const minuteCount=current&&current.minuteBucket===minuteBucket?current.minuteCount:0;
-                const dayCount=current&&current.dayBucket===dayBucket?current.dayCount:0;
-                if(minuteCount>=perMinute||dayCount>=perDay)return {results:[]};
+          if (sql.includes("WITH limits(actor_id")) {
+            return {all:async()=>{
+              const specs=[
+                {id:params[0],operation:params[1],minuteBucket:params[2],dayBucket:params[3],perMinute:params[4],perDay:params[5]},
+                {id:params[6],operation:params[7],minuteBucket:params[8],dayBucket:params[9],perMinute:params[10],perDay:params[11]}
+              ];
+              const currents=specs.map(spec=>store.get(spec.id+"|"+spec.operation));
+              const blocked=specs.some((spec,index)=>{
+                const row=currents[index];
+                return (row&&row.minuteBucket===spec.minuteBucket?row.minuteCount:0)>=spec.perMinute ||
+                  (row&&row.dayBucket===spec.dayBucket?row.dayCount:0)>=spec.perDay;
+              });
+              if(blocked)return {results:[]};
+              const rows=specs.map((spec,index)=>{
+                const row=currents[index];
                 const next={
-                  minuteBucket,minuteCount:minuteCount+1,
-                  dayBucket,dayCount:dayCount+1
+                  minuteBucket:spec.minuteBucket,
+                  minuteCount:(row&&row.minuteBucket===spec.minuteBucket?row.minuteCount:0)+1,
+                  dayBucket:spec.dayBucket,
+                  dayCount:(row&&row.dayBucket===spec.dayBucket?row.dayCount:0)+1
                 };
-                store.set(key,next);
-                return {results:[{minute_count:next.minuteCount,day_count:next.dayCount}]};
-              }
-            };
+                store.set(spec.id+"|"+spec.operation,next);
+                return {actor_id:spec.id,minute_count:next.minuteCount,day_count:next.dayCount};
+              });
+              return {results:rows};
+            }};
           }
-          if (sql.includes("SELECT minute_bucket,minute_count,day_bucket,day_count")) {
-            return {first:async()=>store.get(params[0]+"|"+params[1])||null};
+          if(sql.includes("SELECT actor_id,minute_bucket,minute_count,day_bucket,day_count")){
+            return {all:async()=>{
+              const [operation,...ids]=params;
+              const rows=[];
+              for(const id of ids){
+                const row=store.get(id+"|"+operation);
+                if(row)rows.push({actor_id:id,minute_bucket:row.minuteBucket,minute_count:row.minuteCount,day_bucket:row.dayBucket,day_count:row.dayCount});
+              }
+              return {results:rows};
+            }};
           }
           throw new Error("Unexpected SQL in test: "+sql);
         }
       };
     }
   };
-  const context={
-    Date,Intl,Object,String,Number,Math,
-    adminContext:()=>({id:"editor-1",role:"editor"}),
-    env:{DB:db}
-  };
-  const request={};
+  const context={Date,Intl,Object,String,Number,Math,adminContext:()=>({id:"editor-1",role:"editor"}),env:{DB:db},request:{}};
   const call=new vm.Script(helper+"\nconsumeAiRequestLimit(request,env,\"caption\")");
-  for(let i=0;i<5;i++){
-    const result=await call.runInNewContext({...context,request});
-    assert.equal(result.ok,true);
-  }
-  const blocked=await call.runInNewContext({...context,request});
+  for(let i=0;i<5;i++)assert.equal((await call.runInNewContext(context)).ok,true);
+  const blocked=await call.runInNewContext(context);
   assert.equal(blocked.ok,false);
   assert.equal(blocked.status,429);
   assert.equal(blocked.error,"ai_rate_limited");
   assert.equal(blocked.scope,"actor");
   assert.ok(blocked.retryAfterSeconds>=1);
   assert.equal(store.get("editor-1|caption").minuteCount,5);
-  assert.equal(store.get("__account__|caption").dayCount,6);
+  assert.equal(store.get("__account__|caption").dayCount,5,"rejected actor requests must not consume team quota");
 });
 
 test("AI request limits enforce an account-wide daily ceiling before consuming actor quota", async () => {
@@ -612,16 +621,16 @@ test("AI request limits enforce an account-wide daily ceiling before consuming a
   const store=new Map([["__account__|caption",{minuteBucket,minuteCount:1,dayBucket,dayCount:300}]]);
   const db={
     prepare(sql){return {bind(...params){
-      if(sql.includes("INSERT INTO social_ai_request_limits"))return {all:async()=>{
-        const [actorId,operation,bucket,day,perMinute,perDay]=params;
-        const key=actorId+"|"+operation,current=store.get(key);
-        const minuteCount=current&&current.minuteBucket===bucket?current.minuteCount:0;
-        const dayCount=current&&current.dayBucket===day?current.dayCount:0;
-        if(minuteCount>=perMinute||dayCount>=perDay)return {results:[]};
-        const next={minuteBucket:bucket,minuteCount:minuteCount+1,dayBucket:day,dayCount:dayCount+1};
-        store.set(key,next);return {results:[{minute_count:next.minuteCount,day_count:next.dayCount}]};
+      if(sql.includes("WITH limits(actor_id"))return {all:async()=>({results:[]})};
+      if(sql.includes("SELECT actor_id,minute_bucket,minute_count,day_bucket,day_count"))return {all:async()=>{
+        const [operation,...ids]=params;
+        const rows=[];
+        for(const id of ids){
+          const row=store.get(id+"|"+operation);
+          if(row)rows.push({actor_id:id,minute_bucket:row.minuteBucket,minute_count:row.minuteCount,day_bucket:row.dayBucket,day_count:row.dayCount});
+        }
+        return {results:rows};
       }};
-      if(sql.includes("SELECT minute_bucket,minute_count,day_bucket,day_count"))return {first:async()=>store.get(params[0]+"|"+params[1])||null};
       throw new Error("Unexpected SQL");
     }}}
   };
@@ -633,34 +642,30 @@ test("AI request limits enforce an account-wide daily ceiling before consuming a
   assert.equal(store.has("editor-2|caption"),false);
 });
 
-test("AI request limits fail closed if staging/production migration 0008 is missing", async () => {
+test("AI request limits fail closed if migration 0008 is missing", async () => {
   const helper = [
     functionSource(worker, "function tashkentDateKey(timestamp=Date.now())"),
     functionSource(worker, "function secondsUntilTashkentMidnight(timestamp=Date.now())"),
     functionSource(worker, "async function consumeAiRequestLimit(request,env,operation)")
   ].join("\n");
-  const context={
-    Date,Intl,Object,String,Number,Math,
-    adminContext:()=>({id:"owner"}),
-    env:{DB:{prepare(){throw new Error("no such table: social_ai_request_limits")}}},
-    request:{}
-  };
+  const context={Date,Intl,Object,String,Number,Math,adminContext:()=>({id:"owner"}),env:{DB:{prepare(){throw new Error("no such table: social_ai_request_limits")}}},request:{}};
   const result=await new vm.Script(helper+"\nconsumeAiRequestLimit(request,env,\"translation\")").runInNewContext(context);
   assert.equal(result.ok,false);
   assert.equal(result.status,503);
   assert.equal(result.error,"ai_rate_limit_not_ready");
 });
 
-test("AI endpoints cap request bodies and all model calls use a server-side quota", () => {
+test("AI endpoints cap request bodies and reserve team/actor quota atomically", () => {
   const parser=functionSource(worker,"async function readAiJson(request,maxBytes=8192)");
   const rateResponse=functionSource(worker,"function aiRateLimitResponse(result)");
   assert.match(worker,/const rate=await consumeAiRequestLimit\(request,env,\"caption\"\)/);
   assert.match(worker,/const rate=await consumeAiRequestLimit\(request,env,\"translation\"\)/);
   assert.match(worker,/const rate=await consumeAiRequestLimit\(request,env,\"ideas\"\)/);
-  assert.match(parser,/content-length/);
+  assert.match(parser,/Content-Length/i);
   assert.match(parser,/byteLength\(raw\)>maxBytes/);
   assert.match(rateResponse,/retryAfterSeconds/);
-  assert.equal(worker.split("END)<CAST(? AS INTEGER)").length-1,2);
+  assert.match(worker,/WITH limits\\(actor_id,operation,minute_bucket,day_bucket,max_minute,max_day\\)/);
+  assert.match(worker,/RETURNING actor_id,minute_count,day_count/);
 });
 
 test("AI Translation and History UI expose responsive translation, save, favorite and restore flows", () => {
@@ -692,7 +697,7 @@ test("AI history migrations 0007 and 0008 are mirrored and additive", () => {
     const production=readFileSync(new URL("../db/migrations/"+name,import.meta.url),"utf8");
     const staging=readFileSync(new URL("../db/staging-migrations/"+name,import.meta.url),"utf8");
     assert.equal(staging,production,name+" must be identical between Production and Staging migration directories");
-    assert.doesNotMatch(production,/\\bDROP\\s+(TABLE|COLUMN|INDEX)\\b/i);
+    assert.doesNotMatch(production,/\bDROP\s+(TABLE|COLUMN|INDEX)\b/i);
   }
   const migration=readFileSync(new URL("../db/staging-migrations/0008_ai_request_limits.sql",import.meta.url),"utf8");
   assert.match(migration,/CREATE TABLE social_ai_request_limits/);
