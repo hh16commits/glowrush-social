@@ -176,12 +176,14 @@ test("previous analytics comparison uses an equal non-overlapping period", () =>
   const seven=rangeFn(2_000_000,7);
   assert.deepEqual(JSON.parse(JSON.stringify(seven)),{
     since:2_000_000-7*86400,
-    until:2_000_000-1
+    until:2_000_000
   });
-  assert.equal(seven.until+1,2_000_000);
-  assert.equal(seven.until-seven.since+1,7*86400);
+  // Meta treats `until` as exclusive: the previous window is exactly seven days
+  // and is contiguous with, but does not overlap, the current window.
+  assert.equal(seven.until,2_000_000);
+  assert.equal(seven.until-seven.since,7*86400);
   const ninety=rangeFn(2_000_000,90);
-  assert.equal(ninety.until-ninety.since+1,90*86400);
+  assert.equal(ninety.until-ninety.since,90*86400);
 });
 
 test("daily additive metrics fill totals but unique-account metrics are never summed", () => {

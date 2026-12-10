@@ -316,7 +316,8 @@ async function readAnalyticsSnapshots(env,instagramUserId,days){
 
 function buildPreviousAnalyticsRange(currentSince,days){
   const duration=days*86400;
-  return {since:currentSince-duration,until:currentSince-1};
+  // Meta's `until` timestamp is exclusive; the previous range ends exactly where the current range begins.
+  return {since:currentSince-duration,until:currentSince};
 }
 
 function buildAccountInsightsQuery(metrics,since,until,period,metricType="total_value"){
