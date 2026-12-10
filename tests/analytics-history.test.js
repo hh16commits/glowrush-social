@@ -168,7 +168,7 @@ test("expanded analytics response and dashboard expose profile metrics and histo
 test("previous analytics comparison uses an equal non-overlapping period", () => {
   const rangeSource=functionSource(worker,"function buildPreviousAnalyticsRange(currentSince,days)");
   const context={Math};
-  const rangeFn=new vm.Script(rangeSource+"\\nbuildPreviousAnalyticsRange").runInNewContext(context);
+  const rangeFn=new vm.Script(rangeSource+"\nbuildPreviousAnalyticsRange").runInNewContext(context);
   const seven=rangeFn(2_000_000,7);
   assert.deepEqual(JSON.parse(JSON.stringify(seven)),{
     since:2_000_000-7*86400,
@@ -183,7 +183,7 @@ test("previous analytics comparison uses an equal non-overlapping period", () =>
 test("daily additive metrics can fill missing period totals but daily unique reach is never summed", () => {
   const source=functionSource(worker,"function addDailyAdditiveAnalyticsTotals(summary,trend)");
   const context={Number,Array};
-  const add=new vm.Script(source+"\\naddDailyAdditiveAnalyticsTotals").runInNewContext(context);
+  const add=new vm.Script(source+"\naddDailyAdditiveAnalyticsTotals").runInNewContext(context);
   const trend=[
     {date:"2026-12-08",reach:100,views:240,accounts_engaged:31,total_interactions:42},
     {date:"2026-12-09",reach:110,views:260,accounts_engaged:35,total_interactions:48}
@@ -200,7 +200,7 @@ test("daily additive metrics can fill missing period totals but daily unique rea
 
 test("analytics comparison reports absolute and percentage changes only when both periods exist", () => {
   const source=functionSource(worker,"function buildAnalyticsComparison(current,previous)");
-  const compare=new vm.Script(source+"\\nbuildAnalyticsComparison").runInNewContext({Number,Math});
+  const compare=new vm.Script(source+"\nbuildAnalyticsComparison").runInNewContext({Number,Math});
   const result=compare(
     {reach:120,views:250,accounts_engaged:60,total_interactions:40,profile_views:50,website_clicks:0},
     {reach:100,views:200,accounts_engaged:50,total_interactions:0,profile_views:100,website_clicks:0}
