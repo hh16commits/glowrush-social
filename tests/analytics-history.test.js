@@ -254,7 +254,7 @@ test("analytics endpoint requests the previous interval independently and return
 });
 
 test("daily analytics chart renders only metrics actually returned by Meta", () => {
-  const inline=DASHBOARD_HTML.match(/<script>([\\s\\S]*?)<\\/script>/i)?.[1]||"";
+  const inline=DASHBOARD_HTML.match(/<script>([\s\S]*?)<\/script>/i)?.[1]||"";
   assert.match(inline,/const series=\["views","reach"\]\.filter\(name=>points\.some\(point=>hasMetric\(point,name\)\)\)/);
   assert.match(inline,/viewsLegend\.style\.display=series\.includes\("views"\)/);
   assert.match(inline,/for\(const name of series\)/);
