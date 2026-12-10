@@ -186,6 +186,7 @@ export function normalizeCaptionTranslationRequest(input) {
   const caption=typeof input.caption==="string"?input.caption.trim():"";
   const cta=typeof input.cta==="string"?input.cta.trim():"";
   const storyOverlay=typeof input.storyOverlay==="string"?input.storyOverlay.trim():"";
+  const hashtags=normalizeHashtags(input.hashtags);
   const productName=typeof input.productName==="string"?input.productName.trim():"";
   const sourceLanguage=input.sourceLanguage==="auto"||Object.hasOwn(LANGUAGES,input.sourceLanguage)?input.sourceLanguage:"auto";
   const targetLanguage=Object.hasOwn(LANGUAGES,input.targetLanguage)?input.targetLanguage:"";
@@ -196,7 +197,7 @@ export function normalizeCaptionTranslationRequest(input) {
   if(productName.length>120)return {ok:false,error:"translation_product_name_too_long"};
   if(!targetLanguage)return {ok:false,error:"translation_target_language_invalid"};
   if(sourceLanguage!=="auto"&&sourceLanguage===targetLanguage)return {ok:false,error:"translation_language_unchanged"};
-  return {ok:true,value:{caption,cta,storyOverlay,productName,sourceLanguage,targetLanguage,targetLanguageName:LANGUAGES[targetLanguage]}};
+  return {ok:true,value:{caption,cta,storyOverlay,hashtags,productName,sourceLanguage,targetLanguage,targetLanguageName:LANGUAGES[targetLanguage]}};
 }
 
 export function buildCaptionTranslationMessages(input) {
@@ -240,7 +241,7 @@ export function normalizeCaptionTranslationOutput(result, input) {
   if(storyOverlay.length>90)return {ok:false,error:"invalid_translated_story_overlay"};
   if(input.cta&&!cta)return {ok:false,error:"translated_cta_missing"};
   if(input.storyOverlay&&!storyOverlay)return {ok:false,error:"translated_story_overlay_missing"};
-  return {ok:true,value:{caption,cta,storyOverlay,language:input.targetLanguage,sourceLanguage:input.sourceLanguage}};
+  return {ok:true,value:{caption,cta,storyOverlay,hashtags:input.hashtags||[],language:input.targetLanguage,sourceLanguage:input.sourceLanguage}};
 }
 
 export function normalizeCaptionVariantRequest(input) {
