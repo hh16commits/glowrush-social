@@ -242,3 +242,16 @@ No quick code-only patch was made because a reliable fix needs an explicit uploa
 ### Published-parent recovery follow-up — 2026-12-10
 
 The publisher retry path now repairs the parent `social_posts` row when the target already has a published status or external Instagram ID. This covers a Worker interruption after the target transition but before the parent transition. A regression test checks that recovery occurs before the `alreadyPublished` response. CI run #637 passed on the resulting PR head.
+
+
+### Publisher stale-failure ownership follow-up — 2026-12-11
+
+A source review found that the publisher's pre-publish error handler conditionally changed the target row using its lock token, but then unconditionally changed the parent post to `failed`. If the original five-minute lease expired and a newer attempt acquired the target, the older attempt could therefore overwrite the parent status even though it no longer owned the target.
+
+The audit branch now:
+- Requires the same lock token and `status='publishing'` for the target failure transition.
+- Checks that the target compare-and-set changed exactly one row; otherwise it returns `publish_lock_lost` and does not mark the parent failed.
+- Updates the parent to `failed` only when a failed target exists and no target for that post is currently `publishing`, `published` or `publish_unknown`. The guard is part of the SQL statement so it is evaluated atomically with the parent update.
+- Adds a regression test for stale publisher failures.
+
+This is source-level hardening; it has not been exercised against a live Meta account. The multipart upload lifecycle race remains open and still requires an additive mirrored migration plus concurrency tests. No Production deployment, D1/R2 writes, credentials, Cron changes or Instagram posts were made.
