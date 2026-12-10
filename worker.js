@@ -319,16 +319,36 @@ function buildPreviousAnalyticsRange(currentSince,days){
   return {since:currentSince-duration,until:currentSince-1};
 }
 
+function buildAccountInsightsQuery(metrics,since,until,period,metricType="total_value"){
+  const names=Array.isArray(metrics)?metrics.filter(name=>typeof name==="string"&&name.trim()):[];
+  if(!names.length)throw new Error("At least one Instagram account insight metric is required.");
+  if(!period||typeof period!=="string")throw new Error("An Instagram insights period is required.");
+  if(!["total_value","time_series"].includes(metricType))throw new Error("Unsupported Instagram insights metric_type.");
+  if(metricType==="time_series"&&(names.length!==1||names[0]!=="reach")) {
+    throw new Error("Meta account time_series currently supports reach only.");
+  }
+  if(!Number.isFinite(Number(since))||!Number.isFinite(Number(until))||Number(since)>Number(until)) {
+    throw new Error("A valid Instagram insights date range is required.");
+  }
+  return new URLSearchParams({
+    metric:names.join(","),
+    period,
+    metric_type:metricType,
+    since:String(since),
+    until:String(until)
+  });
+}
+
 function addDailyAdditiveAnalyticsTotals(summary,trend){
   const result={...(summary||{})};
   if(!Array.isArray(trend)||!trend.length)return result;
-  for(const name of ["views","accounts_engaged","total_interactions"]){
+  for(const name of ["views","total_interactions"]){
     if(result[name]===undefined){
       const values=trend.map(point=>point?.[name]).filter(Number.isFinite);
       if(values.length)result[name]=values.reduce((total,value)=>total+value,0);
     }
   }
-  // Never derive a range-level unique Reach by summing daily unique reach.
+  // Reach and accounts_engaged are unique-account metrics; never sum daily values into range totals.
   return result;
 }
 
@@ -367,21 +387,16 @@ async function getInstagramAnalytics(url, env) {
   const previousRange=buildPreviousAnalyticsRange(since,days);
   const token = env.META_SYSTEM_USER_ACCESS_TOKEN;
   const metrics = ["reach", "views", "accounts_engaged", "total_interactions"];
-  const baseQuery = new URLSearchParams({
-    metric: metrics.join(","),
-    since: String(since),
-    until: String(until)
-  });
 
   let summary = {};
   let trend = [];
   let summaryError = null;
   let trendError = null;
 
-  const summaryQuery = new URLSearchParams(baseQuery);
-  summaryQuery.set("period", "total_over_range");
-  const trendQuery = new URLSearchParams(baseQuery);
-  trendQuery.set("period", "day");
+  const summaryQuery = buildAccountInsightsQuery(metrics,since,until,"total_over_range","total_value");
+  // Meta supports account-level time_series for reach. Other account metrics
+  // require metric_type=total_value and must not be requested in this series.
+  const trendQuery = buildAccountInsightsQuery(["reach"],since,until,"day","time_series");
 
   const [summaryResult, trendResult] = await Promise.allSettled([
     graphGet("/" + encodeURIComponent(accountId) + "/insights?" + summaryQuery.toString(), token),
@@ -402,21 +417,9 @@ async function getInstagramAnalytics(url, env) {
 
   // Fetch the immediately preceding equal-length interval separately from the
   // current period. No daily Reach aggregation is used for range comparisons.
-  const previousBaseQuery=new URLSearchParams({
-    metric:metrics.join(","),
-    since:String(previousRange.since),
-    until:String(previousRange.until)
-  });
-  const previousSummaryQuery=new URLSearchParams(previousBaseQuery);
-  previousSummaryQuery.set("period","total_over_range");
-  const previousTrendQuery=new URLSearchParams(previousBaseQuery);
-  previousTrendQuery.set("period","day");
-  const previousProfileQuery=new URLSearchParams({
-    metric:["profile_views","website_clicks","profile_links_taps"].join(","),
-    period:"total_over_range",
-    since:String(previousRange.since),
-    until:String(previousRange.until)
-  });
+  const previousSummaryQuery=buildAccountInsightsQuery(metrics,previousRange.since,previousRange.until,"total_over_range","total_value");
+  const previousTrendQuery=buildAccountInsightsQuery(["reach"],previousRange.since,previousRange.until,"day","time_series");
+  const previousProfileQuery=buildAccountInsightsQuery(["profile_views","website_clicks","profile_links_taps"],previousRange.since,previousRange.until,"total_over_range","total_value");
   const [previousSummaryResult,previousTrendResult,previousProfileResult]=await Promise.allSettled([
     graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousSummaryQuery.toString(),token),
     graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousTrendQuery.toString(),token),
@@ -464,10 +467,7 @@ async function getInstagramAnalytics(url, env) {
   let profile=null,profileError=null,profileMetrics={},profileMetricsError=null;
   const [profileResult,profileInsightsResult]=await Promise.allSettled([
     graphGet("/"+encodeURIComponent(accountId)+"?fields=id,username,followers_count,media_count",token),
-    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+new URLSearchParams({
-      metric:["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"].join(","),
-      period:"total_over_range",since:String(since),until:String(until)
-    }).toString(),token)
+    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+buildAccountInsightsQuery(["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"],since,until,"total_over_range","total_value").toString(),token)
   ]);
   if(profileResult.status==="fulfilled"){
     const value=profileResult.value||{};

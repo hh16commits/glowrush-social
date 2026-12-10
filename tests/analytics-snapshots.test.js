@@ -93,9 +93,9 @@ test("snapshot reads are scoped to one Instagram account and requested period", 
   assert.deepEqual(db.calls[0].params, ["ig-user", "-30 days"]);
 });
 
-test("analytics history never derives unique range reach by summing daily reach", () => {
+test("analytics history never sums daily unique-account metrics into range totals", () => {
   const helper=extractFunction(worker,"function addDailyAdditiveAnalyticsTotals(summary,trend)");
-  assert.match(helper,/\["views","accounts_engaged","total_interactions"\]/);
+  assert.match(helper,/\["views","total_interactions"\]/);
   assert.doesNotMatch(helper,/result\.reach\s*=|reach:\s*values\.reduce/);
   const endpoint=worker.slice(worker.indexOf("async function getInstagramAnalytics"),worker.indexOf("function gridMediaPreview"));
   assert.match(endpoint,/buildAnalyticsComparison/);
