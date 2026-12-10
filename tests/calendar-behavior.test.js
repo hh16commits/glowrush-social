@@ -65,7 +65,7 @@ class FakeElement {
   replaceChildren(...children) { this.children = [...children]; }
 }
 
-function calendarHarness({ timeZone = "UTC", posts = [], offset = 0, mode = "month" } = {}) {
+function calendarHarness({ timeZone = "UTC", posts = [], offset = 0, mode = "month", statusFilter = "all", typeFilter = "all" } = {}) {
   const previousTimeZone = process.env.TZ;
   process.env.TZ = timeZone;
   try {
@@ -78,9 +78,11 @@ function calendarHarness({ timeZone = "UTC", posts = [], offset = 0, mode = "mon
 
     const ids = [
       "calendarGrid", "calendarMonth", "calendarCount", "calendarWeekdays",
-      "calendarPrev", "calendarNext", "calendarToday"
+      "calendarPrev", "calendarNext", "calendarToday", "calendarStatusFilter", "calendarTypeFilter"
     ];
     const elements = new Map(ids.map(id => [id, new FakeElement()]));
+    elements.get("calendarStatusFilter").value = statusFilter;
+    elements.get("calendarTypeFilter").value = typeFilter;
     const script = readDashboardScript();
     const status = functionSource(script, "function effectivePostStatus(post)");
     const renderer = functionSource(script, "function renderCalendar()");
@@ -113,6 +115,12 @@ function calendarHarness({ timeZone = "UTC", posts = [], offset = 0, mode = "mon
         const handler = elements.get(id).onclick;
         assert.equal(typeof handler, "function", id + " must have a click handler");
         handler();
+      },
+      setFilter(id, value) {
+        const element = elements.get(id);
+        element.value = value;
+        assert.equal(typeof element.onchange, "function", id + " must have a change handler");
+        element.onchange();
       },
       get month() { return elements.get("calendarMonth").textContent; },
       get count() { return elements.get("calendarCount").textContent; },
@@ -315,4 +323,43 @@ test("calendar date conversion and demo drag-and-drop use Tashkent UTC+5", async
   );
   assert.equal(context.demoPosts[0].scheduled_at, "2027-01-03T09:00:00.000Z");
   assert.equal(context.demoPosts[0].status, "scheduled");
+});
+
+test("calendar filters by status and content type without mutating source posts", () => {
+  const posts = [
+    {
+      id: "draft-image", caption: "draft-image", post_type: "image",
+      status: "draft", target_status: "pending",
+      created_at: "2026-12-29T08:00:00.000Z"
+    },
+    {
+      id: "scheduled-reel", caption: "scheduled-reel", post_type: "reel",
+      status: "scheduled", target_status: "pending",
+      scheduled_at: "2026-12-29T09:00:00.000Z",
+      created_at: "2026-12-28T08:00:00.000Z"
+    }
+  ];
+  const calendar = calendarHarness({ posts, offset: -1 });
+  assert.ok(eventFor(calendar, "draft-image"));
+  assert.ok(eventFor(calendar, "scheduled-reel"));
+
+  calendar.setFilter("calendarStatusFilter", "scheduled");
+  assert.equal(eventFor(calendar, "draft-image"), null);
+  assert.ok(eventFor(calendar, "scheduled-reel"));
+
+  calendar.setFilter("calendarTypeFilter", "image");
+  assert.equal(eventFor(calendar, "scheduled-reel"), null);
+  assert.equal(calendar.count, "0 материалов в этом месяце");
+  assert.equal(posts.length, 2);
+});
+
+test("calendar highlights days that contain scheduled posts in the same time slot", () => {
+  const posts = ["a", "b"].map(id => ({
+    id, caption: "collision-" + id, post_type: "image",
+    status: "scheduled", target_status: "pending",
+    scheduled_at: "2026-12-29T09:10:00.000Z",
+    created_at: "2026-12-28T08:00:00.000Z"
+  }));
+  const calendar = calendarHarness({ posts, offset: -1 });
+  assert.ok(calendar.cells.some(cell => cell.className.includes("has-conflict")));
 });
