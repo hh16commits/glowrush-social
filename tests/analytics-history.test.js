@@ -138,17 +138,22 @@ test("saved daily snapshots can be loaded for a selected history window", async 
   assert.equal(db.queries[0].params[1], "-30 days");
 });
 
-test("range fallback sums additive metrics but never sums daily unique reach", () => {
+test("range fallback sums additive metrics but never sums unique account metrics", () => {
   const helper=functionSource(worker,"function addDailyAdditiveAnalyticsTotals(summary,trend)");
-  assert.match(helper,/\["views","accounts_engaged","total_interactions"\]/);
+  assert.match(helper,/\["views","total_interactions"\]/);
+  assert.doesNotMatch(helper,/accounts_engaged/);
   assert.doesNotMatch(helper,/result\.reach\s*=|reach:\s*values\.reduce/);
   const context={Number,Array};
   const add=new vm.Script(helper+"\naddDailyAdditiveAnalyticsTotals").runInNewContext(context);
-  const result=add({},[{reach:10,views:20},{reach:15,views:30}]);
+  const result=add({},[
+    {reach:10,views:20,accounts_engaged:8,total_interactions:12},
+    {reach:15,views:30,accounts_engaged:9,total_interactions:18}
+  ]);
   assert.equal(result.reach,undefined);
+  assert.equal(result.accounts_engaged,undefined);
   assert.equal(result.views,50);
+  assert.equal(result.total_interactions,30);
 });
-
 test("expanded analytics response and dashboard expose profile metrics and history status", () => {
   for (const field of ["followersCount", "mediaCount", "profile_views", "website_clicks", "profile_links_taps"]) {
     assert.ok(worker.includes(field), "worker response is missing " + field);
@@ -180,7 +185,7 @@ test("previous analytics comparison uses an equal non-overlapping period", () =>
   assert.equal(ninety.until-ninety.since+1,90*86400);
 });
 
-test("daily additive metrics can fill missing period totals but daily unique reach is never summed", () => {
+test("daily additive metrics fill totals but unique-account metrics are never summed", () => {
   const source=functionSource(worker,"function addDailyAdditiveAnalyticsTotals(summary,trend)");
   const context={Number,Array};
   const add=new vm.Script(source+"\naddDailyAdditiveAnalyticsTotals").runInNewContext(context);
@@ -191,13 +196,13 @@ test("daily additive metrics can fill missing period totals but daily unique rea
   const values=add({reach:180},trend);
   assert.equal(values.reach,180);
   assert.equal(values.views,500);
-  assert.equal(values.accounts_engaged,66);
+  assert.equal(values.accounts_engaged,undefined);
   assert.equal(values.total_interactions,90);
-  const missingReach=add({},trend);
-  assert.equal(missingReach.reach,undefined);
-  assert.equal(missingReach.views,500);
+  const missingUniqueMetrics=add({},trend);
+  assert.equal(missingUniqueMetrics.reach,undefined);
+  assert.equal(missingUniqueMetrics.accounts_engaged,undefined);
+  assert.equal(missingUniqueMetrics.views,500);
 });
-
 test("analytics comparison reports absolute and percentage changes only when both periods exist", () => {
   const source=functionSource(worker,"function buildAnalyticsComparison(current,previous)");
   const compare=new vm.Script(source+"\nbuildAnalyticsComparison").runInNewContext({Number,Math});
@@ -216,18 +221,45 @@ test("analytics comparison reports absolute and percentage changes only when bot
   assert.equal(result.profile_links_taps.delta,null);
 });
 
+test("account Insights requests declare total_value while daily time_series is restricted to Reach", () => {
+  const helper=functionSource(worker,"function buildAccountInsightsQuery(metrics,{since,until,period,metricType=");
+  const build=new vm.Script(helper+"\nbuildAccountInsightsQuery").runInNewContext({URLSearchParams,Number,Array,Error});
+  const total=build(["reach","views","accounts_engaged","total_interactions"],{since:100,until:200,period:"total_over_range",metricType:"total_value"});
+  assert.equal(total.get("metric"),"reach,views,accounts_engaged,total_interactions");
+  assert.equal(total.get("metric_type"),"total_value");
+  assert.equal(total.get("period"),"total_over_range");
+  assert.equal(total.get("since"),"100");
+  assert.equal(total.get("until"),"200");
+  const daily=build(["reach"],{since:100,until:200,period:"day",metricType:"time_series"});
+  assert.equal(daily.get("metric"),"reach");
+  assert.equal(daily.get("metric_type"),"time_series");
+  assert.throws(()=>build(["reach","views"],{since:100,until:200,period:"day",metricType:"time_series"}),/supports reach only/);
+  assert.throws(()=>build(["views"],{since:300,until:200,period:"day",metricType:"total_value"}),/valid Instagram insights date range/);
+});
+
 test("analytics endpoint requests the previous interval independently and returns comparison metadata", () => {
   const start=worker.indexOf("async function getInstagramAnalytics(url, env)");
   const end=worker.indexOf("\n}\n\nfunction gridMediaPreview",start);
   assert.ok(start>=0&&end>start);
   const source=worker.slice(start,end);
   assert.match(source,/buildPreviousAnalyticsRange\(since,days\)/);
-  assert.match(source,/previousSummaryQuery\.set\("period","total_over_range"\)/);
-  assert.match(source,/previousTrendQuery\.set\("period","day"\)/);
+  assert.match(source,/buildAccountInsightsQuery\(metrics,\{/);
+  assert.match(source,/period:"total_over_range",metricType:"total_value"/);
+  assert.match(source,/buildAccountInsightsQuery\(\["reach"\],\{/);
+  assert.match(source,/period:"day",metricType:"time_series"/);
   assert.match(source,/comparison:\s*\{/);
   assert.match(source,/previousRange,/);
   assert.match(source,/buildAnalyticsComparison\(/);
   assert.doesNotMatch(source,/previousTrend\.map\(point=>point\.reach\).*reduce/s);
+});
+
+test("daily analytics chart renders only metrics actually returned by Meta", () => {
+  const inline=DASHBOARD_HTML.match(/<script>([\\s\\S]*?)<\\/script>/i)?.[1]||"";
+  assert.match(inline,/const series=\["views","reach"\]\.filter\(name=>points\.some\(point=>hasMetric\(point,name\)\)\)/);
+  assert.match(inline,/viewsLegend\.style\.display=series\.includes\("views"\)/);
+  assert.match(inline,/for\(const name of series\)/);
+  assert.ok(DASHBOARD_HTML.includes('id="analyticsViewsLegend"'));
+  assert.ok(DASHBOARD_HTML.includes('id="analyticsReachLegend"'));
 });
 
 test("Analytics dashboard renders current versus previous period comparison responsively", () => {
