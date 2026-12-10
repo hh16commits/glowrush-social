@@ -220,19 +220,25 @@ test("analytics comparison reports absolute and percentage changes only when bot
   assert.equal(result.profile_links_taps.delta,null);
 });
 
-test("account Insights requests declare total_value while daily time_series is restricted to Reach", () => {
+test("account Insights range totals use period=day and metric_type=total_value", () => {
   const helper=functionSource(worker,"function buildAccountInsightsQuery(metrics,since,until,period,metricType=");
   const build=new vm.Script(helper+"\nbuildAccountInsightsQuery").runInNewContext({URLSearchParams,Number,Array,Error});
-  const total=build(["reach","views","accounts_engaged","total_interactions"],100,200,"total_over_range","total_value");
+  const total=build(["reach","views","accounts_engaged","total_interactions"],100,200,"day","total_value");
   assert.equal(total.get("metric"),"reach,views,accounts_engaged,total_interactions");
   assert.equal(total.get("metric_type"),"total_value");
-  assert.equal(total.get("period"),"total_over_range");
+  assert.equal(total.get("period"),"day");
   assert.equal(total.get("since"),"100");
   assert.equal(total.get("until"),"200");
+  const finalUrl=new URL("https://graph.facebook.com/v27.0/17841473206961066/insights?"+total.toString());
+  assert.equal(finalUrl.searchParams.get("metric_type"),"total_value");
+  assert.equal(finalUrl.searchParams.get("period"),"day");
+  assert.equal(finalUrl.searchParams.get("metric"),"reach,views,accounts_engaged,total_interactions");
   const daily=build(["reach"],100,200,"day","time_series");
   assert.equal(daily.get("metric"),"reach");
   assert.equal(daily.get("metric_type"),"time_series");
+  assert.equal(daily.get("period"),"day");
   assert.throws(()=>build(["reach","views"],100,200,"day","time_series"),/supports reach only/);
+  assert.throws(()=>build(["views"],100,200,"total_over_range","total_value"),/period=day/);
   assert.throws(()=>build(["views"],300,200,"day","total_value"),/valid Instagram insights date range/);
 });
 
@@ -242,10 +248,10 @@ test("analytics endpoint requests the previous interval independently and return
   assert.ok(start>=0&&end>start);
   const source=worker.slice(start,end);
   assert.match(source,/buildPreviousAnalyticsRange\(since,days\)/);
-  assert.match(source,/buildAccountInsightsQuery\(metrics,since,until,"total_over_range","total_value"\)/);
+  assert.match(source,/buildAccountInsightsQuery\(metrics,since,until,"day","total_value"\)/);
   assert.match(source,/buildAccountInsightsQuery\(\["reach"\],since,until,"day","time_series"\)/);
-  assert.match(source,/buildAccountInsightsQuery\(\["profile_views","website_clicks","profile_links_taps"\],previousRange\.since,previousRange\.until,"total_over_range","total_value"\)/);
-  assert.match(source,/buildAccountInsightsQuery\(\["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"\],since,until,"total_over_range","total_value"\)/);
+  assert.match(source,/buildAccountInsightsQuery\(\["profile_views","website_clicks","profile_links_taps"\],previousRange\.since,previousRange\.until,"day","total_value"\)/);
+  assert.match(source,/buildAccountInsightsQuery\(\["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"\],since,until,"day","total_value"\)/);
   assert.match(source,/comparison:\s*\{/);
   assert.match(source,/previousRange,/);
   assert.match(source,/buildAnalyticsComparison\(/);

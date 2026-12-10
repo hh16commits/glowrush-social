@@ -322,7 +322,7 @@ function buildPreviousAnalyticsRange(currentSince,days){
 function buildAccountInsightsQuery(metrics,since,until,period,metricType="total_value"){
   const names=Array.isArray(metrics)?metrics.filter(name=>typeof name==="string"&&name.trim()):[];
   if(!names.length)throw new Error("At least one Instagram account insight metric is required.");
-  if(!period||typeof period!=="string")throw new Error("An Instagram insights period is required.");
+  if(period!=="day")throw new Error("Instagram account Insights range requests must use period=day.");
   if(!["total_value","time_series"].includes(metricType))throw new Error("Unsupported Instagram insights metric_type.");
   if(metricType==="time_series"&&(names.length!==1||names[0]!=="reach")) {
     throw new Error("Meta account time_series currently supports reach only.");
@@ -393,7 +393,8 @@ async function getInstagramAnalytics(url, env) {
   let summaryError = null;
   let trendError = null;
 
-  const summaryQuery = buildAccountInsightsQuery(metrics,since,until,"total_over_range","total_value");
+  // Meta account range totals use period=day + metric_type=total_value with since/until.
+  const summaryQuery = buildAccountInsightsQuery(metrics,since,until,"day","total_value");
   // Meta supports account-level time_series for reach. Other account metrics
   // require metric_type=total_value and must not be requested in this series.
   const trendQuery = buildAccountInsightsQuery(["reach"],since,until,"day","time_series");
@@ -417,9 +418,9 @@ async function getInstagramAnalytics(url, env) {
 
   // Fetch the immediately preceding equal-length interval separately from the
   // current period. No daily Reach aggregation is used for range comparisons.
-  const previousSummaryQuery=buildAccountInsightsQuery(metrics,previousRange.since,previousRange.until,"total_over_range","total_value");
+  const previousSummaryQuery=buildAccountInsightsQuery(metrics,previousRange.since,previousRange.until,"day","total_value");
   const previousTrendQuery=buildAccountInsightsQuery(["reach"],previousRange.since,previousRange.until,"day","time_series");
-  const previousProfileQuery=buildAccountInsightsQuery(["profile_views","website_clicks","profile_links_taps"],previousRange.since,previousRange.until,"total_over_range","total_value");
+  const previousProfileQuery=buildAccountInsightsQuery(["profile_views","website_clicks","profile_links_taps"],previousRange.since,previousRange.until,"day","total_value");
   const [previousSummaryResult,previousTrendResult,previousProfileResult]=await Promise.allSettled([
     graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousSummaryQuery.toString(),token),
     graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousTrendQuery.toString(),token),
@@ -467,7 +468,7 @@ async function getInstagramAnalytics(url, env) {
   let profile=null,profileError=null,profileMetrics={},profileMetricsError=null;
   const [profileResult,profileInsightsResult]=await Promise.allSettled([
     graphGet("/"+encodeURIComponent(accountId)+"?fields=id,username,followers_count,media_count",token),
-    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+buildAccountInsightsQuery(["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"],since,until,"total_over_range","total_value").toString(),token)
+    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+buildAccountInsightsQuery(["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"],since,until,"day","total_value").toString(),token)
   ]);
   if(profileResult.status==="fulfilled"){
     const value=profileResult.value||{};
@@ -477,7 +478,7 @@ async function getInstagramAnalytics(url, env) {
     profileMetrics=mapInsightTotals(profileInsightsResult.value.data);
   }else profileMetricsError=insightsErrorMessage(profileInsightsResult.reason);
 
-  // Derive only additive totals from the daily series when Meta omits total_over_range.
+  // Derive only additive totals from actual daily observations when a range total is omitted.
   summary=addDailyAdditiveAnalyticsTotals(summary,trend);
   const comparisonMetrics=buildAnalyticsComparison(
     {...summary,...profileMetrics},
