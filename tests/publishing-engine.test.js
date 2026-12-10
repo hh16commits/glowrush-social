@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   normalizePostMediaIds,
   validatePostMediaAssets,
@@ -11,6 +12,7 @@ import {
 } from "../publishing-engine.js";
 
 const id = n => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
+const workerSource=readFileSync(new URL("../worker.js",import.meta.url),"utf8");
 
 test("normalizes supported post media selections and enforces carousel limits", () => {
   assert.deepEqual(normalizePostMediaIds("carousel", [id(1), id(2)]), { ok: true, mediaIds: [id(1), id(2)] });
