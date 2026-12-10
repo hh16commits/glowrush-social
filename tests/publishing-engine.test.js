@@ -144,3 +144,16 @@ test("publisher only marks the parent post published after winning the target-st
   assert.ok(publisher.indexOf("if(Number(markPublished.meta?.changes||0)!==1)") < publisher.indexOf("UPDATE social_posts SET status='published'"));
 });
 
+
+
+test("publisher repairs a published parent post when retrying an already-published target", () => {
+  const start=workerSource.indexOf("async function publishDraft(postId, env)");
+  const end=workerSource.indexOf("async function cleanupStaleUploads",start);
+  const publisher=workerSource.slice(start,end);
+  const alreadyPublished=publisher.indexOf('if (post.target_status === "published" || post.external_post_id)');
+  const repair=publisher.indexOf("UPDATE social_posts SET status='published',published_at=COALESCE(published_at,?),updated_at=CURRENT_TIMESTAMP");
+  const response=publisher.indexOf("alreadyPublished:true",alreadyPublished);
+  assert.ok(alreadyPublished>=0&&repair>alreadyPublished&&response>repair,
+    "retry must repair the parent post before returning alreadyPublished");
+  assert.match(publisher,/t\.published_at AS target_published_at/);
+});
