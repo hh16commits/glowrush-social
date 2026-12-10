@@ -1,5 +1,5 @@
--- Staging-only AI caption translation and saved variants.
--- Apply to the test D1 database before exercising the AI history endpoints.
+-- AI caption translation and saved variants.
+-- Additive migration; existing posts, media and publishing state are not modified.
 CREATE TABLE social_ai_caption_variants (
   id TEXT PRIMARY KEY,
   created_by TEXT NOT NULL,
