@@ -141,7 +141,9 @@ test("publisher only marks the parent post published after winning the target-st
   const publisher=workerSource.slice(start,end);
   assert.match(publisher,/UPDATE social_post_targets SET external_post_id=\?,status='published'[\s\S]*?status='publish_unknown' AND external_post_id IS NULL/);
   assert.match(publisher,/if\(Number\(markPublished\.meta\?\.changes\|\|0\)!==1\)[\s\S]*?Manual reconciliation is required/);
-  assert.ok(publisher.indexOf("if(Number(markPublished.meta?.changes||0)!==1)") < publisher.indexOf("UPDATE social_posts SET status='published'"));
+  const cas=publisher.indexOf("if(Number(markPublished.meta?.changes||0)!==1)");
+  const parentSuccess=publisher.indexOf("UPDATE social_posts SET status='published',published_at=CURRENT_TIMESTAMP",cas);
+  assert.ok(cas>=0&&parentSuccess>cas,"parent success transition must follow the target compare-and-set");
 });
 
 
