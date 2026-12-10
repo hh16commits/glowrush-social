@@ -662,7 +662,7 @@ test("AI endpoints cap request bodies and reserve team/actor quota atomically", 
   assert.match(worker,/const rate=await consumeAiRequestLimit\(request,env,\"translation\"\)/);
   assert.match(worker,/const rate=await consumeAiRequestLimit\(request,env,\"ideas\"\)/);
   assert.match(parser,/Content-Length/i);
-  assert.match(parser,/byteLength\(raw\)>maxBytes/);
+  assert.match(parser,/encode\(raw\)\.byteLength>maxBytes/);
   assert.match(rateResponse,/retryAfterSeconds/);
   assert.match(worker,/WITH limits\\(actor_id,operation,minute_bucket,day_bucket,max_minute,max_day\\)/);
   assert.match(worker,/RETURNING actor_id,minute_count,day_count/);
