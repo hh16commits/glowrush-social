@@ -2,6 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DASHBOARD_HTML } from "../dashboard-ui.js";
 
+import { readFileSync } from "node:fs";
+import { Script } from "node:vm";
+
+const workerSource = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+const readStringConstant = (name, source) => {
+  const match = source.match(new RegExp("^const " + name + " = (\\"(?:\\\\\\\\.|[^\\"\\\\\\\\])*\\");", "m"));
+  assert.ok(match, "missing " + name + " constant");
+  return JSON.parse(match[1]);
+};
+const serviceWorkerSource = readStringConstant("PWA_SERVICE_WORKER", workerSource);
+const installScript = readStringConstant("PWA_INSTALL_SCRIPT", workerSource);
+
 const scriptStart = DASHBOARD_HTML.indexOf("<script>");
 const scriptEnd = DASHBOARD_HTML.indexOf("</script>", scriptStart);
 assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, "dashboard inline script exists");
@@ -26,4 +38,60 @@ test("dashboard IDs are unique and blocking native dialogs are absent", () => {
   for (const helper of ["function uiForm(", "function uiPrompt(", "function uiConfirm("]) {
     assert.ok(script.includes(helper), "shared dialog helper is missing: " + helper);
   }
+});
+
+test("dashboard provides a skip link and a keyboard-focusable main landmark", () => {
+  assert.ok(DASHBOARD_HTML.includes('<a class="skip-link" href="#mainContent">'));
+  assert.ok(DASHBOARD_HTML.includes('<main id="mainContent" class="main" tabindex="-1">'));
+  assert.ok(DASHBOARD_HTML.includes('aria-label="Основная навигация"'));
+  assert.match(script, /setAttribute\("aria-current",button===activeNav\?"page":"false"\)/);
+});
+
+test("light and dark themes are toggleable and persist without overriding the system default", () => {
+  assert.ok(DASHBOARD_HTML.includes('id="themeToggle"'));
+  assert.match(script, /const THEME_STORAGE_KEY="glowrush-social-theme"/);
+  assert.match(script, /function applyTheme\(theme,save=true\)/);
+  assert.match(script, /localStorage\.setItem\(THEME_STORAGE_KEY,next\)/);
+  assert.match(script, /matchMedia\("\(prefers-color-scheme: dark\)"\)/);
+  assert.match(script, /dataset\.theme=next/);
+  assert.ok(DASHBOARD_HTML.includes('html[data-theme="dark"] body'));
+  for (const selector of [".side", ".field", ".calendar-day", ".growth-card", ".notification-panel"]) {
+    assert.ok(DASHBOARD_HTML.includes('html[data-theme="dark"] ' + selector), "dark theme missing " + selector);
+  }
+});
+
+test("phone layout keeps the month grid readable and controls comfortable to tap", () => {
+  assert.ok(DASHBOARD_HTML.includes("@media(max-width:760px)"));
+  assert.ok(DASHBOARD_HTML.includes("@media(max-width:420px)"));
+  assert.ok(DASHBOARD_HTML.includes(".calendar-scroll>.calendar-weekdays,.calendar-scroll>.calendar-month-grid{min-width:700px}"));
+  assert.ok(DASHBOARD_HTML.includes(".calendar-day{min-height:94px"));
+  assert.ok(DASHBOARD_HTML.includes("min-height:44px"));
+  const scrollStart = DASHBOARD_HTML.indexOf('<div class="calendar-scroll">');
+  const weekdays = DASHBOARD_HTML.indexOf('id="calendarWeekdays"', scrollStart);
+  const calendar = DASHBOARD_HTML.indexOf('id="calendarGrid"', weekdays);
+  const scrollEnd = DASHBOARD_HTML.indexOf("</div></div><div class=\"calendar-legend\"", calendar);
+  assert.ok(scrollStart >= 0 && weekdays > scrollStart && calendar > weekdays);
+  assert.ok(scrollEnd > calendar, "calendar heading and grid must share a scroll container");
+});
+
+test("all visible search and filter fields expose accessible names", () => {
+  for (const id of [
+    "key", "historySearch", "historyFilter", "historyType",
+    "mediaSearch", "mediaTypeFilter", "mediaFolderFilter"
+  ]) {
+    const input = DASHBOARD_HTML.match(new RegExp("<(?:input|select)[^>]*id=\\"" + id + "\\"[^>]*>"));
+    assert.ok(input, "missing form control " + id);
+    assert.match(input[0], /aria-label=/, "missing accessible name for " + id);
+  }
+  assert.ok(DASHBOARD_HTML.includes('id="revealKey" type="button" aria-label='));
+  assert.ok(DASHBOARD_HTML.includes('id="growthRefreshTeam" class="btn secondary" type="button" aria-label='));
+});
+
+test("PWA install prompt renders inside the header slot rather than obscuring page content", () => {
+  assert.doesNotMatch(installScript, /document\.body\.insertBefore/);
+  assert.match(installScript, /querySelector\("\.install-slot"\)/);
+  assert.match(installScript, /slot\.appendChild\(b\)/);
+  assert.match(installScript, /aria-label/);
+  new Script(serviceWorkerSource, { filename: "pwa:service-worker" });
+  assert.match(serviceWorkerSource, /await cache\.put\(r,response\.clone\(\)\)/);
 });
