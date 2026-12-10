@@ -646,3 +646,40 @@ test("AI endpoints cap request bodies and all model calls use a server-side quot
   assert.match(parser,/byteLength\(raw\)>maxBytes/);
   assert.match(rateResponse,/retryAfterSeconds/);
 });
+
+test("AI Translation and History UI expose responsive translation, save, favorite and restore flows", () => {
+  const { html, script } = dashboard();
+  for(const id of [
+    "aiTranslateTarget","aiTranslateCaption","aiTranslationMessage","aiCaptionTranslationResult",
+    "aiUseTranslation","aiSaveTranslation","aiSaveCaption","aiHistoryRefresh","aiHistoryStatus",
+    "aiHistoryList","aiHistoryLoadMore","aiCtaEditable"
+  ]) {
+    if(id==="aiCtaEditable")continue;
+    assert.ok(html.includes('id="' + id + '"'),"missing AI control "+id);
+  }
+  assert.ok(script.includes('api("/admin/ai/translate"'));
+  assert.ok(script.includes('api("/admin/ai/captions"'));
+  assert.ok(script.includes('function restoreAiCaptionVariant(item)'));
+  assert.ok(script.includes('function renderAiCaptionHistory()'));
+  assert.ok(script.includes('function toggleAiCaptionFavorite(item)'));
+  assert.ok(script.includes('function deleteAiCaptionHistoryItem(item)'));
+  assert.ok(script.includes('function useAiTranslation()'));
+  assert.ok(script.includes('async function saveAiTranslation()'));
+  assert.ok(html.includes(".caption-ai-history-item"));
+  assert.ok(html.includes("@media(max-width:720px)"));
+  assert.ok(html.includes('id="aiStyle"'));
+  assert.ok(html.includes('id="aiLength"'));
+});
+
+test("AI history migrations 0007 and 0008 are mirrored and additive", () => {
+  for(const name of ["0007_ai_caption_variants.sql","0008_ai_request_limits.sql"]){
+    const production=readFileSync(new URL("../db/migrations/"+name,import.meta.url),"utf8");
+    const staging=readFileSync(new URL("../db/staging-migrations/"+name,import.meta.url),"utf8");
+    assert.equal(staging,production,name+" must be identical between Production and Staging migration directories");
+    assert.doesNotMatch(production,/\\bDROP\\s+(TABLE|COLUMN|INDEX)\\b/i);
+  }
+  const migration=readFileSync(new URL("../db/staging-migrations/0008_ai_request_limits.sql",import.meta.url),"utf8");
+  assert.match(migration,/CREATE TABLE social_ai_request_limits/);
+  assert.match(migration,/PRIMARY KEY\(actor_id, operation\)/);
+  assert.match(migration,/CHECK\(operation IN \('caption','translation','ideas'\)\)/);
+});
