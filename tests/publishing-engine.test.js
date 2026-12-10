@@ -83,9 +83,9 @@ const stagingMigration = readFileSync(new URL("../db/staging-migrations/0009_car
 test("Worker connects Carousel and Story container helpers to the shared publisher", () => {
   assert.match(workerSource, /buildCarouselChildPayload\(asset,mediaUrl\(asset\)\)/);
   assert.match(workerSource, /buildCarouselParentPayload\(post\.caption,mediaIds\.map/);
-  assert.match(workerSource, /buildStoryContainerPayload\(assets\[0\],mediaUrl\(assets\[0\]\)\)/);
+  assert.match(workerSource, /buildStoryContainerPayload\(assets\[0\],mediaUrl\(assets\[0\],post.caption\)\)/);
   assert.match(workerSource, /publish_media_state_json/);
-  assert.match(workerSource, /\/stories\?fields=id,media_type,timestamp,permalink/);
+  assert.match(workerSource, /\/stories\?fields=id,caption,media_type,timestamp,permalink/);
 });
 
 test("planner conversion is linked once and immediate publication requires role and confirmation", () => {
