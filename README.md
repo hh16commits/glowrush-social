@@ -4,13 +4,15 @@ Cloudflare Worker powering the GlowRush Instagram publishing studio and PWA.
 
 ## Current release status — 2026-12-10
 
-- **Main:** Social 2.0 application PR #6 and release-documentation PR #8 are merged. Main verification passed in GitHub Actions runs #535 and #537.
-- **Production Worker:** the main application build is deployed to `glowrush-social`, version #30 (`98399e09-824e-488d-87ea-5f9d54a4de75`), at 100% traffic. Deployment #30 was created on 2026-12-10 at 11:06 UTC. Existing Production D1, R2, Workers AI and three secret bindings were preserved.
-- **Production D1:** migrations 0001–0009 are recorded and verified. Before migration, a D1 SQL export completed at Time Travel bookmark `0000002d-00000000-0000513d-ca0830ce991e6816689216f80496e274`. Post-migration checks confirmed the AI caption history/quota tables, the planner-to-post link table, required indexes, and `publish_media_state_json`. Existing core counts remained 1 channel, 2 media, 0 posts, 0 targets and 0 planner items.
-- **Production dashboard:** the primary Worker root returned HTTP 200 and rendered the Calendar, Media Library, Instagram Grid Preview, AI Caption, Carousel/Stories Planner and Notifications sections. No content was published by the deployment checks.
-- **Meta health check:** `GET /health` reached the Production Worker but returned HTTP 502 because Meta Graph API responded with code 200, subcode 5258005: `API access blocked`. The Worker reports its Instagram account ID, Meta token and admin key as configured, but Meta access is not verified. This is an unresolved Meta-side access restriction; do not treat it as a successful publishing test.
+- **Main:** Social 2.0 application PR #6 and release-documentation PR #8 are merged. Follow-up fixes PR #10 (dark theme), PR #11 (Growth Hub staff-name autofill) and PR #12 (Instagram reconciliation ID validation) are also merged. The latest main commit is `b362365a9af78ecc897f1429d3f527fb71e2697e83a348e11780cde88cb5809f`; main CI run #562 and PR #12 CI run #561 passed.
+- **Production Worker:** `glowrush-social` is deployed at 100% traffic on version #33 (`f9a0f225-9b2f-4d84-b880-66065c305edd`), created 2026-12-10 at 12:03:07 UTC from PR #12's merged main commit. The upload preserved the Production AI, D1, R2 and three existing secret bindings. The every-minute Cron remains `* * * * *`.
+- **Latest Production code fix:** manual reconciliation of a `publish_unknown` post now accepts numeric Instagram media IDs through the shared `isValidInstagramMediaId()` validator. Regression tests cover valid numeric IDs and invalid input boundaries. No database migration, D1/R2 mutation, secret change, or Instagram publishing was performed for this patch.
+- **Production D1:** migrations 0001–0009 are recorded and verified. Before migration, a D1 SQL export completed at Time Travel bookmark `0000002d-00000000-0000513d-ca0830ce991e6816689216f80496e274`. Post-migration checks confirmed the AI caption history/quota tables, the planner-to-post link table, required indexes, and `publish_media_state_json`. The reconciliation patch did not change the schema or D1 data.
+- **Production dashboard:** the primary Worker root previously returned HTTP 200 and rendered the Calendar, Media Library, Instagram Grid Preview, AI Caption, Carousel/Stories Planner and Notifications sections. PR #10 corrected dark-theme surfaces in the calendar, media library and activity log; PR #11 prevented the browser password manager from filling the Growth Hub staff-name field.
+- **Meta health check:** the most recent recorded `GET /health` reached the Production Worker but returned HTTP 502 because Meta Graph API responded with code 200, subcode 5258005: `API access blocked`. The Worker reports its Instagram account ID, Meta token and admin key as configured, but Meta access is not verified. This separate Meta-side access restriction remains unresolved; do not treat the code fix or deployment as a successful publishing test.
+- **Owner authentication:** successful browser authentication with the Production owner key remains unverified. Use only the Production `SOCIAL_ADMIN_API_KEY` (or legacy `SOCIAL_ADMIN_TOKEN`); do not substitute the Meta token or a Preview credential. Never place secret values in GitHub or chat.
 - **Staging:** `glowrush-social-staging` remains isolated on Worker version #10 with its own D1/R2, Workers AI, `DEPLOYMENT_ENV=staging`, and a one-minute Cron. Staging D1 has migrations 0001–0009. No Staging admin key, Instagram account ID or Meta token is configured.
-- **Next gate:** verify/restore the Meta app/developer/account access in Meta's dashboards, then test authenticated admin routes, analytics and publishing on the primary Worker. Do not retry publishing until the access block is cleared and the user has reviewed the target/content. Track remaining verification in GitHub issue #7.
+- **Next gate:** restore Meta app/developer/account access, then verify the Production owner key and test authenticated admin routes, analytics and publishing deliberately. Do not retry publishing until the Meta access block is cleared and the user has reviewed the target/content. Track the remaining gates in GitHub issue #7.
 
 ## Production resources
 - Worker: `glowrush-social`
@@ -142,7 +144,7 @@ Production D1 migrations 0001_publish_safety.sql through 0009_carousel_stories_p
 CI remains verification-only: it does not deploy Workers or apply D1 migrations. The 2026-12-09 Production deployment was performed explicitly after backup/export, schema review and successful CI. Keep the existing Production secrets and Cron intact during future releases; do not publish test content as part of smoke testing.
 
 
-Post-merge main verification (2026-12-10): application merge commit 1abac56161dbb5cf8127e0c35de419c5d14f058b9ac5423256810c20a2e02e7a passed GitHub Actions #535; documentation merge commit 02d4df04272d1eab69979b41df21857bbf4b2884484f9f28f7e9a4dfa7ebf041 passed run #537. The application build is deployed to Production Worker version #30.
+Initial Social 2.0 rollout verification (2026-12-10): application merge commit 1abac56161dbb5cf8127e0c35de419c5d14f058b9ac5423256810c20a2e02e7a passed GitHub Actions #535; documentation merge commit 02d4df04272d1eab69979b41df21857bbf4b2884484f9f28f7e9a4dfa7ebf041 passed run #537. The initial Social 2.0 application build was deployed to Production Worker version #30 before subsequent UI and reconciliation patches.
 
 ## Carousel & Stories publishing
 
@@ -173,3 +175,13 @@ Story caption note: Meta's Instagram Platform changelog dated 20 October 2026 st
 - The dashboard root returned HTTP 200 and contains the Social 2.0 workspaces. Existing Production row counts were unchanged by the migration checks: 1 channel, 2 media assets, 0 posts, 0 targets and 0 planner items. No test content was published.
 - A read-only GET /health check returned HTTP 502 after Meta Graph API responded with code 200, subcode 5258005, “API access blocked”. The Worker reports the Instagram account ID, Meta token and admin key as configured, but Meta has not verified account/API access. Publishing and live insights are not yet cleared for testing.
 - Check the Meta App Dashboard, developer account notices and account/business quality restrictions. Meta's public error guide classifies Graph API codes 200–299 as permission/access errors; the exact 5258005 cause was not identified by this health response alone.
+
+
+### Production reconciliation patch — 2026-12-10
+
+- PR #12 fixed an over-escaped digit regular expression in the `POST /admin/posts/:id/reconcile` handler. Real numeric Instagram media IDs were previously rejected as `invalid_media_id`.
+- The Worker now calls the shared `isValidInstagramMediaId()` validator. Tests cover valid 5–30 digit IDs, non-numeric values, empty input, and both length boundaries. The route is also asserted to use the validator.
+- PR check #561 and post-merge main check #562 passed both `npm run check` and `npm test`.
+- Production Worker version #33 (`f9a0f225-9b2f-4d84-b880-66065c305edd`) is deployed at 100%. The Production AI, D1, R2, and three secret bindings remain present; the Cron schedule remains `* * * * *`.
+- This code-only patch did not apply migrations, write D1/R2 data, change secrets, or publish to Instagram.
+- Live end-to-end reconciliation was not exercised because there was no existing `publish_unknown` record to use without creating a real Instagram publishing attempt. The manual confirmation validator is covered by CI.
