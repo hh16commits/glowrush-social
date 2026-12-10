@@ -1764,15 +1764,15 @@ async function updatePlannerItem(request,itemId,env){
   const ids=value.mediaIds,placeholders=ids.map(()=>"?").join(",");
   const allExists="(SELECT COUNT(*) FROM social_media WHERE is_deleting=0 AND id IN ("+placeholders+")) = "+ids.length;
   const statements=[
-    env.DB.prepare("DELETE FROM social_planner_media WHERE item_id=? AND "+allExists).bind(itemId,...ids),
+    env.DB.prepare("DELETE FROM social_planner_media WHERE item_id=? AND "+allExists+" AND NOT EXISTS(SELECT 1 FROM social_planner_post_links WHERE planner_item_id=?)").bind(itemId,...ids,itemId),
     env.DB.prepare(
-      "UPDATE social_planner_items SET item_type=?,title=?,caption=?,planned_at=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND "+allExists
-    ).bind(value.itemType,value.title,value.caption,value.plannedAt,value.status,itemId,...ids)
+      "UPDATE social_planner_items SET item_type=?,title=?,caption=?,planned_at=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND "+allExists+" AND NOT EXISTS(SELECT 1 FROM social_planner_post_links WHERE planner_item_id=?)"
+    ).bind(value.itemType,value.title,value.caption,value.plannedAt,value.status,itemId,...ids,itemId)
   ];
   ids.forEach((mediaId,position)=>{
     statements.push(env.DB.prepare(
-      "INSERT INTO social_planner_media(item_id,media_id,position) SELECT ?,id,? FROM social_media WHERE id=? AND is_deleting=0 AND "+allExists
-    ).bind(itemId,position,mediaId,...ids));
+      "INSERT INTO social_planner_media(item_id,media_id,position) SELECT ?,id,? FROM social_media WHERE id=? AND is_deleting=0 AND "+allExists+" AND NOT EXISTS(SELECT 1 FROM social_planner_post_links WHERE planner_item_id=?)"
+    ).bind(itemId,position,mediaId,...ids,itemId));
   });
   const result=await env.DB.batch(statements);
   const updated=Number(result?.[1]?.meta?.changes||0)===1&&result.slice(2).every(item=>Number(item.meta?.changes||0)===1);
@@ -1828,27 +1828,36 @@ async function convertPlannerItem(request,itemId,env){
   const postStatus=needsApproval?"draft":mode==="schedule"?"scheduled":"draft";
   const approvalStatus=needsApproval?"pending":"approved";
   const postId=uuid(),targetId=uuid(),mediaIds=JSON.stringify(assets.map(asset=>asset.id));
-  const results=await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO social_posts(id,caption,post_type,status,scheduled_at,approval_status) "+
-      "SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM social_planner_media pm JOIN social_media m ON m.id=pm.media_id WHERE pm.item_id=? AND m.is_deleting=0)=?"
-    ).bind(postId,item.caption||"",postType,postStatus,scheduledAt,approvalStatus,itemId,assets.length),
-    env.DB.prepare(
-      "INSERT INTO social_post_targets(id,post_id,channel_id,media_ids_json,status) "+
-      "SELECT ?,?,?,?,'pending' WHERE EXISTS(SELECT 1 FROM social_posts WHERE id=?)"
-    ).bind(targetId,postId,channel.id,mediaIds,postId),
-    env.DB.prepare(
-      "INSERT INTO social_planner_post_links(planner_item_id,post_id) "+
-      "SELECT ?,? WHERE EXISTS(SELECT 1 FROM social_posts WHERE id=?) AND EXISTS(SELECT 1 FROM social_post_targets WHERE id=?)"
-    ).bind(itemId,postId,postId,targetId),
-    env.DB.prepare(
-      "INSERT INTO social_approval_requests(id,post_id,requested_by,status) "+
-      "SELECT ?,?,?,'pending' WHERE ?=1 AND EXISTS(SELECT 1 FROM social_posts WHERE id=?)"
-    ).bind(uuid(),postId,identity.name||identity.actor,needsApproval?1:0,postId)
-  ]);
+  const snapshotSql="EXISTS(SELECT 1 FROM social_planner_items i WHERE i.id=? AND i.item_type=? AND i.title=? AND i.caption=? AND i.planned_at IS ? AND (SELECT json_group_array(media_id) FROM (SELECT media_id FROM social_planner_media WHERE item_id=? ORDER BY position))=?)";
+  const snapshotParams=[itemId,item.item_type,item.title,item.caption,item.planned_at,itemId,mediaIds];
+  let results;
+  try{
+    results=await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO social_posts(id,caption,post_type,status,scheduled_at,approval_status) SELECT ?,?,?,?,?,? WHERE "+snapshotSql
+      ).bind(postId,item.caption||"",postType,postStatus,scheduledAt,approvalStatus,...snapshotParams),
+      env.DB.prepare(
+        "INSERT INTO social_post_targets(id,post_id,channel_id,media_ids_json,status) SELECT ?,?,?,?,'pending' WHERE EXISTS(SELECT 1 FROM social_posts WHERE id=?) AND "+snapshotSql
+      ).bind(targetId,postId,channel.id,mediaIds,postId,...snapshotParams),
+      env.DB.prepare(
+        "INSERT INTO social_planner_post_links(planner_item_id,post_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM social_posts WHERE id=?) AND EXISTS(SELECT 1 FROM social_post_targets WHERE id=?) AND "+snapshotSql
+      ).bind(itemId,postId,postId,targetId,...snapshotParams),
+      env.DB.prepare(
+        "INSERT INTO social_approval_requests(id,post_id,requested_by,status) SELECT ?,?,?,'pending' WHERE ?=1 AND EXISTS(SELECT 1 FROM social_planner_post_links WHERE planner_item_id=? AND post_id=?)"
+      ).bind(uuid(),postId,identity.name||identity.actor,needsApproval?1:0,itemId,postId)
+    ]);
+  }catch(error){
+    const existing=await env.DB.prepare("SELECT post_id FROM social_planner_post_links WHERE planner_item_id=? LIMIT 1").bind(itemId).first();
+    if(existing)return json({ok:false,error:"planner_item_already_converted",message:"Этот план уже перенесён в контент-план.",postId:existing.post_id},409);
+    throw error;
+  }
   if(Number(results?.[0]?.meta?.changes||0)!==1||Number(results?.[1]?.meta?.changes||0)!==1||Number(results?.[2]?.meta?.changes||0)!==1){
-    await env.DB.prepare("DELETE FROM social_posts WHERE id=? AND NOT EXISTS(SELECT 1 FROM social_post_targets WHERE post_id=?)").bind(postId,postId).run();
-    return json({ok:false,error:"planner_conversion_conflict",message:"План или его файлы изменились. Обновите список и повторите попытку."},409);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM social_planner_post_links WHERE planner_item_id=? AND post_id=?").bind(itemId,postId),
+      env.DB.prepare("DELETE FROM social_post_targets WHERE id=? AND post_id=?").bind(targetId,postId),
+      env.DB.prepare("DELETE FROM social_posts WHERE id=?").bind(postId)
+    ]);
+    return json({ok:false,error:"planner_conversion_conflict",message:"План или его файлы изменились во время переноса. Обновите список и повторите попытку."},409);
   }
   await recordActivity(env,{actor:identity.name||identity.actor,action:"planner.converted",entityType:"post",entityId:postId,summary:"План перенесён в контент-план",metadata:{plannerItemId:itemId,postType,status:postStatus,approvalStatus,mediaCount:assets.length}});
   if(needsApproval)await createAdminNotification(env,{type:"post.approval.pending",title:"Новая публикация ожидает согласования",message:"Материал из Carousel & Stories Planner отправлен на проверку.",entityType:"post",entityId:postId});
@@ -1862,8 +1871,12 @@ async function convertPlannerItem(request,itemId,env){
 async function deletePlannerItem(itemId,env){
   const linked=await env.DB.prepare("SELECT post_id FROM social_planner_post_links WHERE planner_item_id=? LIMIT 1").bind(itemId).first();
   if(linked)return json({ok:false,error:"planner_item_already_converted",message:"План связан с публикацией и не может быть удалён отдельно."},409);
-  const result=await env.DB.prepare("DELETE FROM social_planner_items WHERE id=?").bind(itemId).run();
-  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"planner_item_not_found"},404);
+  const result=await env.DB.prepare("DELETE FROM social_planner_items WHERE id=? AND NOT EXISTS(SELECT 1 FROM social_planner_post_links WHERE planner_item_id=?)").bind(itemId,itemId).run();
+  if(Number(result.meta?.changes||0)!==1){
+    const after=await env.DB.prepare("SELECT post_id FROM social_planner_post_links WHERE planner_item_id=? LIMIT 1").bind(itemId).first();
+    if(after)return json({ok:false,error:"planner_item_already_converted",message:"План связан с публикацией и не может быть удалён отдельно."},409);
+    return json({ok:false,error:"planner_item_not_found"},404);
+  }
   await recordActivity(env,{action:"planner.deleted",entityType:"planner_item",entityId:itemId,summary:"Удалён план карусели или Story"});
   return json({ok:true,deleted:true,itemId});
 }
