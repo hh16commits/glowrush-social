@@ -234,8 +234,8 @@ export function normalizeCaptionTranslationOutput(result, input) {
   const parsed=extractJson(raw);
   if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {ok:false,error:"invalid_translation_response"};
   const caption=typeof parsed.caption==="string"?parsed.caption.trim():"";
-  const cta=typeof parsed.cta==="string"?parsed.cta.trim():"";
-  const storyOverlay=typeof parsed.storyOverlay==="string"?parsed.storyOverlay.trim():"";
+  const cta=input.cta?(typeof parsed.cta==="string"?parsed.cta.trim():""):"";
+  const storyOverlay=input.storyOverlay?(typeof parsed.storyOverlay==="string"?parsed.storyOverlay.trim():""):"";
   if(!caption||caption.length>2200)return {ok:false,error:"invalid_translated_caption"};
   if(cta.length>160)return {ok:false,error:"invalid_translated_cta"};
   if(storyOverlay.length>90)return {ok:false,error:"invalid_translated_story_overlay"};
