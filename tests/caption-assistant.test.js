@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import {
   normalizeCaptionRequest,
   buildCaptionMessages,
-  normalizeCaptionModelOutput
+  normalizeCaptionModelOutput,
+  normalizeCaptionTranslationRequest,
+  buildCaptionTranslationMessages,
+  normalizeCaptionTranslationOutput,
+  normalizeCaptionVariantRequest
 } from "../caption-assistant.js";
 
 test("caption request validates product fields and enforces input limits", () => {
