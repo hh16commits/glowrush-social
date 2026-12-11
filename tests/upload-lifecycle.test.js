@@ -381,3 +381,58 @@ test("migration 0010 executes on a populated SQLite database and backfills legac
     db.close();
   }
 });
+
+test("session operation lease SQL is exclusive, action-scoped and recoverable after expiry",async()=>{
+  const helper=extractFunction(worker,"async function acquireUploadSessionOperation");
+  const sandbox={};new vm.Script(helper).runInNewContext(sandbox);
+  const db=new DatabaseSync(":memory:");
+  try{
+    db.exec(`
+      CREATE TABLE social_upload_sessions(
+        id TEXT PRIMARY KEY,
+        upload_state TEXT NOT NULL,
+        recovery_action TEXT,
+        operation_token TEXT,
+        operation_since TEXT
+      );
+      INSERT INTO social_upload_sessions(id,upload_state,recovery_action)
+      VALUES('upload-1','completing','complete');
+    `);
+    const env={
+      DB:{
+        prepare(sql){
+          return {
+            bind(...args){
+              return {
+                run(){
+                  const result=db.prepare(sql).run(...args);
+                  return {meta:{changes:Number(result.changes)}};
+                }
+              };
+            }
+          };
+        }
+      }
+    };
+    const acquire=(token,action)=>sandbox.acquireUploadSessionOperation(env,"upload-1",token,action);
+    assert.equal(await acquire("complete-a","complete"),true);
+    assert.equal(await acquire("complete-b","complete"),false,"a fresh lease must not be stolen");
+    assert.equal(db.prepare("SELECT operation_token FROM social_upload_sessions WHERE id=?").get("upload-1").operation_token,"complete-a");
+
+    db.prepare("UPDATE social_upload_sessions SET operation_since=datetime('now','-6 minutes') WHERE id=?").run("upload-1");
+    assert.equal(await acquire("complete-c","complete"),true,"an expired lease can be recovered");
+    assert.equal(db.prepare("SELECT operation_token FROM social_upload_sessions WHERE id=?").get("upload-1").operation_token,"complete-c");
+
+    db.prepare("UPDATE social_upload_sessions SET upload_state='recovery_required',recovery_action='complete',operation_token=NULL,operation_since=NULL WHERE id=?").run("upload-1");
+    assert.equal(await acquire("complete-d","complete"),true,"ambiguous completion recovery can be resumed");
+
+    db.prepare("UPDATE social_upload_sessions SET upload_state='aborting',recovery_action='abort',operation_token=NULL,operation_since=NULL WHERE id=?").run("upload-1");
+    assert.equal(await acquire("abort-a","abort"),true,"abort recovery has its own action-scoped lease");
+    assert.equal(await acquire("complete-e","complete"),false,"completion cannot claim an aborting session");
+
+    db.prepare("UPDATE social_upload_sessions SET upload_state='uploading',recovery_action=NULL,operation_token=NULL,operation_since=NULL WHERE id=?").run("upload-1");
+    assert.equal(await acquire("complete-f","complete"),false,"ordinary uploading state cannot be claimed as a recovery operation");
+  }finally{
+    db.close();
+  }
+});
