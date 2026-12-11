@@ -16,6 +16,8 @@ CREATE TABLE social_upload_part_claims (
   session_id TEXT NOT NULL REFERENCES social_upload_sessions(id) ON DELETE CASCADE,
   part_number INTEGER NOT NULL CHECK(part_number BETWEEN 1 AND 10000),
   content_sha256 TEXT NOT NULL,
+  active_token TEXT,
+  active_since TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(session_id, part_number)
 );
