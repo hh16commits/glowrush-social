@@ -275,3 +275,22 @@ test("different part numbers can upload concurrently",async()=>{
   assert.equal(db.claims.get("upload-1:1").active_token,null);
   assert.equal(db.claims.get("upload-1:2").active_token,null);
 });
+
+test("complete and abort requests acquire an atomic session operation lease",()=>{
+  const helper=extractFunction(worker,"async function acquireUploadSessionOperation");
+  const complete=extractFunction(worker,"async function completeVideoUpload");
+  const abort=extractFunction(worker,"async function abortVideoUpload");
+  const finalize=extractFunction(worker,"async function finalizeVideoUpload");
+  const cleanup=extractFunction(worker,"async function cleanupStaleUploads");
+  assert.ok(helper.includes("operation_token=?"));
+  assert.ok(helper.includes("operation_since < datetime('now','-5 minutes')"));
+  assert.ok(helper.includes("upload_state=? AND recovery_action=?"));
+  assert.ok(complete.includes("operation_token=?,operation_since=CURRENT_TIMESTAMP"));
+  assert.ok(complete.includes("upload_operation_in_progress"));
+  assert.ok(complete.includes("operation_token=NULL,operation_since=NULL"));
+  assert.ok(abort.includes("operation_token=?,operation_since=CURRENT_TIMESTAMP"));
+  assert.ok(abort.includes("upload_operation_in_progress"));
+  assert.ok(abort.includes("operation_token=NULL,operation_since=NULL"));
+  assert.ok(finalize.includes("AND operation_token=?"));
+  assert.ok(cleanup.includes("operation_token IS NULL OR operation_since < datetime('now','-5 minutes')"));
+});
