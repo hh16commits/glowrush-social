@@ -1547,7 +1547,7 @@ async function requireAdmin(request, env) {
 
 function parseMediaByteRange(value,size){
   if(typeof value!=="string"||!value.trim())return {kind:"none"};
-  const match=/^bytes=(\\d*)-(\\d*)$/i.exec(value.trim());
+  const match=/^bytes=(\d*)-(\d*)$/i.exec(value.trim());
   if(!match)return {kind:"invalid"};
   if(!Number.isSafeInteger(size)||size<0)return {kind:"invalid"};
   if(!match[1]){
@@ -1563,10 +1563,10 @@ function parseMediaByteRange(value,size){
 }
 function matchesMediaIfNoneMatch(value,etag){
   if(!value||!etag)return false;
-  const current=String(etag).trim().replace(/^W\\//,"");
+  const current=String(etag).trim().replace(/^W\//,"");
   return value.split(",").some(candidate=>{
     const tag=candidate.trim();
-    return tag==="*"||tag.replace(/^W\\//,"")===current;
+    return tag==="*"||tag.replace(/^W\//,"")===current;
   });
 }
 async function serveMedia(id, env, method, request) {
