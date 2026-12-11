@@ -210,3 +210,14 @@ This correction is merged in `main` at `668a106d0a29e9e3756f00f84112ed27e08073f9
 - The only database write in this Staging rollout was additive migration `0011_trial_reels.sql` against the isolated Staging D1.
 - No Production database rows, migrations, R2 objects, secrets or Worker deployments were changed.
 - No Staging or Production Instagram publication was made.
+
+## Staging deployment — protected health diagnostics — 2026-12-11 17:53 UTC
+
+- GitHub `main` is at `1ccabce9dd769fffb2f8c424eec407e9464031a5631e6ec50e2b43094ca2bcc8`. CI run #736 passed both `verify` and `staging-smoke` before the deployment.
+- Staging Worker version **#14** (`bc415bcc-e535-471f-9bd2-976a106dae7c`) was uploaded from that exact main commit and promoted to 100% traffic.
+- The version includes only Staging bindings: Staging D1, Staging R2, Workers AI, `DEPLOYMENT_ENV=staging`, and the Staging `PUBLIC_ORIGIN`. No Production resources or secrets were included. The one-minute Cron and observability settings remain enabled.
+- Staging D1 migration journal still records `0011_trial_reels.sql`; no migration or data write was made during this code deployment.
+- The new public `/health` endpoint returns only minimal liveness fields. Detailed Meta/account diagnostics are now at `/admin/health` behind the admin authentication gate.
+- Cloudflare Browser Rendering returned HTTP 429 rate-limit responses during post-deployment HTTP verification. Do not claim a live HTTP pass based only on deployment metadata. The next main CI `staging-smoke` run is the required post-deployment endpoint check.
+- Staging currently has no admin or Meta secret bindings. Authenticated owner/role, AI, Analytics, media, approvals, and Instagram publishing acceptance remain blocked until dedicated Staging-only credentials and a dedicated Instagram Professional test account are configured.
+- No Production Worker, Production D1/R2, Production secrets, or Instagram publishing were changed.

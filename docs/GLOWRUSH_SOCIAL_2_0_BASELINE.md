@@ -7,8 +7,8 @@ Status reviewed: 2026-12-11 (UTC+5)
 - Repository: hh16commits/glowrush-social
 - Default branch: main
 - Latest code commit in main: 8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd (PR #31 and subsequent documentation-only updates do not change this deployed code snapshot)
-- Latest verified code CI after PR #30: run #48792227285, conclusion: success (`npm run check`, `npm test`, Staging smoke). Post-deployment HTTP smoke is additionally recorded in README and the full audit.
-- Production Worker version #43 is still deployed from PR #29 commit `d611095375a7`; PR #30 is merged but not yet deployed to Production. Staging Worker version #13 is deployed from the current main commit.
+- Latest verified main CI: run #48840932769, conclusion: success (`npm run check`, `npm test`, Staging smoke). This run preceded the Staging v14 deployment; the next main CI run must provide the post-deployment smoke.
+- Production Worker version #43 is still deployed from PR #29 commit `d611095375a7`; PR #30 and subsequent main changes are not deployed to Production. Staging Worker version #14 is deployed from main commit `1ccabce9dd769fffb2f8c424eec407e9464031a5631e6ec50e2b43094ca2bcc8`.
 - PRs #27, #29 and #30 are merged. The main branch currently has no open pull requests. Staging D1 migrations 0001–0011 are applied, including Trial Reels migration 0011.
 
 ## Runtime architecture
@@ -136,3 +136,13 @@ The migrations are additive; no post/media/channel records were deliberately cha
 7. Treat Facebook/Threads publishing and automated Carousel/Stories publishing as separate future integrations requiring permission and behavior verification.
 
 Do not copy Production credentials or tokens into Staging. Never apply `db/staging-migrations/0001_staging_baseline.sql` to Production.
+
+
+## Current Staging deployment — 2026-12-11
+
+- Active Staging Worker version: #14 (`bc415bcc-e535-471f-9bd2-976a106dae7c`), 100% traffic.
+- Source: main commit `1ccabce9dd769fffb2f8c424eec407e9464031a5631e6ec50e2b43094ca2bcc8`.
+- Bindings remain isolated to Staging D1, Staging R2, AI, `DEPLOYMENT_ENV=staging` and Staging `PUBLIC_ORIGIN`; the every-minute Cron and observability remain enabled.
+- No Staging secrets are configured. Public liveness is now minimal; detailed integration health is protected by the admin gate.
+- Browser Rendering was rate-limited during the immediate post-deployment check. The next CI Staging smoke is the post-deployment HTTP verification gate.
+- Production remains at Worker version #43; no Production changes were made.
