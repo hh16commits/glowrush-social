@@ -80,3 +80,12 @@ test("browser never aborts after completion starts and recovers by status",()=>{
   assert.ok(fn.includes("if(!completionStarted)"));
   assert.ok(fn.includes("/complete"));
 });
+
+test("Production and Staging lifecycle migrations are identical and safe for populated SQLite tables",()=>{
+  const production=readFileSync(new URL("../db/migrations/0010_upload_session_lifecycle.sql",import.meta.url),"utf8");
+  const staging=readFileSync(new URL("../db/staging-migrations/0010_upload_session_lifecycle.sql",import.meta.url),"utf8");
+  assert.equal(production,staging);
+  assert.ok(production.includes("ALTER TABLE social_upload_sessions ADD COLUMN updated_at TEXT;"));
+  assert.ok(production.includes("UPDATE social_upload_sessions SET updated_at = created_at WHERE updated_at IS NULL;"));
+  assert.ok(!/ADD COLUMN updated_at[^;]*DEFAULT CURRENT_TIMESTAMP/i.test(production));
+});
