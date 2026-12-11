@@ -227,7 +227,10 @@ test("concurrent retries of the same part serialize to one R2 upload",async()=>{
   const second=await upload(makeRequest(),env,"upload-1",1);
   assert.equal(second.status,409);
   assert.equal(second.body.error,"upload_part_busy");
-  assert.equal(started,1,"second request must not call R2");
+  const changedPayload=await upload({arrayBuffer:async()=>new Uint8Array([4,3,2,1]).buffer},env,"upload-1",1);
+  assert.equal(changedPayload.status,409);
+  assert.equal(changedPayload.body.error,"upload_part_payload_conflict");
+  assert.equal(started,1,"duplicate or conflicting request must not call R2");
   release();
   const first=await firstPromise;
   assert.equal(first.status,200);
@@ -251,4 +254,24 @@ test("complete and abort both refuse while a part operation holds its lock",asyn
   assert.equal(aborted.body.error,"upload_part_in_progress");
   assert.equal(db.session.upload_state,"uploading");
   assert.equal(r2Calls,0,"neither R2 complete nor abort may start");
+});
+
+test("different part numbers can upload concurrently",async()=>{
+  const db=new UploadD1Mock();
+  db.session.expected_parts=2;
+  db.session.expected_size=8;
+  let started=0,release;
+  const gate=new Promise(resolve=>{release=resolve});
+  const env={DB:db,MEDIA:{resumeMultipartUpload:()=>({uploadPart:async()=>{started++;await gate;return{etag:"etag-"+started}}})}};
+  const upload=loadWorkerFunction("async function uploadVideoPart");
+  const req=()=>({arrayBuffer:async()=>new Uint8Array([1,2,3,4]).buffer});
+  const first=upload(req(),env,"upload-1",1);
+  const second=upload(req(),env,"upload-1",2);
+  for(let i=0;i<100&&started<2;i++)await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(started,2,"different part numbers should not share the same lock");
+  release();
+  const results=await Promise.all([first,second]);
+  assert.deepEqual(results.map(result=>result.status),[200,200]);
+  assert.equal(db.claims.get("upload-1:1").active_token,null);
+  assert.equal(db.claims.get("upload-1:2").active_token,null);
 });
