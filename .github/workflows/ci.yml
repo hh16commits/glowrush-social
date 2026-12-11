@@ -31,6 +31,8 @@ jobs:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/staging-smoke')
     runs-on: ubuntu-latest
     steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
