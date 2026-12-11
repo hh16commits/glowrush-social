@@ -9,6 +9,8 @@ ALTER TABLE social_upload_sessions ADD COLUMN completed_at TEXT;
 ALTER TABLE social_upload_sessions ADD COLUMN recovery_action TEXT;
 ALTER TABLE social_upload_sessions ADD COLUMN result_etag TEXT;
 ALTER TABLE social_upload_sessions ADD COLUMN last_error TEXT;
+ALTER TABLE social_upload_sessions ADD COLUMN operation_token TEXT;
+ALTER TABLE social_upload_sessions ADD COLUMN operation_since TEXT;
 
 CREATE INDEX idx_social_upload_sessions_state_updated ON social_upload_sessions(upload_state, updated_at);
 
