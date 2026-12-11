@@ -172,7 +172,7 @@ This correction is merged in `main` at `668a106d0a29e9e3756f00f84112ed27e08073f9
 
 ### GitHub mainline
 
-- Current GitHub main HEAD: `38205336f218a72070066a4b2e27ac2d435585a20c2a3e0fc96053f3e7144e99` after docs-only PR #31; latest code commit remains `8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd`.
+- Latest code commit in main: `8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd`; PR #31 subsequently added documentation only.
 - PR #27 merged the real Instagram Trial Reels implementation using the existing `trial_strategy` schema.
 - PR #29 merged the workspace redesign and completed Trial Reels editor/publishing integration.
 - PR #30 merged approval and publishing race hardening, published-parent recovery, JPEG R2 compensation and inline CSS validation.
