@@ -15,6 +15,19 @@ import {
 const id = n => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const workerSource=readFileSync(new URL("../worker.js",import.meta.url),"utf8");
 
+test("POST Graph API errors use the shared safe normalizer and preserve fbtrace diagnostics", () => {
+  const start=workerSource.indexOf("async function graphPost(path, token, params)");
+  const end=workerSource.indexOf("\\n}\\n\\nasync function listTeamMembers",start);
+  const graphPost=workerSource.slice(start,end);
+  assert.match(graphPost,/normalizeMetaGraphError\\(data\\.error\\|\\|\\{\\}\\)/);
+  assert.match(graphPost,/formatMetaGraphError\\(metaError\\)/);
+  assert.match(graphPost,/error\\.metaError=metaError/);
+  const publisherStart=workerSource.indexOf("async function publishDraft(postId, env)");
+  const publisherEnd=workerSource.indexOf("async function cleanupStaleUploads",publisherStart);
+  const publisher=workerSource.slice(publisherStart,publisherEnd);
+  assert.match(publisher,/error\\?\\.metaError[\\s\\S]*?JSON\\.stringify\\(\\{message,metaError:error\\.metaError\\}\\)/);
+});
+
 test("normalizes supported post media selections and enforces carousel limits", () => {
   assert.deepEqual(normalizePostMediaIds("carousel", [id(1), id(2)]), { ok: true, mediaIds: [id(1), id(2)] });
   assert.equal(normalizePostMediaIds("carousel", [id(1)]).error, "carousel_media_count_invalid");
