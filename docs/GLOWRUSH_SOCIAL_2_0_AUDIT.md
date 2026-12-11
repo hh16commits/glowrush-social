@@ -167,3 +167,46 @@ This correction is merged in `main` at `668a106d0a29e9e3756f00f84112ed27e08073f9
 - [ ] Exercise Feed, Reels, Carousel and Story against the dedicated test account.
 - [ ] Exercise controlled `publish_unknown` reconciliation without retrying an uncertain publication.
 - [ ] Verify Production Analytics 7/30/90 and Production owner login separately; no Production deployment was made.
+
+## Release verification follow-up — 2026-12-11 (UTC+5)
+
+### GitHub mainline
+
+- Current main: `8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd`.
+- PR #27 merged the real Instagram Trial Reels implementation using the existing `trial_strategy` schema.
+- PR #29 merged the workspace redesign and completed Trial Reels editor/publishing integration.
+- PR #30 merged approval and publishing race hardening, published-parent recovery, JPEG R2 compensation and inline CSS validation.
+- Main CI run #48792227285 passed `npm run check`, `npm test` and its Staging smoke job. This automated run preceded the version #13 deployment; the post-deployment live smoke is recorded separately below.
+- The stale PR #24 branch was closed after relevant hardening was ported onto current main. Its older multipart upload cleanup code was not merged because PR #25 already replaced it with the explicit upload-session lifecycle/lease implementation.
+
+### Production — read-only verification
+
+- Production Worker version **#43** remains active at 100% traffic, sourced from PR #29 commit `d611095375a7`.
+- PR #30 is merged in GitHub but is **not deployed to Production**.
+- Production D1 records migrations `0001`–`0011`, including `0010_upload_session_lifecycle.sql` and `0011_trial_reels.sql`.
+- Read-only counts: 1 channel, 0 media assets, 0 posts, 0 targets and 0 rows in `social_admin_users`. One retained upload session is in `completed` state with no active session or part operation lease.
+- Production owner login and live 7/30/90-day Analytics acceptance remain unverified.
+
+### Staging — deployed and live-smoke-tested
+
+- Staging migration `0011_trial_reels.sql` was applied after confirming it was absent and that `social_posts` had no rows. The column `social_posts.trial_strategy` and migration journal entry were read back successfully.
+- Staging Worker version **#13** (`044f89ed-f216-4dec-8a95-dc78d83e86db`) is deployed at 100% traffic from current main commit `8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd`.
+- Deployment `4b30689e-83ea-404c-83cf-d2e94ed5722d` retains the dedicated Staging D1, Staging R2, AI binding, `DEPLOYMENT_ENV=staging`, Staging `PUBLIC_ORIGIN` and every-minute Cron. No Production binding or secret was included in the version upload.
+- Live browser-rendered smoke after deployment:
+  - `/`: HTTP 200; HTML title `GlowRush Social`.
+  - `/health`: HTTP 503 as expected for unconfigured Staging credentials; JSON confirms `stage=staging`, `database=true`, `mediaStorage=true`, `instagramAccountConfigured=false`, `metaSystemUserTokenConfigured=false`.
+  - `/admin/session`: HTTP 503 `admin_secret_missing`, expected because no Staging admin secret is configured.
+- No Staging channel, media asset, post or target data was created by the smoke checks. No Instagram content was published.
+
+### Next acceptance steps
+
+1. Configure a dedicated Staging Instagram Professional account and Staging-only `INSTAGRAM_ACCOUNT_ID`, `META_SYSTEM_USER_ACCESS_TOKEN` and `SOCIAL_ADMIN_API_KEY`. Do not reuse Production credentials.
+2. Verify authenticated Staging owner/team roles, approvals, media upload, planner conversion, Analytics and AI inference.
+3. Exercise Feed, Trial Reels, Carousel and Story with deliberately reviewed test media/captions, then test controlled `publish_unknown` reconciliation without automatic republish.
+4. After Staging acceptance, make a separate Production release decision for PR #30. Recheck Production owner login and actual Analytics ranges independently.
+
+### Change boundary
+
+- The only database write in this Staging rollout was additive migration `0011_trial_reels.sql` against the isolated Staging D1.
+- No Production database rows, migrations, R2 objects, secrets or Worker deployments were changed.
+- No Staging or Production Instagram publication was made.
