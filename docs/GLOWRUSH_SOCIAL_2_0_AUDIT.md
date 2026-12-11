@@ -213,7 +213,7 @@ This correction is merged in `main` at `668a106d0a29e9e3756f00f84112ed27e08073f9
 
 ## Staging deployment — protected health diagnostics — 2026-12-11 17:53 UTC
 
-- GitHub `main` is at `1ccabce9dd769fffb2f8c424eec407e9464031a5631e6ec50e2b43094ca2bcc8`. CI run #736 passed both `verify` and `staging-smoke` before the deployment.
+- GitHub `main` code is at `1ccabce9dd769fffb2f8c424eec407e9464031a5631e6ec50e2b43094ca2bcc8`. CI run #736 passed `verify` and `staging-smoke` before deployment; post-deployment CI run #737 also passed both jobs, including the live Staging smoke against v14.
 - Staging Worker version **#14** (`bc415bcc-e535-471f-9bd2-976a106dae7c`) was uploaded from that exact main commit and promoted to 100% traffic.
 - The version includes only Staging bindings: Staging D1, Staging R2, Workers AI, `DEPLOYMENT_ENV=staging`, and the Staging `PUBLIC_ORIGIN`. No Production resources or secrets were included. The one-minute Cron and observability settings remain enabled.
 - Staging D1 migration journal still records `0011_trial_reels.sql`; no migration or data write was made during this code deployment.

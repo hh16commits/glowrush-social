@@ -4,7 +4,7 @@ Cloudflare Worker powering the GlowRush Instagram publishing studio and PWA.
 
 ## Current release status — 2026-12-11 (UTC+5)
 
-- **Latest code commit in main:** `1ccabce9dd769fffb2f8c424eec407e9464031a5631e6ec50e2b43094ca2bcc8`. Main CI run #48840932769 passed `npm run check`, `npm test` and Staging smoke. The latest change protects detailed health diagnostics behind admin authentication.
+- **Latest code commit in main:** `1ccabce9dd769fffb2f8c424eec407e9464031a5631e6ec50e2b43094ca2bcc8`. Main CI run #48841457901 passed `npm run check`, `npm test` and Staging smoke after the v14 deployment. The latest change protects detailed health diagnostics behind admin authentication.
 - **Production Worker:** `glowrush-social`, version **#43**, is active at 100% traffic from PR #29 commit `d611095375a7`. PR #30 is merged to `main` but has **not yet been deployed to Production**.
 - **Production D1:** migrations `0001`–`0011` are recorded, including upload lifecycle `0010` and Trial Reels `0011`. Read-only counts: 1 channel, 0 media assets, 0 posts, 0 targets and 0 admin-user rows. One retained upload session is completed and has no active operation/part lease.
 - **Staging Worker:** `glowrush-social-staging`, version **#14**, is active at 100% traffic from code commit `1ccabce9dd769fffb2f8c424eec407e9464031a5631e6ec50e2b43094ca2bcc8`. It uses only its own Staging D1/R2 and AI binding, `DEPLOYMENT_ENV=staging`, a Staging-only public origin and the every-minute Cron. No Production account ID or Meta token is bound.
