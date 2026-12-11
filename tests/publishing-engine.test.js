@@ -89,18 +89,6 @@ test("persists ordered carousel children and refuses to reuse state for changed 
   assert.equal(normalizeCarouselContainerState("{broken", ids).error, "publish_media_state_invalid");
 });
 
-test("Trial Reels strategy is validated, persisted and sent only with REELS containers", () => {
-  assert.match(workerSource, /trialStrategy = input\.trialStrategy/);
-  assert.match(workerSource, /trial_strategy/);
-  assert.match(workerSource, /trial_params:JSON\.stringify\(\{graduation_strategy:post\.trial_strategy\}\)/);
-  assert.match(workerSource, /trial_reels_require_reel/);
-  assert.match(workerSource, /SS_PERFORMANCE/);
-  const dashboardSource=readFileSync(new URL("../dashboard-ui.js",import.meta.url),"utf8");
-  assert.match(dashboardSource, /id=\\\"trialStrategy\\\"/);
-  assert.match(dashboardSource, /trialStrategy:mode===/);
-  assert.match(dashboardSource, /nav-group-title/);
-});
-
 const mainMigration = readFileSync(new URL("../db/migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
 
 const stagingMigration = readFileSync(new URL("../db/staging-migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
@@ -145,4 +133,12 @@ test("planner status distinguishes approval, schedule, published and ambiguous o
   assert.ok(dashboardSource.includes(String.raw`approvalStatus===\"pending\"`));
   assert.ok(dashboardSource.includes(String.raw`publicationStatus===\"scheduled\"`));
   assert.ok(dashboardSource.includes(String.raw`targetStatus===\"publish_unknown\"`));
+});
+
+test("Trial Reels is persisted, validated and sent to Meta only when explicitly enabled", () => {
+  assert.match(workerSource,/input\.isTrialReel===true/);
+  assert.match(workerSource,/trialGraduationStrategy=String\(input\.trialGraduationStrategy\|\|"MANUAL"\)\.toUpperCase\(\)/);
+  assert.match(workerSource,/trial_params:JSON\.stringify\(\{graduation_strategy:post\.trial_graduation_strategy/);
+  assert.match(workerSource,/Number\(post\.is_trial_reel\)===1\?\{\}:\{share_to_feed:true\}/);
+  assert.match(workerSource,/p\.is_trial_reel, p\.trial_graduation_strategy/);
 });
