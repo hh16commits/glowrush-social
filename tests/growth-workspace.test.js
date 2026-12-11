@@ -247,3 +247,16 @@ test("editors can convert Carousel and Story plans only into approval drafts", (
   assert.equal(canAccessAdminRoute("editor", "POST", "/admin/posts/" + id + "/publish"), false);
   assert.equal(canAccessAdminRoute("viewer", "POST", "/admin/planner/" + id + "/convert"), false);
 });
+
+test("approval decision claims the pending post before finalizing the request", () => {
+  const start=worker.indexOf("async function reviewApproval(request,requestId,env)");
+  const end=worker.indexOf("\nasync function listCampaigns",start);
+  const review=worker.slice(start,end);
+  const postUpdate=review.indexOf("UPDATE social_posts SET approval_status");
+  const requestUpdate=review.indexOf("UPDATE social_approval_requests SET status");
+  assert.ok(postUpdate>=0&&requestUpdate>postUpdate,"post transition must be claimed before request finalization");
+  assert.match(review,/approval_status='pending' AND status IN \('draft','scheduled'\)/);
+  assert.match(review,/r\.id=\? AND r\.post_id=social_posts\.id AND r\.status='pending'/);
+  assert.match(review,/p\.approval_status=\?/);
+  assert.match(review,/result\?\.\[0\]\?\.meta\?\.changes\|\|0\)!==1\|\|Number\(result\?\.\[1\]\?\.meta\?\.changes\|\|0\)!==1/);
+});

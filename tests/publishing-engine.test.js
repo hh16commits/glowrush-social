@@ -142,3 +142,40 @@ test("Trial Reels is persisted, validated and sent to Meta only when explicitly 
   assert.match(workerSource,/post\.trial_strategy&&post\.trial_strategy!==\"none\"\?\{\}:\{share_to_feed:true\}/);
   assert.match(workerSource,/p\.trial_strategy/);
 });
+
+test("publisher only marks the parent post published after winning the target-state compare-and-set", () => {
+  const start=workerSource.indexOf("async function publishDraft(postId, env)");
+  const end=workerSource.indexOf("async function cleanupStaleUploads",start);
+  const publisher=workerSource.slice(start,end);
+  assert.match(publisher,/UPDATE social_post_targets SET external_post_id=\?,status='published'[\s\S]*?status='publish_unknown' AND external_post_id IS NULL/);
+  assert.match(publisher,/if\(Number\(markPublished\.meta\?\.changes\|\|0\)!==1\)[\s\S]*?Manual reconciliation is required/);
+  const cas=publisher.indexOf("if(Number(markPublished.meta?.changes||0)!==1)");
+  const parentSuccess=publisher.indexOf("UPDATE social_posts SET status='published',published_at=CURRENT_TIMESTAMP",cas);
+  assert.ok(cas>=0&&parentSuccess>cas,"parent success transition must follow the target compare-and-set");
+});
+
+
+
+test("publisher repairs a published parent post when retrying an already-published target", () => {
+  const start=workerSource.indexOf("async function publishDraft(postId, env)");
+  const end=workerSource.indexOf("async function cleanupStaleUploads",start);
+  const publisher=workerSource.slice(start,end);
+  const alreadyPublished=publisher.indexOf('if (post.target_status === "published" || post.external_post_id)');
+  const repair=publisher.indexOf("UPDATE social_posts SET status='published',published_at=COALESCE(published_at,?),updated_at=CURRENT_TIMESTAMP");
+  const response=publisher.indexOf("alreadyPublished:true",alreadyPublished);
+  assert.ok(alreadyPublished>=0&&repair>alreadyPublished&&response>repair,
+    "retry must repair the parent post before returning alreadyPublished");
+  assert.match(publisher,/t\.published_at AS target_published_at/);
+});
+
+
+test("stale publisher failures cannot overwrite a newer publishing attempt", () => {
+  const start=workerSource.indexOf("async function publishDraft(postId, env)");
+  const end=workerSource.indexOf("async function cleanupStaleUploads",start);
+  const publisher=workerSource.slice(start,end);
+  assert.match(publisher,/const markFailed=await env\.DB\.prepare\([\s\S]*?status='failed'[\s\S]*?WHERE id=\? AND publish_lock_token=\? AND status='publishing'/);
+  assert.match(publisher,/if\(Number\(markFailed\.meta\?\.changes\|\|0\)!==1\)[\s\S]*?publish_lock_lost/);
+  const parentFailure=publisher.indexOf("UPDATE social_posts SET status='failed'");
+  assert.ok(parentFailure>publisher.indexOf("if(Number(markFailed.meta?.changes||0)!==1)"));
+  assert.match(publisher,/AND NOT EXISTS\(SELECT 1 FROM social_post_targets WHERE post_id=\? AND status IN \('publishing','published','publish_unknown'\)\)/);
+});

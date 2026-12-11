@@ -1271,12 +1271,21 @@ async function reviewApproval(request,requestId,env){
   const pending=await env.DB.prepare("SELECT id,post_id FROM social_approval_requests WHERE id=? AND status='pending'").bind(requestId).first();
   if(!pending)return json({ok:false,error:"approval_not_pending"},409);
   const result=await env.DB.batch([
-    env.DB.prepare("UPDATE social_approval_requests SET status=?,reviewed_by=?,note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'")
-      .bind(decision,identity.name||identity.actor,note,requestId),
-    env.DB.prepare("UPDATE social_posts SET approval_status=?,status=CASE WHEN ?='approved' AND scheduled_at IS NOT NULL AND datetime(scheduled_at)>datetime('now') THEN 'scheduled' ELSE 'draft' END,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-      .bind(decision,decision,pending.post_id)
+    // Claim the post transition first. A competing decision can no longer
+    // overwrite it after the approval request has left the pending state.
+    env.DB.prepare(
+      "UPDATE social_posts SET approval_status=?,status=CASE WHEN ?='approved' AND scheduled_at IS NOT NULL AND datetime(scheduled_at)>datetime('now') THEN 'scheduled' ELSE 'draft' END,updated_at=CURRENT_TIMESTAMP "+
+      "WHERE id=? AND approval_status='pending' AND status IN ('draft','scheduled') "+
+      "AND EXISTS(SELECT 1 FROM social_approval_requests r WHERE r.id=? AND r.post_id=social_posts.id AND r.status='pending')"
+    ).bind(decision,decision,pending.post_id,requestId),
+    env.DB.prepare(
+      "UPDATE social_approval_requests SET status=?,reviewed_by=?,note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending' "+
+      "AND EXISTS(SELECT 1 FROM social_posts p WHERE p.id=social_approval_requests.post_id AND p.approval_status=?)"
+    ).bind(decision,identity.name||identity.actor,note,requestId,decision)
   ]);
-  if(Number(result?.[0]?.meta?.changes||0)!==1)return json({ok:false,error:"approval_conflict"},409);
+  if(Number(result?.[0]?.meta?.changes||0)!==1||Number(result?.[1]?.meta?.changes||0)!==1){
+    return json({ok:false,error:"approval_conflict"},409);
+  }
   await recordActivity(env,{actor:identity.name||identity.actor,action:"post.approval."+decision,entityType:"post",entityId:pending.post_id,summary:decision==="approved"?"Публикация одобрена":"Публикация возвращена на доработку",metadata:{note}});
   await createAdminNotification(env,{type:"post.approval."+decision,title:decision==="approved"?"Публикация одобрена":"Публикация отклонена",message:note||"Статус согласования обновлён.",entityType:"post",entityId:pending.post_id});
   return json({ok:true,decision,postId:pending.post_id});
@@ -1854,9 +1863,17 @@ async function uploadMedia(request, env) {
     customMetadata: { mediaId: id }
   });
 
-  await env.DB.prepare(
-    "INSERT INTO social_media (id, r2_key, mime_type, byte_size, original_filename, alt_text) VALUES (?, ?, 'image/jpeg', ?, ?, ?)"
-  ).bind(id, key, bytes.byteLength, filename, altText || null).run();
+  try {
+    await env.DB.prepare(
+      "INSERT INTO social_media (id, r2_key, mime_type, byte_size, original_filename, alt_text) VALUES (?, ?, 'image/jpeg', ?, ?, ?)"
+    ).bind(id, key, bytes.byteLength, filename, altText || null).run();
+  } catch (error) {
+    // Avoid leaving an R2 image with no corresponding media-library row.
+    try { await env.MEDIA.delete(key); } catch (cleanupError) {
+      console.error("Failed to clean up unregistered image upload", id, cleanupError);
+    }
+    throw error;
+  }
   await recordActivity(env,{action:"media.uploaded",entityType:"media",entityId:id,summary:"Загружено фото в медиатеку",metadata:{mimeType:"image/jpeg",sizeBytes:bytes.byteLength}});
 
   const publicUrl = publicOrigin(env) + "/media/" + id;
@@ -2538,7 +2555,7 @@ async function confirmReconcile(request,postId,env){
 async function publishDraft(postId, env) {
   const post = await env.DB.prepare(
     "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, p.approval_status, p.scheduled_at, p.trial_strategy, "+
-    "t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, "+
+    "t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.published_at AS target_published_at, t.media_ids_json, "+
     "t.publish_media_state_json, t.publish_lock_expires_at, c.external_account_id, c.username, "+
     "m.id AS media_id, m.r2_key, m.mime_type, m.alt_text "+
     "FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id "+
@@ -2553,6 +2570,9 @@ async function publishDraft(postId, env) {
   if(String(post.external_account_id)!==accountId)return json({ok:false,error:"instagram_channel_account_mismatch"},409);
   if (post.approval_status && post.approval_status !== "approved") return json({ok:false,error:"approval_required",message:"Публикация ожидает согласования."},409);
   if (post.target_status === "published" || post.external_post_id) {
+    await env.DB.prepare(
+      "UPDATE social_posts SET status='published',published_at=COALESCE(published_at,?),updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='published'"
+    ).bind(post.target_published_at||null,postId).run();
     return json({ ok:true,alreadyPublished:true,postId,instagramMediaId:post.external_post_id||null });
   }
   if (post.target_status === "publish_unknown") {
@@ -2723,9 +2743,12 @@ async function publishDraft(postId, env) {
     if(!published.id)throw new Error("Meta did not return the published media ID.");
     outcome="published";
     responseSummary="instagram_media_id:"+String(published.id)+(published.config_issue?":config_issue:"+String(published.config_issue):"");
-    await env.DB.prepare(
-      "UPDATE social_post_targets SET external_post_id=?,status='published',published_at=CURRENT_TIMESTAMP,error_message=NULL,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+    const markPublished=await env.DB.prepare(
+      "UPDATE social_post_targets SET external_post_id=?,status='published',published_at=CURRENT_TIMESTAMP,error_message=NULL,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND status='publish_unknown' AND external_post_id IS NULL AND publish_lock_token=?"
     ).bind(String(published.id),post.target_id,lockToken).run();
+    if(Number(markPublished.meta?.changes||0)!==1){
+      throw new Error("Instagram accepted the media, but the publishing lock was no longer owned. Manual reconciliation is required.");
+    }
     await env.DB.prepare(
       "UPDATE social_posts SET status='published',published_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?"
     ).bind(postId).run();
@@ -2745,12 +2768,17 @@ async function publishDraft(postId, env) {
       ).bind(message.slice(0,1500),post.target_id,lockToken).run();
       return json({ok:false,error:"publish_result_unknown",message:"Meta's publish result is ambiguous. Automatic retry has been blocked to prevent a duplicate.",postId},409);
     }
-    await env.DB.prepare(
-      "UPDATE social_post_targets SET status='failed',error_message=?,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=?"
+    const markFailed=await env.DB.prepare(
+      "UPDATE social_post_targets SET status='failed',error_message=?,publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=? AND publish_lock_token=? AND status='publishing'"
     ).bind(message.slice(0,1500),post.target_id,lockToken).run();
+    if(Number(markFailed.meta?.changes||0)!==1){
+      return json({ok:false,error:"publish_lock_lost",message:"This publishing attempt no longer owns the target. The newer attempt's state was preserved.",postId},409);
+    }
     await env.DB.prepare(
-      "UPDATE social_posts SET status='failed',updated_at=CURRENT_TIMESTAMP WHERE id=?"
-    ).bind(postId).run();
+      "UPDATE social_posts SET status='failed',updated_at=CURRENT_TIMESTAMP WHERE id=? "+
+      "AND EXISTS(SELECT 1 FROM social_post_targets WHERE post_id=? AND status='failed') "+
+      "AND NOT EXISTS(SELECT 1 FROM social_post_targets WHERE post_id=? AND status IN ('publishing','published','publish_unknown'))"
+    ).bind(postId,postId,postId).run();
     await recordActivity(env,{action:"post.publish_failed",entityType:"post",entityId:postId,summary:"Не удалось опубликовать материал в Instagram"});
     await createAdminNotification(env,{type:"post.publish_failed",title:"Не удалось опубликовать пост",message:"Проверьте статус и сообщение об ошибке в контент-плане.",entityType:"post",entityId:postId});
     return json({ok:false,error:"instagram_publish_failed",message,postId},502);
