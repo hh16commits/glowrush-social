@@ -92,3 +92,15 @@ test("JPEG upload removes the R2 object when D1 registration fails", () => {
   assert.match(upload, /catch \(error\)[\s\S]*?env\.MEDIA\.delete\(key\)/);
   assert.match(upload, /Failed to clean up unregistered image upload/);
 });
+test("media deletion can recover stale delete leases without racing active deletes", () => {
+  const start = worker.indexOf("async function deleteMediaItem(mediaId,env)");
+  const end = worker.indexOf("\nfunction canEditPost", start);
+  const deletion = worker.slice(start, end);
+  assert.match(deletion, /SELECT id,r2_key,is_deleting,delete_started_at/);
+  assert.match(deletion, /is_deleting=1 AND \(delete_started_at IS NULL OR delete_started_at < datetime\('now','-5 minutes'\)\)/);
+  assert.match(deletion, /delete_started_at=CURRENT_TIMESTAMP/);
+  assert.match(deletion, /is_deleting=0,delete_started_at=NULL/);
+  assert.match(deletion, /media_delete_in_progress/);
+  assert.match(deletion, /DELETE FROM social_media WHERE id=\? AND is_deleting=1/);
+});
+

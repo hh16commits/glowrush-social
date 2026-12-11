@@ -2344,12 +2344,13 @@ async function replaceMediaTags(request,mediaId,env){
   return json({ok:true,mediaId,tags:normalized.tags});
 }
 async function deleteMediaItem(mediaId,env){
-  const current=await env.DB.prepare("SELECT id,r2_key,is_deleting FROM social_media WHERE id=? LIMIT 1").bind(mediaId).first();
+  const current=await env.DB.prepare("SELECT id,r2_key,is_deleting,delete_started_at FROM social_media WHERE id=? LIMIT 1").bind(mediaId).first();
   if(!current)return json({ok:false,error:"media_not_found"},404);
   const lock=await env.DB.prepare(
-    "UPDATE social_media SET is_deleting=1 WHERE id=? AND is_deleting=0 AND NOT EXISTS ("+
-    "SELECT 1 FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=social_media.id) "+
-    "AND NOT EXISTS(SELECT 1 FROM social_planner_media planner WHERE planner.media_id=social_media.id)"
+    "UPDATE social_media SET is_deleting=1,delete_started_at=CURRENT_TIMESTAMP WHERE id=? AND ("+
+    "(is_deleting=0 AND NOT EXISTS (SELECT 1 FROM social_post_targets target JOIN json_each(target.media_ids_json) media_ref ON 1=1 WHERE media_ref.value=social_media.id) "+
+    "AND NOT EXISTS(SELECT 1 FROM social_planner_media planner WHERE planner.media_id=social_media.id)) "+
+    "OR (is_deleting=1 AND (delete_started_at IS NULL OR delete_started_at < datetime('now','-5 minutes'))))"
   ).bind(mediaId).run();
   if(Number(lock.meta?.changes||0)!==1){
     const usage=await env.DB.prepare(
@@ -2357,12 +2358,12 @@ async function deleteMediaItem(mediaId,env){
       "(SELECT COUNT(DISTINCT planner.item_id) FROM social_planner_media planner WHERE planner.media_id=?) AS usage_count"
     ).bind(mediaId,mediaId).first();
     if(Number(usage?.usage_count||0)>0)return json({ok:false,error:"media_in_use",usageCount:Number(usage.usage_count)},409);
-    return json({ok:false,error:"media_delete_conflict"},409);
+    return json({ok:false,error:"media_delete_in_progress",message:"A deletion is active. Retry after its recovery window."},409);
   }
   try{
     await env.MEDIA.delete(current.r2_key);
   }catch(error){
-    await env.DB.prepare("UPDATE social_media SET is_deleting=0 WHERE id=? AND is_deleting=1").bind(mediaId).run();
+    await env.DB.prepare("UPDATE social_media SET is_deleting=0,delete_started_at=NULL WHERE id=? AND is_deleting=1").bind(mediaId).run();
     throw error;
   }
   const deleted=await env.DB.prepare("DELETE FROM social_media WHERE id=? AND is_deleting=1").bind(mediaId).run();
