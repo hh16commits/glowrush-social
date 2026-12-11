@@ -72,7 +72,7 @@ test("completion, abort and cleanup are guarded by explicit session states",()=>
 });
 test("browser never aborts after completion starts and recovers by status",()=>{
   const a=dashboard.indexOf("async function uploadReel(f){");
-  const b=dashboard.indexOf(String.raw\`\\nasync function publishPoll\`,a);
+    const b=dashboard.indexOf("async function publishPoll",a);
   assert.ok(a>=0&&b>a);
   const fn=dashboard.slice(a,b);
   assert.match(fn,/completionStarted=true/);
