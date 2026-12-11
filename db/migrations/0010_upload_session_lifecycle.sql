@@ -1,0 +1,20 @@
+-- Multipart upload session lifecycle and immutable part-payload claims.
+-- Apply to Production and Staging only after reviewing the target D1 databases.
+ALTER TABLE social_upload_sessions ADD COLUMN upload_state TEXT NOT NULL DEFAULT 'uploading';
+ALTER TABLE social_upload_sessions ADD COLUMN updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE social_upload_sessions ADD COLUMN completed_at TEXT;
+ALTER TABLE social_upload_sessions ADD COLUMN recovery_action TEXT;
+ALTER TABLE social_upload_sessions ADD COLUMN result_etag TEXT;
+ALTER TABLE social_upload_sessions ADD COLUMN last_error TEXT;
+
+CREATE INDEX idx_social_upload_sessions_state_updated ON social_upload_sessions(upload_state, updated_at);
+
+CREATE TABLE social_upload_part_claims (
+  session_id TEXT NOT NULL REFERENCES social_upload_sessions(id) ON DELETE CASCADE,
+  part_number INTEGER NOT NULL CHECK(part_number BETWEEN 1 AND 10000),
+  content_sha256 TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(session_id, part_number)
+);
+
+CREATE INDEX idx_social_upload_part_claims_session ON social_upload_part_claims(session_id);

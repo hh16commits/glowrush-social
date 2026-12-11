@@ -1554,53 +1554,156 @@ async function serveMedia(id, env, method) {
   return new Response(method === "HEAD" ? null : object.body, { status: 200, headers });
 }
 
-async function startVideoUpload(request, env) {
-  let input; try { input = await request.json(); } catch { return json({ok:false,error:"invalid_json"},400); }
-  const size = Number(input.size);
-  const filename = String(input.fileName || "glowrush-reel.mp4").replace(/[\r\n"]/g,"").slice(0,180);
-  const ext = filename.split(".").pop().toLowerCase();
-  const mime = ext === "mov" ? "video/quicktime" : (ext === "mp4" ? "video/mp4" : "");
-  if (!mime) return json({ok:false,error:"mp4_or_mov_required"},415);
-  if (!Number.isSafeInteger(size) || size < 10000 || size > MAX_REEL_BYTES) return json({ok:false,error:"reel_size_invalid",maxBytes:MAX_REEL_BYTES},413);
-  const id = uuid(), key = "instagram/reels/" + id + (ext === "mov" ? ".mov" : ".mp4");
-  const chunkSize = VIDEO_CHUNK_SIZE, expectedParts = Math.ceil(size/chunkSize);
-  const mpu = await env.MEDIA.createMultipartUpload(key,{httpMetadata:{contentType:mime,cacheControl:"public,max-age=3600"},customMetadata:{mediaId:id,mediaType:"reel"}});
-  await env.DB.prepare("INSERT INTO social_upload_sessions(id,upload_id,r2_key,mime_type,expected_size,original_filename,chunk_size,expected_parts) VALUES(?,?,?,?,?,?,?,?)").bind(id,mpu.uploadId,key,mime,size,filename,chunkSize,expectedParts).run();
+function validateUploadParts(parts,session){
+  const count=Number(session.expected_parts),size=Number(session.expected_size),chunk=Number(session.chunk_size);
+  if(!Array.isArray(parts)||!Number.isSafeInteger(count)||count<1||!Number.isSafeInteger(size)||size<1||!Number.isSafeInteger(chunk)||chunk<1||parts.length!==count)return{ok:false};
+  let total=0;const normalized=[];
+  for(let i=0;i<parts.length;i++){
+    const p=parts[i],number=Number(p.part_number),bytes=Number(p.byte_size),expected=i===count-1?size-chunk*(count-1):chunk;
+    if(number!==i+1||bytes!==expected||typeof p.etag!=="string"||!p.etag.trim())return{ok:false};
+    total+=bytes;normalized.push({partNumber:number,etag:p.etag});
+  }
+  return total===size?{ok:true,parts:normalized}:{ok:false};
+}
+function isMissingMultipartUploadError(error){
+  return /NoSuchUpload|No Such Upload|10024/i.test(String(error?.message??error??""));
+}
+function isVerifiedCompletedUpload(object,session){
+  return !!object&&Number(object.size)===Number(session.expected_size)&&object.customMetadata?.mediaId===session.id&&object.customMetadata?.uploadSessionId===session.id;
+}
+async function startVideoUpload(request,env){
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  const size=Number(input.size),filename=String(input.fileName||"glowrush-reel.mp4").replace(/[\r\n"]/g,"").slice(0,180);
+  const ext=filename.split(".").pop().toLowerCase(),mime=ext==="mov"?"video/quicktime":(ext==="mp4"?"video/mp4":"");
+  if(!mime)return json({ok:false,error:"mp4_or_mov_required"},415);
+  if(!Number.isSafeInteger(size)||size<10000||size>MAX_REEL_BYTES)return json({ok:false,error:"reel_size_invalid",maxBytes:MAX_REEL_BYTES},413);
+  const id=uuid(),key="instagram/reels/"+id+(ext==="mov"?".mov":".mp4"),chunkSize=VIDEO_CHUNK_SIZE,expectedParts=Math.ceil(size/chunkSize);
+  const mpu=await env.MEDIA.createMultipartUpload(key,{
+    httpMetadata:{contentType:mime,cacheControl:"public,max-age=3600"},
+    customMetadata:{mediaId:id,mediaType:"reel",uploadSessionId:id}
+  });
+  try{
+    await env.DB.prepare("INSERT INTO social_upload_sessions(id,upload_id,r2_key,mime_type,expected_size,original_filename,chunk_size,expected_parts) VALUES(?,?,?,?,?,?,?,?)")
+      .bind(id,mpu.uploadId,key,mime,size,filename,chunkSize,expectedParts).run();
+  }catch(error){try{await mpu.abort()}catch(_){}throw error}
   return json({ok:true,upload:{id,chunkSize,expectedParts}},201);
 }
-async function uploadVideoPart(request,env,id,n) {
+async function uploadVideoPart(request,env,id,n){
   const s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
-  if(!s) return json({ok:false,error:"upload_not_found"},404);
-  if(!Number.isInteger(n)||n<1||n>s.expected_parts) return json({ok:false,error:"invalid_part_number"},400);
+  if(!s)return json({ok:false,error:"upload_not_found"},404);
+  if(s.upload_state!=="uploading")return json({ok:false,error:"upload_not_accepting_parts",status:s.upload_state},409);
+  if(!Number.isInteger(n)||n<1||n>Number(s.expected_parts))return json({ok:false,error:"invalid_part_number"},400);
   const bytes=await request.arrayBuffer();
-  const expected=n===s.expected_parts?s.expected_size-s.chunk_size*(s.expected_parts-1):s.chunk_size;
-  if(bytes.byteLength!==expected) return json({ok:false,error:"invalid_part_size",expected,received:bytes.byteLength},400);
-  if(n===1 && !isSupportedVideoHeader(new Uint8Array(bytes),s.mime_type)) return json({ok:false,error:"invalid_video_container",message:"File signature does not match MP4/MOV container."},415);
+  const expected=n===Number(s.expected_parts)?Number(s.expected_size)-Number(s.chunk_size)*(Number(s.expected_parts)-1):Number(s.chunk_size);
+  if(bytes.byteLength!==expected)return json({ok:false,error:"invalid_part_size",expected,received:bytes.byteLength},400);
+  if(n===1&&!isSupportedVideoHeader(new Uint8Array(bytes),s.mime_type))return json({ok:false,error:"invalid_video_container",message:"File signature does not match MP4/MOV container."},415);
+  const digest=await crypto.subtle.digest("SHA-256",bytes),contentHash=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,"0")).join("");
+  await env.DB.prepare(
+    "INSERT INTO social_upload_part_claims(session_id,part_number,content_sha256) "+
+    "SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM social_upload_sessions WHERE id=? AND upload_state='uploading') "+
+    "ON CONFLICT(session_id,part_number) DO NOTHING"
+  ).bind(id,n,contentHash,id).run();
+  const current=await env.DB.prepare("SELECT upload_state FROM social_upload_sessions WHERE id=?").bind(id).first();
+  if(!current)return json({ok:false,error:"upload_not_found"},404);
+  if(current.upload_state!=="uploading")return json({ok:false,error:"upload_not_accepting_parts",status:current.upload_state},409);
+  const claim=await env.DB.prepare("SELECT content_sha256 FROM social_upload_part_claims WHERE session_id=? AND part_number=?").bind(id,n).first();
+  if(!claim||claim.content_sha256!==contentHash)return json({ok:false,error:"upload_part_payload_conflict",message:"This part number is already bound to different bytes. Start a new upload to replace it."},409);
   const part=await env.MEDIA.resumeMultipartUpload(s.r2_key,s.upload_id).uploadPart(n,bytes);
-  await env.DB.prepare("INSERT INTO social_upload_parts(session_id,part_number,etag,byte_size) VALUES(?,?,?,?) ON CONFLICT(session_id,part_number) DO UPDATE SET etag=excluded.etag,byte_size=excluded.byte_size").bind(id,n,part.etag,bytes.byteLength).run();
+  await env.DB.prepare("INSERT INTO social_upload_parts(session_id,part_number,etag,byte_size) VALUES(?,?,?,?) ON CONFLICT(session_id,part_number) DO UPDATE SET etag=excluded.etag,byte_size=excluded.byte_size")
+    .bind(id,n,part.etag,bytes.byteLength).run();
   return json({ok:true,partNumber:n,etag:part.etag});
 }
-async function completeVideoUpload(env,id) {
-  const s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
-  if(!s) return json({ok:false,error:"upload_not_found"},404);
+async function finalizeVideoUpload(env,s,etag){
+  const existing=await env.DB.prepare("SELECT id,r2_key,mime_type,byte_size FROM social_media WHERE id=?").bind(s.id).first();
+  if(existing&&(existing.r2_key!==s.r2_key||existing.mime_type!==s.mime_type||Number(existing.byte_size)!==Number(s.expected_size)))return json({ok:false,error:"media_registration_conflict"},409);
+  const results=await env.DB.batch([
+    env.DB.prepare("INSERT INTO social_media(id,r2_key,mime_type,byte_size,original_filename) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING")
+      .bind(s.id,s.r2_key,s.mime_type,s.expected_size,s.original_filename),
+    env.DB.prepare("UPDATE social_upload_sessions SET upload_state='completed',completed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,recovery_action=NULL,last_error=NULL,result_etag=? WHERE id=? AND upload_state IN ('completing','recovery_required') AND EXISTS(SELECT 1 FROM social_media WHERE id=? AND r2_key=? AND mime_type=? AND byte_size=?)")
+      .bind(etag||null,s.id,s.id,s.r2_key,s.mime_type,s.expected_size)
+  ]);
+  const transitioned=Number(results?.[1]?.meta?.changes||0)===1;
+  const current=await env.DB.prepare("SELECT upload_state FROM social_upload_sessions WHERE id=?").bind(s.id).first();
+  const media=await env.DB.prepare("SELECT id,r2_key,mime_type,byte_size,original_filename FROM social_media WHERE id=?").bind(s.id).first();
+  if(!media||media.r2_key!==s.r2_key||media.mime_type!==s.mime_type||Number(media.byte_size)!==Number(s.expected_size))return json({ok:false,error:"media_registration_pending"},503);
+  if(current?.upload_state!=="completed")return json({ok:false,error:"upload_state_finalize_conflict",status:current?.upload_state||"unknown"},409);
+  if(transitioned){try{await recordActivity(env,{action:"media.uploaded",entityType:"media",entityId:s.id,summary:"Загружено видео в медиатеку",metadata:{mimeType:s.mime_type,sizeBytes:s.expected_size}})}catch(_){}}
+  return json({ok:true,media:{id:s.id,type:s.mime_type,sizeBytes:s.expected_size,filename:s.original_filename,etag:etag||null}},transitioned?201:200);
+}
+async function completeVideoUpload(env,id){
+  let s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
+  if(!s)return json({ok:false,error:"upload_not_found"},404);
+  if(s.upload_state==="completed"){
+    const media=await env.DB.prepare("SELECT id,mime_type,byte_size,original_filename FROM social_media WHERE id=?").bind(id).first();
+    if(!media)return json({ok:false,error:"media_registration_pending"},503);
+    return json({ok:true,media:{id,type:media.mime_type,sizeBytes:media.byte_size,filename:media.original_filename,etag:s.result_etag||null}},200);
+  }
+  if(s.upload_state==="aborted"||s.upload_state==="aborting"||(s.upload_state==="recovery_required"&&s.recovery_action==="abort"))return json({ok:false,error:"upload_aborted_or_aborting",status:s.upload_state},409);
+  if(s.upload_state==="uploading"){
+    const q=await env.DB.prepare("SELECT part_number,etag,byte_size FROM social_upload_parts WHERE session_id=? ORDER BY part_number").bind(id).all();
+    const checked=validateUploadParts(q.results||[],s);
+    if(!checked.ok)return json({ok:false,error:"upload_incomplete",expectedParts:s.expected_parts,receivedParts:(q.results||[]).length},409);
+    await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='completing',recovery_action='complete',updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE id=? AND upload_state='uploading' AND (SELECT COUNT(*) FROM social_upload_parts WHERE session_id=?)=? AND (SELECT COALESCE(SUM(byte_size),0) FROM social_upload_parts WHERE session_id=?)=?")
+      .bind(id,id,s.expected_parts,id,s.expected_size).run();
+    s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
+  }
+  if(!s||!(s.upload_state==="completing"||(s.upload_state==="recovery_required"&&s.recovery_action==="complete")))return json({ok:false,error:"upload_not_completable",status:s?.upload_state||"unknown"},409);
   const q=await env.DB.prepare("SELECT part_number,etag,byte_size FROM social_upload_parts WHERE session_id=? ORDER BY part_number").bind(id).all();
-  const parts=q.results||[],total=parts.reduce((a,p)=>a+Number(p.byte_size),0);
-  if(parts.length!==s.expected_parts||total!==s.expected_size) return json({ok:false,error:"upload_incomplete",expectedParts:s.expected_parts,receivedParts:parts.length},409);
-  const done=await env.MEDIA.resumeMultipartUpload(s.r2_key,s.upload_id).complete(parts.map(p=>({partNumber:Number(p.part_number),etag:p.etag})));
-  await env.DB.prepare("INSERT INTO social_media(id,r2_key,mime_type,byte_size,original_filename) VALUES(?,?,?,?,?)").bind(id,s.r2_key,s.mime_type,s.expected_size,s.original_filename).run();
-  await env.DB.prepare("DELETE FROM social_upload_parts WHERE session_id=?").bind(id).run();
-  await env.DB.prepare("DELETE FROM social_upload_sessions WHERE id=?").bind(id).run();
-  await recordActivity(env,{action:"media.uploaded",entityType:"media",entityId:id,summary:"Загружено видео в медиатеку",metadata:{mimeType:s.mime_type,sizeBytes:s.expected_size}});
-  return json({ok:true,media:{id,type:s.mime_type,sizeBytes:s.expected_size,filename:s.original_filename,etag:done.httpEtag}},201);
+  const checked=validateUploadParts(q.results||[],s);
+  if(!checked.ok){
+    await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='recovery_required',recovery_action='complete',updated_at=CURRENT_TIMESTAMP,last_error='parts_manifest_inconsistent' WHERE id=? AND upload_state IN ('completing','recovery_required')").bind(id).run();
+    return json({ok:false,error:"upload_parts_manifest_inconsistent"},503);
+  }
+  let done=null,lastError=null;const multipart=env.MEDIA.resumeMultipartUpload(s.r2_key,s.upload_id);
+  for(let attempt=0;attempt<2;attempt++){
+    try{done=await multipart.complete(checked.parts);break}
+    catch(error){
+      lastError=error;
+      if(isMissingMultipartUploadError(error)){
+        let head=null;try{head=await env.MEDIA.head(s.r2_key)}catch(_){}
+        if(isVerifiedCompletedUpload(head,s))return await finalizeVideoUpload(env,s,head.httpEtag||null);
+        await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='recovery_required',recovery_action='complete',updated_at=CURRENT_TIMESTAMP,last_error='multipart_missing_object_unverified' WHERE id=? AND upload_state IN ('completing','recovery_required')").bind(id).run();
+        return json({ok:false,error:"upload_completion_unverified",status:"recovery_required"},503);
+      }
+    }
+  }
+  if(!done){
+    await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='recovery_required',recovery_action='complete',updated_at=CURRENT_TIMESTAMP,last_error=? WHERE id=? AND upload_state IN ('completing','recovery_required')").bind(String(lastError?.message||lastError||"multipart_complete_unknown").slice(0,500),id).run();
+    const latest=await env.DB.prepare("SELECT upload_state FROM social_upload_sessions WHERE id=?").bind(id).first();
+    if(latest?.upload_state==="completed")return await completeVideoUpload(env,id);
+    return json({ok:false,error:"upload_completion_recovery_required",status:latest?.upload_state||"recovery_required"},503);
+  }
+  return await finalizeVideoUpload(env,s,done.httpEtag||null);
 }
-async function abortVideoUpload(env,id) {
+async function getVideoUploadStatus(env,id){
   const s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
-  if(!s) return json({ok:true,aborted:false});
-  try { await env.MEDIA.resumeMultipartUpload(s.r2_key,s.upload_id).abort(); } catch (_) {}
-  await env.DB.prepare("DELETE FROM social_upload_parts WHERE session_id=?").bind(id).run();
-  await env.DB.prepare("DELETE FROM social_upload_sessions WHERE id=?").bind(id).run();
-  return json({ok:true,aborted:true});
+  if(!s)return json({ok:false,error:"upload_not_found"},404);
+  const media=s.upload_state==="completed"?await env.DB.prepare("SELECT id,mime_type,byte_size,original_filename FROM social_media WHERE id=?").bind(id).first():null;
+  return json({ok:true,status:s.upload_state,upload:{id:s.id,expectedSize:Number(s.expected_size),expectedParts:Number(s.expected_parts),updatedAt:s.updated_at,recoveryAction:s.recovery_action||null,lastError:s.last_error||null},media:media?{id:media.id,type:media.mime_type,sizeBytes:Number(media.byte_size),filename:media.original_filename,etag:s.result_etag||null}:null});
 }
+async function abortVideoUpload(env,id){
+  let s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
+  if(!s)return json({ok:true,aborted:false});
+  if(s.upload_state==="completed")return json({ok:false,error:"upload_already_completed",mediaId:id},409);
+  if(s.upload_state==="aborted")return json({ok:true,aborted:false,status:"aborted"});
+  if(s.upload_state==="completing"||(s.upload_state==="recovery_required"&&s.recovery_action==="complete"))return json({ok:false,error:"upload_completion_in_progress",status:s.upload_state},409);
+  if(s.upload_state==="uploading"){
+    await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='aborting',recovery_action='abort',updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE id=? AND upload_state='uploading'").bind(id).run();
+    s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
+  }
+  if(!s||!(s.upload_state==="aborting"||(s.upload_state==="recovery_required"&&s.recovery_action==="abort")))return json({ok:false,error:"upload_not_abortable",status:s?.upload_state||"unknown"},409);
+  await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='aborting',recovery_action='abort',updated_at=CURRENT_TIMESTAMP WHERE id=? AND upload_state IN ('aborting','recovery_required') AND recovery_action='abort'").bind(id).run();
+  try{await env.MEDIA.resumeMultipartUpload(s.r2_key,s.upload_id).abort()}
+  catch(error){
+    if(!isMissingMultipartUploadError(error)){
+      await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='recovery_required',recovery_action='abort',updated_at=CURRENT_TIMESTAMP,last_error=? WHERE id=? AND upload_state='aborting'").bind(String(error?.message||error||"multipart_abort_unknown").slice(0,500),id).run();
+      return json({ok:false,error:"upload_abort_recovery_required",status:"recovery_required"},503);
+    }
+  }
+  await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='aborted',recovery_action=NULL,updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE id=? AND upload_state='aborting'").bind(id).run();
+  return json({ok:true,aborted:true,status:"aborted"});
+}
+
 async function uploadMedia(request, env) {
   const contentType = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
   if (contentType !== "image/jpeg") {
@@ -2532,13 +2635,31 @@ async function publishDraft(postId, env) {
   }
 }
 
-async function cleanupStaleUploads(env) {
-  const stale = await env.DB.prepare("SELECT id,r2_key,upload_id FROM social_upload_sessions WHERE created_at < datetime('now','-24 hours') LIMIT 100").all();
-  for (const session of (stale.results || [])) {
-    try { await env.MEDIA.resumeMultipartUpload(session.r2_key,session.upload_id).abort(); } catch (_) {}
-    await env.DB.prepare("DELETE FROM social_upload_parts WHERE session_id=?").bind(session.id).run();
-    await env.DB.prepare("DELETE FROM social_upload_sessions WHERE id=?").bind(session.id).run();
+async function cleanupStaleUploads(env){
+  const stale=await env.DB.prepare(
+    "SELECT id,r2_key,upload_id,upload_state,recovery_action FROM social_upload_sessions "+
+    "WHERE (upload_state='uploading' AND created_at < datetime('now','-24 hours')) "+
+    "OR (upload_state='aborting' AND updated_at < datetime('now','-5 minutes')) "+
+    "OR (upload_state='recovery_required' AND recovery_action='abort' AND updated_at < datetime('now','-5 minutes')) "+
+    "ORDER BY created_at LIMIT 100"
+  ).all();
+  for(const session of (stale.results||[])){
+    if(session.upload_state==="uploading"){
+      const claimed=await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='aborting',recovery_action='abort',updated_at=CURRENT_TIMESTAMP WHERE id=? AND upload_state='uploading' AND created_at < datetime('now','-24 hours')").bind(session.id).run();
+      if(Number(claimed?.meta?.changes||0)!==1)continue;
+    }else{
+      await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='aborting',recovery_action='abort',updated_at=CURRENT_TIMESTAMP WHERE id=? AND upload_state IN ('aborting','recovery_required') AND recovery_action='abort'").bind(session.id).run();
+    }
+    try{await env.MEDIA.resumeMultipartUpload(session.r2_key,session.upload_id).abort()}
+    catch(error){
+      if(!isMissingMultipartUploadError(error)){
+        await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='recovery_required',recovery_action='abort',updated_at=CURRENT_TIMESTAMP,last_error=? WHERE id=? AND upload_state='aborting'").bind(String(error?.message||error||"stale_upload_abort_unknown").slice(0,500),session.id).run();
+        continue;
+      }
+    }
+    await env.DB.prepare("UPDATE social_upload_sessions SET upload_state='aborted',recovery_action=NULL,updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE id=? AND upload_state='aborting'").bind(session.id).run();
   }
+  await env.DB.prepare("DELETE FROM social_upload_sessions WHERE upload_state IN ('completed','aborted') AND updated_at < datetime('now','-14 days')").run();
 }
 
 async function runScheduled(env) {
@@ -2677,6 +2798,8 @@ export default {
         if(request.method==="POST"&&url.pathname==="/admin/integrations/telegram/test")return await testTelegram(request,env);
 
         if (request.method === "POST" && url.pathname === "/admin/video/start") return await startVideoUpload(request, env);
+        const vs = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/status$/i);
+        if (request.method === "GET" && vs) return await getVideoUploadStatus(env, vs[1]);
         const vp = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/part\/(\d+)$/i);
         if (request.method === "PUT" && vp) return await uploadVideoPart(request, env, vp[1], Number(vp[2]));
         const vc = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/complete$/i);
