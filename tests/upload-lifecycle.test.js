@@ -206,6 +206,7 @@ class UploadD1Mock {
   }
 }
 
+const validateUploadPartsForConcurrency = vm.runInNewContext("(" + extractFunction(worker,"function validateUploadParts") + ")");
 function loadWorkerFunction(marker,extra={}) {
   const source=extractFunction(worker,marker);
   const context={crypto:webcrypto,json:(body,status=200)=>({body,status}),uuid:(()=>{let n=0;return()=>"lock-"+(++n)})(),
@@ -240,7 +241,7 @@ test("complete and abort both refuse while a part operation holds its lock",asyn
   db.parts.set("upload-1:1",{session_id:"upload-1",part_number:1,etag:"part-etag",byte_size:4});
   let r2Calls=0;
   const env={DB:db,MEDIA:{resumeMultipartUpload:()=>({complete:async()=>{r2Calls++},abort:async()=>{r2Calls++}})}};
-  const complete=loadWorkerFunction("async function completeVideoUpload",{validateUploadParts});
+  const complete=loadWorkerFunction("async function completeVideoUpload",{validateUploadParts:validateUploadPartsForConcurrency});
   const abort=loadWorkerFunction("async function abortVideoUpload");
   const completed=await complete(env,"upload-1");
   assert.equal(completed.status,409);
