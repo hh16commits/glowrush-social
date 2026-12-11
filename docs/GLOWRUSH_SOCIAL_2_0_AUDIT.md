@@ -172,7 +172,7 @@ This correction is merged in `main` at `668a106d0a29e9e3756f00f84112ed27e08073f9
 
 ### GitHub mainline
 
-- Current main: `8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd`.
+- Current GitHub main HEAD: `38205336f218a72070066a4b2e27ac2d435585a20c2a3e0fc96053f3e7144e99` after docs-only PR #31; latest code commit remains `8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd`.
 - PR #27 merged the real Instagram Trial Reels implementation using the existing `trial_strategy` schema.
 - PR #29 merged the workspace redesign and completed Trial Reels editor/publishing integration.
 - PR #30 merged approval and publishing race hardening, published-parent recovery, JPEG R2 compensation and inline CSS validation.
@@ -190,7 +190,7 @@ This correction is merged in `main` at `668a106d0a29e9e3756f00f84112ed27e08073f9
 ### Staging — deployed and live-smoke-tested
 
 - Staging migration `0011_trial_reels.sql` was applied after confirming it was absent and that `social_posts` had no rows. The column `social_posts.trial_strategy` and migration journal entry were read back successfully.
-- Staging Worker version **#13** (`044f89ed-f216-4dec-8a95-dc78d83e86db`) is deployed at 100% traffic from current main commit `8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd`.
+- Staging Worker version **#13** (`044f89ed-f216-4dec-8a95-dc78d83e86db`) is deployed at 100% traffic from code commit `8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd`.
 - Deployment `4b30689e-83ea-404c-83cf-d2e94ed5722d` retains the dedicated Staging D1, Staging R2, AI binding, `DEPLOYMENT_ENV=staging`, Staging `PUBLIC_ORIGIN` and every-minute Cron. No Production binding or secret was included in the version upload.
 - Live browser-rendered smoke after deployment:
   - `/`: HTTP 200; HTML title `GlowRush Social`.
