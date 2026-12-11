@@ -1,7 +1,10 @@
 -- Multipart upload session lifecycle and immutable part-payload claims.
 -- Apply to Production and Staging only after reviewing the target D1 databases.
 ALTER TABLE social_upload_sessions ADD COLUMN upload_state TEXT NOT NULL DEFAULT 'uploading';
-ALTER TABLE social_upload_sessions ADD COLUMN updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP;
+-- SQLite/D1 ALTER TABLE cannot add a non-constant CURRENT_TIMESTAMP default.
+-- Backfill existing sessions from their creation timestamp; new sessions set updated_at explicitly.
+ALTER TABLE social_upload_sessions ADD COLUMN updated_at TEXT;
+UPDATE social_upload_sessions SET updated_at = created_at WHERE updated_at IS NULL;
 ALTER TABLE social_upload_sessions ADD COLUMN completed_at TEXT;
 ALTER TABLE social_upload_sessions ADD COLUMN recovery_action TEXT;
 ALTER TABLE social_upload_sessions ADD COLUMN result_etag TEXT;
