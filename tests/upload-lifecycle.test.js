@@ -52,30 +52,31 @@ test("HEAD reconciliation requires the session marker and expected object size",
 });
 test("each part number is permanently bound to its first SHA-256 payload",()=>{
   const part=extractFunction(worker,"async function uploadVideoPart");
-  assert.match(part,/INSERT INTO social_upload_part_claims/);
-  assert.match(part,/ON CONFLICT\\(session_id,part_number\\) DO NOTHING/);
-  assert.match(part,/content_sha256/);
-  assert.match(part,/upload_part_payload_conflict/);
-  assert.match(part,/upload_state!==["']uploading["']/);
+  assert.ok(part.includes("INSERT INTO social_upload_part_claims"));
+  assert.ok(part.includes("ON CONFLICT(session_id,part_number) DO NOTHING"));
+  assert.ok(part.includes("content_sha256"));
+  assert.ok(part.includes("upload_part_payload_conflict"));
+  assert.ok(part.includes('upload_state!=="uploading"'));
 });
 test("completion, abort and cleanup are guarded by explicit session states",()=>{
   const complete=extractFunction(worker,"async function completeVideoUpload");
   const abort=extractFunction(worker,"async function abortVideoUpload");
   const cleanup=extractFunction(worker,"async function cleanupStaleUploads");
-  assert.match(complete,/upload_state='completing'/);
-  assert.match(complete,/upload_state IN \\('completing','recovery_required'\\)/);
-  assert.match(abort,/upload_state='aborting'/);
-  assert.match(abort,/upload_completion_in_progress/);
-  assert.match(cleanup,/upload_state='uploading'/);
-  assert.match(cleanup,/recovery_action='abort'/);
-  assert.doesNotMatch(cleanup,/upload_state='completing'/);
+  assert.ok(complete.includes("upload_state='completing'"));
+  assert.ok(complete.includes("upload_state IN ('completing','recovery_required')"));
+  assert.ok(abort.includes("upload_state='aborting'"));
+  assert.ok(abort.includes("upload_completion_in_progress"));
+  assert.ok(cleanup.includes("upload_state='uploading'"));
+  assert.ok(cleanup.includes("recovery_action='abort'"));
+  assert.ok(!cleanup.includes("upload_state='completing'"));
 });
 test("browser never aborts after completion starts and recovers by status",()=>{
   const a=dashboard.indexOf("async function uploadReel(f){");
-    const b=dashboard.indexOf("async function publishPoll",a);
+  const b=dashboard.indexOf("async function publishPoll",a);
   assert.ok(a>=0&&b>a);
   const fn=dashboard.slice(a,b);
-  assert.match(fn,/completionStarted=true/);
-  assert.match(fn,/\\/status/);
-  assert.match(fn,/if\\(!completionStarted\\)/);
+  assert.ok(fn.includes("completionStarted=true"));
+  assert.ok(fn.includes("/status"));
+  assert.ok(fn.includes("if(!completionStarted)"));
+  assert.ok(fn.includes("/complete"));
 });
