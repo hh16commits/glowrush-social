@@ -192,3 +192,25 @@ test("stale publisher failures cannot overwrite a newer publishing attempt", () 
   assert.ok(parentFailure>publisher.indexOf("if(Number(markFailed.meta?.changes||0)!==1)"));
   assert.match(publisher,/AND NOT EXISTS\(SELECT 1 FROM social_post_targets WHERE post_id=\? AND status IN \('publishing','published','publish_unknown'\)\)/);
 });
+
+test("publisher processing retries preserve the same container and release only their own lock", () => {
+  const start=workerSource.indexOf("async function publishDraft(postId, env)");
+  const end=workerSource.indexOf("async function cleanupStaleUploads",start);
+  const publisher=workerSource.slice(start,end);
+  assert.match(publisher,/publish_lock_expires_at=datetime\('now','\+5 minutes'\)/);
+  assert.match(publisher,/UPDATE social_post_targets SET container_id=\? WHERE id=\? AND publish_lock_token=\? AND status='publishing'/);
+  assert.match(publisher,/outcome="processing";[\s\S]*?containerId,[\s\S]*?Retry later to continue the same container/);
+  assert.match(publisher,/UPDATE social_post_targets SET publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=\? AND publish_lock_token=\?/);
+});
+
+test("scheduled publishing skips ambiguous outcomes and processes at most one due post per Cron run", () => {
+  const start=workerSource.indexOf("async function runScheduled(env)");
+  const end=workerSource.indexOf("\n}\n\nexport default",start);
+  const cron=workerSource.slice(start,end);
+  assert.match(cron,/p\.status IN \('scheduled','publishing'\)/);
+  assert.match(cron,/t\.status != 'publish_unknown'/);
+  assert.match(cron,/ORDER BY p\.scheduled_at ASC LIMIT 1/);
+  assert.match(cron,/One post per Cron invocation/);
+  assert.match(cron,/return result/);
+});
+
