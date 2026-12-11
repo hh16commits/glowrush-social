@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { webcrypto } from "node:crypto";
 const worker=readFileSync(new URL("../worker.js",import.meta.url),"utf8");
 const dashboard=readFileSync(new URL("../dashboard-ui.js",import.meta.url),"utf8");
 function extractFunction(source,marker){
@@ -117,4 +118,134 @@ test("upload status includes the number of active part operations",()=>{
   const status=extractFunction(worker,"async function getVideoUploadStatus");
   assert.ok(status.includes("activePartOperations"));
   assert.ok(status.includes("active_token IS NOT NULL"));
+});
+
+
+class UploadD1Mock {
+  constructor() {
+    this.session = {
+      id: "upload-1", upload_state: "uploading", recovery_action: null,
+      expected_parts: 1, expected_size: 4, chunk_size: 4,
+      mime_type: "video/mp4", r2_key: "reel/upload-1.mp4", upload_id: "mpu-1"
+    };
+    this.claims = new Map();
+    this.parts = new Map();
+  }
+  prepare(sql) {
+    const db = this;
+    return {
+      bind(...args) {
+        const statement = { sql, args };
+        return {
+          run: () => db.execute(statement, "run"),
+          first: () => db.execute(statement, "first"),
+          all: () => db.execute(statement, "all")
+        };
+      }
+    };
+  }
+  async batch(statements) {
+    const output = [];
+    for (const statement of statements) output.push(await this.execute(statement, "run"));
+    return output;
+  }
+  async execute({sql,args},method) {
+    const key = String(args[0]) + ":" + String(args[1]);
+    if (sql.startsWith("SELECT * FROM social_upload_sessions")) return method==="first" ? {...this.session} : {results:[{...this.session}]};
+    if (sql.startsWith("SELECT upload_state FROM social_upload_sessions")) return {upload_state:this.session.upload_state};
+    if (sql.startsWith("INSERT INTO social_upload_part_claims")) {
+      const [sessionId,partNumber,hash,existsId]=args;
+      if (this.session.id===sessionId && this.session.id===existsId && this.session.upload_state==="uploading" && !this.claims.has(key)) {
+        this.claims.set(key,{session_id:sessionId,part_number:partNumber,content_sha256:hash,active_token:null,active_since:null});
+        return {meta:{changes:1}};
+      }
+      return {meta:{changes:0}};
+    }
+    if (sql.startsWith("SELECT content_sha256,active_token FROM social_upload_part_claims")) {
+      const claim=this.claims.get(key); return claim?{...claim}:null;
+    }
+    if (sql.startsWith("SELECT content_sha256 FROM social_upload_part_claims")) {
+      const claim=this.claims.get(key); return claim?{content_sha256:claim.content_sha256}:null;
+    }
+    if (sql.startsWith("UPDATE social_upload_part_claims SET active_token=?")) {
+      const [token,sessionId,partNumber,existsId]=args,claim=this.claims.get(key);
+      if(claim&&claim.active_token===null&&this.session.id===sessionId&&this.session.id===existsId&&this.session.upload_state==="uploading"){
+        claim.active_token=token;claim.active_since="now";return{meta:{changes:1}};
+      }
+      return{meta:{changes:0}};
+    }
+    if (sql.startsWith("UPDATE social_upload_part_claims SET active_token=NULL")) {
+      const [sessionId,partNumber,token]=args,claim=this.claims.get(key);
+      if(claim&&claim.active_token===token){claim.active_token=null;claim.active_since=null;return{meta:{changes:1}}}
+      return{meta:{changes:0}};
+    }
+    if (sql.startsWith("INSERT INTO social_upload_parts")) {
+      const [sessionId,partNumber,etag,byteSize]=args;
+      this.parts.set(key,{session_id:sessionId,part_number:partNumber,etag,byte_size:byteSize});
+      return{meta:{changes:1}};
+    }
+    if (sql.startsWith("SELECT part_number,etag,byte_size FROM social_upload_parts")) {
+      return{results:[...this.parts.values()].map(p=>({part_number:p.part_number,etag:p.etag,byte_size:p.byte_size}))};
+    }
+    if (sql.startsWith("SELECT COUNT(*) AS count FROM social_upload_part_claims")) {
+      return{count:[...this.claims.values()].filter(c=>c.active_token!==null).length};
+    }
+    if (sql.startsWith("UPDATE social_upload_sessions SET upload_state='completing'")) {
+      const hasActive=[...this.claims.values()].some(c=>c.active_token!==null);
+      if(!hasActive&&this.session.upload_state==="uploading"){this.session.upload_state="completing";return{meta:{changes:1}}}
+      return{meta:{changes:0}};
+    }
+    if (sql.startsWith("UPDATE social_upload_sessions SET upload_state='aborting'")) {
+      const hasActive=[...this.claims.values()].some(c=>c.active_token!==null);
+      if(!hasActive&&this.session.upload_state==="uploading"){this.session.upload_state="aborting";return{meta:{changes:1}}}
+      return{meta:{changes:0}};
+    }
+    throw new Error("Unexpected SQL in concurrency test: "+sql);
+  }
+}
+
+function loadWorkerFunction(marker,extra={}) {
+  const source=extractFunction(worker,marker);
+  const context={crypto:webcrypto,json:(body,status=200)=>({body,status}),uuid:(()=>{let n=0;return()=>"lock-"+(++n)})(),
+    isSupportedVideoHeader:()=>true,...extra};
+  return vm.runInNewContext("("+source+")",context);
+}
+
+test("concurrent retries of the same part serialize to one R2 upload",async()=>{
+  const db=new UploadD1Mock();
+  let started=0,release;
+  const gate=new Promise(resolve=>{release=resolve});
+  const env={DB:db,MEDIA:{resumeMultipartUpload:()=>({uploadPart:async()=>{started++;await gate;return{etag:"part-etag"}}})}};
+  const upload=loadWorkerFunction("async function uploadVideoPart");
+  const makeRequest=()=>({arrayBuffer:async()=>new Uint8Array([1,2,3,4]).buffer});
+  const firstPromise=upload(makeRequest(),env,"upload-1",1);
+  for(let i=0;i<100&&started===0;i++)await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(started,1,"first operation has entered R2");
+  const second=await upload(makeRequest(),env,"upload-1",1);
+  assert.equal(second.status,409);
+  assert.equal(second.body.error,"upload_part_busy");
+  assert.equal(started,1,"second request must not call R2");
+  release();
+  const first=await firstPromise;
+  assert.equal(first.status,200);
+  assert.equal(db.parts.get("upload-1:1").etag,"part-etag");
+  assert.equal(db.claims.get("upload-1:1").active_token,null);
+});
+
+test("complete and abort both refuse while a part operation holds its lock",async()=>{
+  const db=new UploadD1Mock();
+  db.claims.set("upload-1:1",{session_id:"upload-1",part_number:1,content_sha256:"hash",active_token:"lock-held",active_since:"now"});
+  db.parts.set("upload-1:1",{session_id:"upload-1",part_number:1,etag:"part-etag",byte_size:4});
+  let r2Calls=0;
+  const env={DB:db,MEDIA:{resumeMultipartUpload:()=>({complete:async()=>{r2Calls++},abort:async()=>{r2Calls++}})}};
+  const complete=loadWorkerFunction("async function completeVideoUpload",{validateUploadParts});
+  const abort=loadWorkerFunction("async function abortVideoUpload");
+  const completed=await complete(env,"upload-1");
+  assert.equal(completed.status,409);
+  assert.equal(completed.body.error,"upload_part_in_progress");
+  const aborted=await abort(env,"upload-1");
+  assert.equal(aborted.status,409);
+  assert.equal(aborted.body.error,"upload_part_in_progress");
+  assert.equal(db.session.upload_state,"uploading");
+  assert.equal(r2Calls,0,"neither R2 complete nor abort may start");
 });
