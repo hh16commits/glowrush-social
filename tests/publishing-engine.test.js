@@ -139,6 +139,6 @@ test("Trial Reels is persisted, validated and sent to Meta only when explicitly 
   assert.match(workerSource,/input\.isTrialReel===true/);
   assert.match(workerSource,/trialGraduationStrategy=String\(input\.trialGraduationStrategy\|\|"MANUAL"\)\.toUpperCase\(\)/);
   assert.match(workerSource,/trial_params:JSON\.stringify\(\{graduation_strategy:post\.trial_strategy/);
-  assert.match(workerSource,/Number\(post\.is_trial_reel\)===1\?\{\}:\{share_to_feed:true\}/);
-  assert.match(workerSource,/p\.is_trial_reel, p\.trial_graduation_strategy/);
+  assert.match(workerSource,/post\.trial_strategy&&post\.trial_strategy!==\"none\"\?\{\}:\{share_to_feed:true\}/);
+  assert.match(workerSource,/p\.trial_strategy/);
 });
