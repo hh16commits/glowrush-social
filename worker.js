@@ -1583,7 +1583,7 @@ async function startVideoUpload(request,env){
     customMetadata:{mediaId:id,mediaType:"reel",uploadSessionId:id}
   });
   try{
-    await env.DB.prepare("INSERT INTO social_upload_sessions(id,upload_id,r2_key,mime_type,expected_size,original_filename,chunk_size,expected_parts) VALUES(?,?,?,?,?,?,?,?)")
+    await env.DB.prepare("INSERT INTO social_upload_sessions(id,upload_id,r2_key,mime_type,expected_size,original_filename,chunk_size,expected_parts,updated_at) VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)")
       .bind(id,mpu.uploadId,key,mime,size,filename,chunkSize,expectedParts).run();
   }catch(error){try{await mpu.abort()}catch(_){}throw error}
   return json({ok:true,upload:{id,chunkSize,expectedParts}},201);
