@@ -1,15 +1,15 @@
 # GlowRush Social — implementation and release baseline
 
-Status reviewed: 2026-12-09 (UTC+5)
+Status reviewed: 2026-12-11 (UTC+5)
 
 ## Source of truth
 
 - Repository: hh16commits/glowrush-social
 - Default branch: main
-- Current main commit: 7bb566071a1204c5459cbef2d9bf186039441cfc80600b06b42931d69a59dd9b
-- Latest verified CI: run #230 (48285802704), conclusion: success.
-- Production Worker source deployed from this main state; docs-only follow-up may advance the branch head without changing the deployed Worker code.
-- All current code changes are committed directly to main. No feature branch or open pull request is part of the workflow.
+- Current main commit: 8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd
+- Latest verified code CI after PR #30: run #48792227285, conclusion: success (`npm run check`, `npm test`, Staging smoke). Post-deployment HTTP smoke is additionally recorded in README and the full audit.
+- Production Worker version #43 is still deployed from PR #29 commit `d611095375a7`; PR #30 is merged but not yet deployed to Production. Staging Worker version #13 is deployed from the current main commit.
+- PRs #27, #29 and #30 are merged. The main branch currently has no open pull requests. Staging D1 migrations 0001–0011 are applied, including Trial Reels migration 0011.
 
 ## Runtime architecture
 
@@ -28,7 +28,7 @@ Status reviewed: 2026-12-09 (UTC+5)
 ### Publishing studio and calendar
 - Photo and Reels creation, upload, scheduling, editing, duplicate and delete flows.
 - Calendar month/week/day views, 24-hour timeline and Asia/Tashkent timezone.
-- Trial mode is local-only and does not call authenticated APIs or publish.
+- Local-only preview is labeled Demo mode. Instagram Trial Reels is a separate Meta publishing mode with manual or performance-based graduation, persisted as `social_posts.trial_strategy` and sent through Meta `trial_params` only for opted-in Reels.
 
 ### Media and planning
 - R2-backed Media Library with search, folders, favorites, tags and safe deletion checks.

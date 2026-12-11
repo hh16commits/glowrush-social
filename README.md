@@ -2,17 +2,16 @@
 
 Cloudflare Worker powering the GlowRush Instagram publishing studio and PWA.
 
-## Current release status — 2026-12-10
+## Current release status — 2026-12-11 (UTC+5)
 
-- **Main:** PR #16 restored account-level Insights metric types; PR #17 corrected the Meta range period; PR #19 corrected the previous-period exclusive `until` boundary. Main is at `668a106d0a29e9e3756f00f84112ed27e08073f9652dcbb12a1e5a05bb6e059e`. PR CI #600 and post-merge main CI #602 passed `npm run check` and `npm test`.
-- **Production Worker:** Cloudflare confirms `glowrush-social` Worker version **#37** is active at 100% traffic (version ID `7dcdec4d-fe4b-4115-b044-09810fccda1d`). This deployment predates PR #19; the exclusive-range correction is merged and CI-verified in `main`, but has **not** been deployed to Production. Existing AI, D1, R2 and secret bindings remain in place; the every-minute Cron is unchanged.
-- **Production D1:** Read-only verification confirms migrations `0001_publish_safety.sql` through `0009_carousel_stories_publishing.sql` are recorded. Current row counts: 1 channel, 2 media assets, 0 posts, 0 targets, 0 planner items, 0 AI caption variants, 0 notifications, 0 publish attempts and 0 staff-key records. No rows were changed during the audit.
-- **Instagram Analytics:** PR #17 uses `period=day` + `metric_type=total_value` for range totals; PR #19 makes the previous period exactly contiguous and equal-length using Meta's exclusive `until` semantics. Daily time-series remains Reach-only. Actual Production 7/30/90-day dashboard values still require manual verification.
-- **Owner authentication:** Successful browser login with the exact Production `SOCIAL_ADMIN_API_KEY` (or legacy `SOCIAL_ADMIN_TOKEN`) remains unverified. Production `social_admin_users` has zero rows, so staff keys cannot substitute for the owner secret. Do not use the Preview credential or Meta token.
-- **Staging:** `glowrush-social-staging` remains on Worker version #10 with separate D1/R2 resources and all nine Staging migrations recorded. Its deployed code predates PR #16–#19. Dedicated Staging Meta/admin credentials and live integration checks remain outstanding.
-- **Publishing release gate:** Feed, Reels, Carousel, Story and `publish_unknown` recovery have code paths and automated coverage, but no new real Instagram publication was performed. Do not use Production posts as test fixtures.
-- **Full audit:** See [GlowRush Social 2.0 full audit](docs/GLOWRUSH_SOCIAL_2_0_AUDIT.md) for implementation scope, migration state, test coverage, risks and remaining acceptance gates.
-
+- **Main:** current commit `8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd`. PR #27 added real Instagram Trial Reels; PR #29 completed the workspace redesign; PR #30 hardened approval/publishing state transitions and JPEG upload cleanup. Main CI run #48792227285 passed `npm run check`, `npm test` and the Staging smoke job.
+- **Production Worker:** `glowrush-social`, version **#43**, is active at 100% traffic from PR #29 commit `d611095375a7`. PR #30 is merged to `main` but has **not yet been deployed to Production**.
+- **Production D1:** migrations `0001`–`0011` are recorded, including upload lifecycle `0010` and Trial Reels `0011`. Read-only counts: 1 channel, 0 media assets, 0 posts, 0 targets and 0 admin-user rows. One retained upload session is completed and has no active operation/part lease.
+- **Staging Worker:** `glowrush-social-staging`, version **#13**, is active at 100% traffic from the current `main` commit above. It uses its own Staging D1/R2 and AI binding, `DEPLOYMENT_ENV=staging`, a Staging-only public origin and the every-minute Cron. No Production account ID or Meta token is bound.
+- **Staging D1:** migrations `0001_staging_baseline.sql`–`0011_trial_reels.sql` are recorded. The `social_posts.trial_strategy` column is present. No posts or connected channels exist in this isolated database yet.
+- **Live Staging HTTP smoke:** the dashboard returned HTTP 200. `/health` returned the expected fail-closed 503 with `stage=staging`, D1/R2 available and no Instagram account/Meta token configured. Unauthenticated `/admin/session` returned the expected 503 `admin_secret_missing`. No upload or Instagram publish was performed.
+- **Remaining acceptance gates:** configure dedicated Staging-only Instagram/admin credentials, test authenticated roles and approvals, verify AI/Analytics against the test account, and exercise Feed/Reels/Carousel/Story plus controlled `publish_unknown` reconciliation. Production owner login and 7/30/90-day Analytics verification remain separate gates. Do not use Production content as test fixtures.
+- **Full audit:** see [GlowRush Social 2.0 full audit](docs/GLOWRUSH_SOCIAL_2_0_AUDIT.md) for scope, safety boundaries and remaining acceptance work.
 ## Production resources
 - Worker: `glowrush-social`
 - URL: `https://glowrush-social.hh1676443.workers.dev`
