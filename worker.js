@@ -1700,6 +1700,9 @@ async function uploadVideoPart(request,env,id,n){
       "UPDATE social_upload_sessions SET upload_state='recovery_required',recovery_action='part',"+
       "updated_at=CURRENT_TIMESTAMP,last_error=? WHERE id=? AND upload_state='uploading'"
     ).bind(String(error?.message||error||"multipart_part_outcome_unknown").slice(0,500),id).run();
+    await env.DB.prepare(
+      "UPDATE social_upload_part_claims SET active_token=NULL,active_since=NULL WHERE session_id=? AND part_number=? AND active_token=?"
+    ).bind(id,n,operationToken).run();
     return json({ok:false,error:"upload_part_recovery_required",status:"recovery_required"},503);
   }
 
@@ -1726,6 +1729,9 @@ async function uploadVideoPart(request,env,id,n){
       "UPDATE social_upload_sessions SET upload_state='recovery_required',recovery_action='part',"+
       "updated_at=CURRENT_TIMESTAMP,last_error=? WHERE id=? AND upload_state='uploading'"
     ).bind(String(error?.message||error||"part_metadata_write_failed").slice(0,500),id).run();
+    await env.DB.prepare(
+      "UPDATE social_upload_part_claims SET active_token=NULL,active_since=NULL WHERE session_id=? AND part_number=? AND active_token=?"
+    ).bind(id,n,operationToken).run();
     return json({ok:false,error:"upload_part_recovery_required",status:"recovery_required"},503);
   }
   return json({ok:true,partNumber:n,etag:part.etag});

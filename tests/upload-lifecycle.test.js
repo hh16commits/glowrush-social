@@ -94,6 +94,13 @@ test("Production and Staging lifecycle migrations are identical and safe for pop
   assert.ok(!/ADD COLUMN updated_at[^;]*DEFAULT CURRENT_TIMESTAMP/i.test(production));
 });
 
+test("part recovery releases only its own lock after ambiguous R2 or metadata failure",()=>{
+  const part=extractFunction(worker,"async function uploadVideoPart");
+  const recoveryUpdates=part.match(/UPDATE social_upload_part_claims SET active_token=NULL,active_since=NULL WHERE session_id=\? AND part_number=\? AND active_token=\?/g)||[];
+  assert.equal(recoveryUpdates.length,2,"both failure paths must release the matching operation token");
+  assert.ok(part.includes("upload_state='recovery_required',recovery_action='part'"));
+});
+
 test("part writes acquire a per-part operation token and release it atomically with D1 metadata",()=>{
   const part=extractFunction(worker,"async function uploadVideoPart");
   assert.ok(part.includes("active_token=?,active_since=CURRENT_TIMESTAMP"));
