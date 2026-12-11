@@ -26,3 +26,20 @@ jobs:
           node-version: 22
       - run: npm run check
       - run: npm test
+
+  staging-smoke:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/staging-smoke')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check staging-smoke.mjs
+      - run: node staging-smoke.mjs
+        env:
+          GLOWRUSH_STAGING_URL: https://glowrush-social-staging.hh1676443.workers.dev
