@@ -2353,8 +2353,8 @@ async function createDraft(request, env) {
   const targetId = uuid();
   const created=await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO social_posts (id,caption,post_type,status,scheduled_at,approval_status,is_trial_reel,trial_graduation_strategy) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM social_media WHERE id=? AND is_deleting=0)"
-    ).bind(postId,caption,postType,postStatus,scheduledAt,approvalStatus,isTrialReel?1:0,isTrialReel?trialGraduationStrategy:"MANUAL",mediaId),
+      "INSERT INTO social_posts (id,caption,post_type,status,scheduled_at,approval_status,trial_strategy) SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM social_media WHERE id=? AND is_deleting=0)"
+    ).bind(postId,caption,postType,postStatus,scheduledAt,approvalStatus,isTrialReel?trialGraduationStrategy:"none",mediaId),
     env.DB.prepare(
       "INSERT INTO social_post_targets (id,post_id,channel_id,media_ids_json,status) SELECT ?,?,?,?,'pending' WHERE EXISTS (SELECT 1 FROM social_media WHERE id=? AND is_deleting=0) AND EXISTS (SELECT 1 FROM social_posts WHERE id=?)"
     ).bind(targetId,postId,channel.id,JSON.stringify([mediaId]),mediaId,postId),
@@ -2376,7 +2376,7 @@ async function updatePost(request, postId, env) {
   let input;
   try { input = await request.json(); } catch { return json({ ok:false,error:"invalid_json" },400); }
   const current=await env.DB.prepare(
-    "SELECT p.id,p.caption,p.post_type,p.status,p.approval_status,p.scheduled_at,p.is_trial_reel,p.trial_graduation_strategy,t.id AS target_id,t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at,t.media_ids_json FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id WHERE p.id=? LIMIT 1"
+    "SELECT p.id,p.caption,p.post_type,p.status,p.approval_status,p.scheduled_at,p.trial_strategy,t.id AS target_id,t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at,t.media_ids_json FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id WHERE p.id=? LIMIT 1"
   ).bind(postId).first();
   if(!current)return json({ok:false,error:"post_not_found"},404);
   if(!canEditPost(current))return json({ok:false,error:"post_not_editable",message:"Only drafts and scheduled posts that have not started publishing can be edited."},409);
@@ -2388,7 +2388,7 @@ async function updatePost(request, postId, env) {
   if(caption.length>2200)return json({ok:false,error:"caption_too_long",maxLength:2200},400);
   const postType=input.postType===undefined?current.post_type:input.postType;
   if(!["image","reel"].includes(postType))return json({ok:false,error:"invalid_post_type"},400);
-  const isTrialReel=postType==="reel"&&(input.isTrialReel===undefined?Number(current.is_trial_reel)===1:input.isTrialReel===true);
+  const isTrialReel=postType==="reel"&&(input.isTrialReel===undefined?String(current.trial_strategy||"none")!=="none":input.isTrialReel===true);
   const trialGraduationStrategy=String(input.trialGraduationStrategy||current.trial_graduation_strategy||"MANUAL").toUpperCase();
   if(isTrialReel&&!["MANUAL","SS_PERFORMANCE"].includes(trialGraduationStrategy))return json({ok:false,error:"trial_graduation_strategy_invalid"},400);
   const schedule=validateSchedule(input.scheduledAt===undefined?current.scheduled_at:input.scheduledAt);
@@ -2405,8 +2405,8 @@ async function updatePost(request, postId, env) {
   if(!isSupportedPostMedia(postType,media.mime_type))return json({ok:false,error:postType==="reel"?"reel_video_required":"jpeg_required"},415);
   const nextMediaIds=JSON.stringify([mediaId]);
   const results=await env.DB.batch([
-    env.DB.prepare("UPDATE social_posts SET caption=?,post_type=?,status=?,scheduled_at=?,approval_status=?,is_trial_reel=?,trial_graduation_strategy=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','scheduled') AND EXISTS (SELECT 1 FROM social_post_targets t WHERE t.id=? AND t.post_id=social_posts.id AND t.status IN ('pending','failed') AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL) AND EXISTS (SELECT 1 FROM social_media m WHERE m.id=? AND m.is_deleting=0)")
-      .bind(caption,postType,nextStatus,schedule.scheduledAt,nextApprovalStatus,isTrialReel?1:0,isTrialReel?trialGraduationStrategy:"MANUAL",postId,current.target_id,mediaId),
+    env.DB.prepare("UPDATE social_posts SET caption=?,post_type=?,status=?,scheduled_at=?,approval_status=?,trial_strategy=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','scheduled') AND EXISTS (SELECT 1 FROM social_post_targets t WHERE t.id=? AND t.post_id=social_posts.id AND t.status IN ('pending','failed') AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL) AND EXISTS (SELECT 1 FROM social_media m WHERE m.id=? AND m.is_deleting=0)")
+      .bind(caption,postType,nextStatus,schedule.scheduledAt,nextApprovalStatus,isTrialReel?trialGraduationStrategy:"none",postId,current.target_id,mediaId),
     env.DB.prepare("UPDATE social_post_targets SET media_ids_json=?,container_id=NULL,status='pending',error_message=NULL WHERE id=? AND post_id=? AND status IN ('pending','failed') AND external_post_id IS NULL AND publish_lock_token IS NULL AND publish_lock_expires_at IS NULL AND EXISTS (SELECT 1 FROM social_posts p WHERE p.id=? AND p.status IN ('draft','scheduled')) AND EXISTS (SELECT 1 FROM social_media m WHERE m.id=? AND m.is_deleting=0)")
       .bind(nextMediaIds,current.target_id,postId,postId,mediaId),
     env.DB.prepare("INSERT INTO social_approval_requests(id,post_id,requested_by,status) SELECT ?,?,?,'pending' WHERE ?=1 AND NOT EXISTS (SELECT 1 FROM social_approval_requests WHERE post_id=? AND status='pending')")
@@ -2537,7 +2537,7 @@ async function confirmReconcile(request,postId,env){
 
 async function publishDraft(postId, env) {
   const post = await env.DB.prepare(
-    "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, p.approval_status, p.scheduled_at, p.is_trial_reel, p.trial_graduation_strategy, "+
+    "SELECT p.id AS post_id, p.caption, p.post_type, p.status AS post_status, p.approval_status, p.scheduled_at, p.trial_strategy, "+
     "t.id AS target_id, t.status AS target_status, t.container_id, t.external_post_id, t.media_ids_json, "+
     "t.publish_media_state_json, t.publish_lock_expires_at, c.external_account_id, c.username, "+
     "m.id AS media_id, m.r2_key, m.mime_type, m.alt_text "+
@@ -2676,8 +2676,8 @@ async function publishDraft(postId, env) {
         "/"+encodeURIComponent(post.external_account_id)+"/media",
         token,
         {
-          ...(isReel?{media_type:"REELS",video_url:mediaUrl(assets[0]),...(Number(post.is_trial_reel)===1?{}:{share_to_feed:true})}:{image_url:mediaUrl(assets[0])}),
-          ...(isReel&&Number(post.is_trial_reel)===1?{trial_params:JSON.stringify({graduation_strategy:post.trial_graduation_strategy==="SS_PERFORMANCE"?"SS_PERFORMANCE":"MANUAL"})}:{}),
+          ...(isReel?{media_type:"REELS",video_url:mediaUrl(assets[0]),...(post.trial_strategy&&post.trial_strategy!=="none"?{}:{share_to_feed:true})}:{image_url:mediaUrl(assets[0])}),
+          ...(isReel&&post.trial_strategy&&post.trial_strategy!=="none"?{trial_params:JSON.stringify({graduation_strategy:post.trial_strategy==="SS_PERFORMANCE"?"SS_PERFORMANCE":"MANUAL"})}:{}),
           caption:post.caption||"",
           ...(!isReel&&assets[0].alt_text?{alt_text:assets[0].alt_text}:{})
         }
@@ -3011,9 +3011,9 @@ export default {
 
         if (request.method === "GET" && url.pathname === "/admin/posts") {
           const result = await env.DB.prepare(
-            "SELECT p.id, p.caption, p.post_type, p.status, p.approval_status, p.scheduled_at, p.published_at, p.created_at, p.is_trial_reel, p.trial_graduation_strategy, t.status AS target_status, t.external_post_id, t.publish_lock_token, t.publish_lock_expires_at, t.media_ids_json, json_extract(t.media_ids_json, '$[0]') AS media_id, m.mime_type, m.original_filename, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
+            "SELECT p.id, p.caption, p.post_type, p.status, p.approval_status, p.scheduled_at, p.published_at, p.created_at, p.trial_strategy, t.status AS target_status, t.external_post_id, t.publish_lock_token, t.publish_lock_expires_at, t.media_ids_json, json_extract(t.media_ids_json, '$[0]') AS media_id, m.mime_type, m.original_filename, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
           ).all();
-          return json({ ok: true, posts: result.results || [] });
+          return json({ ok: true, posts: (result.results || []).map(post=>({...post,is_trial_reel:post.trial_strategy!=="none"?1:0,trial_graduation_strategy:post.trial_strategy==="SS_PERFORMANCE"?"SS_PERFORMANCE":"MANUAL"})) });
         }
 
         return json({ ok: false, error: "admin_route_not_found" }, 404);
