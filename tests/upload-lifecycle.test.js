@@ -137,6 +137,7 @@ class UploadD1Mock {
       bind(...args) {
         const statement = { sql, args };
         return {
+          sql, args,
           run: () => db.execute(statement, "run"),
           first: () => db.execute(statement, "first"),
           all: () => db.execute(statement, "all")
@@ -168,7 +169,8 @@ class UploadD1Mock {
       const claim=this.claims.get(key); return claim?{content_sha256:claim.content_sha256}:null;
     }
     if (sql.startsWith("UPDATE social_upload_part_claims SET active_token=?")) {
-      const [token,sessionId,partNumber,existsId]=args,claim=this.claims.get(key);
+      const [token,sessionId,partNumber,existsId]=args;
+      const partKey=String(sessionId)+":"+String(partNumber),claim=this.claims.get(partKey);
       if(claim&&claim.active_token===null&&this.session.id===sessionId&&this.session.id===existsId&&this.session.upload_state==="uploading"){
         claim.active_token=token;claim.active_since="now";return{meta:{changes:1}};
       }
