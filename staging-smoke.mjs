@@ -33,7 +33,10 @@ assert.ok(
 );
 
 const admin = await request("/admin/session");
-assert.ok([401, 403].includes(admin.status), "Unauthenticated admin requests must remain protected");
+assert.ok([401, 503].includes(admin.status), "Admin API must reject unauthenticated access or fail closed when the staging admin secret is intentionally absent");
+const adminBody = await admin.json();
+assert.equal(adminBody.ok, false, "Admin API must not grant an unauthenticated session");
+assert.ok(["unauthorized", "admin_secret_missing"].includes(adminBody.error));
 
 console.log(JSON.stringify({
   ok: true,
