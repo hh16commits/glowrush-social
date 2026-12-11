@@ -1191,13 +1191,10 @@ async function graphPost(path, token, params) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.error) {
-    const err = data.error || {};
-    throw new Error(
-      "Meta Graph API request failed" +
-      (err.code ? " (code " + err.code + ")" : "") +
-      (err.error_subcode ? " / subcode " + err.error_subcode : "") +
-      (err.message ? ": " + err.message : "")
-    );
+    const metaError=normalizeMetaGraphError(data.error||{});
+    const error=new Error(formatMetaGraphError(metaError));
+    error.metaError=metaError;
+    throw error;
   }
   return data;
 }
@@ -2826,7 +2823,9 @@ async function publishDraft(postId, env) {
   }catch(error){
     const message=error instanceof Error?error.message:"Instagram publishing failed";
     outcome=publishRequestStarted?"publish_unknown":"failed";
-    responseSummary=message.slice(0,1000);
+    responseSummary=error?.metaError
+      ?JSON.stringify({message,metaError:error.metaError}).slice(0,1000)
+      :message.slice(0,1000);
     if(publishRequestStarted){
       await recordActivity(env,{action:"post.publish_unknown",entityType:"post",entityId:postId,summary:"Результат публикации неоднозначен; требуется ручная сверка"});
       await createAdminNotification(env,{type:"post.publish_unknown",title:"Проверьте результат публикации",message:"Instagram мог принять публикацию. Автоматический повтор заблокирован; выполните ручную сверку.",entityType:"post",entityId:postId});
