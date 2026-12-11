@@ -82,3 +82,13 @@ test("media library date filters validate inclusive date ranges and safe sort ch
   assert.equal(normalize("sort=created_by_user_input").error, "invalid_media_sort");
   assert.match(normalize("sort=size").orderBy, /byte_size DESC/);
 });
+
+
+test("JPEG upload removes the R2 object when D1 registration fails", () => {
+  const start = worker.indexOf("async function uploadMedia(request, env)");
+  const end = worker.indexOf("function normalizeMediaFolderName", start);
+  const upload = worker.slice(start, end);
+  assert.match(upload, /await env\.MEDIA\.put\(key, bytes/);
+  assert.match(upload, /catch \(error\)[\s\S]*?env\.MEDIA\.delete\(key\)/);
+  assert.match(upload, /Failed to clean up unregistered image upload/);
+});
