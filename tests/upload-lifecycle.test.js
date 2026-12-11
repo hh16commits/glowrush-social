@@ -89,3 +89,32 @@ test("Production and Staging lifecycle migrations are identical and safe for pop
   assert.ok(production.includes("UPDATE social_upload_sessions SET updated_at = created_at WHERE updated_at IS NULL;"));
   assert.ok(!/ADD COLUMN updated_at[^;]*DEFAULT CURRENT_TIMESTAMP/i.test(production));
 });
+
+test("part writes acquire a per-part operation token and release it atomically with D1 metadata",()=>{
+  const part=extractFunction(worker,"async function uploadVideoPart");
+  assert.ok(part.includes("active_token=?,active_since=CURRENT_TIMESTAMP"));
+  assert.ok(part.includes("active_token IS NULL"));
+  assert.ok(part.includes("upload_part_busy"));
+  assert.ok(part.includes("env.DB.batch(["));
+  assert.ok(part.includes("active_token=NULL,active_since=NULL"));
+  assert.ok(part.includes("operationToken"));
+});
+test("completion and abort refuse to race an active part operation",()=>{
+  const complete=extractFunction(worker,"async function completeVideoUpload");
+  const abort=extractFunction(worker,"async function abortVideoUpload");
+  assert.ok(complete.includes("NOT EXISTS(SELECT 1 FROM social_upload_part_claims WHERE session_id=? AND active_token IS NOT NULL)"));
+  assert.ok(complete.includes("upload_part_in_progress"));
+  assert.ok(abort.includes("NOT EXISTS(SELECT 1 FROM social_upload_part_claims WHERE session_id=? AND active_token IS NOT NULL)"));
+  assert.ok(abort.includes("A part upload is still active"));
+});
+test("stale cleanup does not abort a session while a recent part operation is active",()=>{
+  const cleanup=extractFunction(worker,"async function cleanupStaleUploads");
+  assert.ok(cleanup.includes("c.active_token IS NOT NULL"));
+  assert.ok(cleanup.includes("c.active_since >= datetime('now','-24 hours')"));
+  assert.ok(cleanup.includes("recovery_action IN ('abort','part')"));
+});
+test("upload status includes the number of active part operations",()=>{
+  const status=extractFunction(worker,"async function getVideoUploadStatus");
+  assert.ok(status.includes("activePartOperations"));
+  assert.ok(status.includes("active_token IS NOT NULL"));
+});
