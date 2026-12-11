@@ -134,3 +134,11 @@ test("planner status distinguishes approval, schedule, published and ambiguous o
   assert.ok(dashboardSource.includes(String.raw`publicationStatus===\"scheduled\"`));
   assert.ok(dashboardSource.includes(String.raw`targetStatus===\"publish_unknown\"`));
 });
+
+test("Trial Reels is persisted, validated and sent to Meta only when explicitly enabled", () => {
+  assert.match(workerSource,/input\.isTrialReel===true/);
+  assert.match(workerSource,/trialGraduationStrategy=String\(input\.trialGraduationStrategy\|\|"MANUAL"\)\.toUpperCase\(\)/);
+  assert.match(workerSource,/trial_params:JSON\.stringify\(\{graduation_strategy:post\.trial_graduation_strategy/);
+  assert.match(workerSource,/Number\(post\.is_trial_reel\)===1\?\{\}:\{share_to_feed:true\}/);
+  assert.match(workerSource,/p\.is_trial_reel, p\.trial_graduation_strategy/);
+});
