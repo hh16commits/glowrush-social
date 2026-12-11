@@ -6,7 +6,7 @@ Status reviewed: 2026-12-11 (UTC+5)
 
 - Repository: hh16commits/glowrush-social
 - Default branch: main
-- Current main commit: 8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd
+- Latest code commit in main: 8f7310d0faa093fe5368aad0dcbbc3734de2210ff5158191abfeeb919587a8dd (PR #31 and subsequent documentation-only updates do not change this deployed code snapshot)
 - Latest verified code CI after PR #30: run #48792227285, conclusion: success (`npm run check`, `npm test`, Staging smoke). Post-deployment HTTP smoke is additionally recorded in README and the full audit.
 - Production Worker version #43 is still deployed from PR #29 commit `d611095375a7`; PR #30 is merged but not yet deployed to Production. Staging Worker version #13 is deployed from the current main commit.
 - PRs #27, #29 and #30 are merged. The main branch currently has no open pull requests. Staging D1 migrations 0001–0011 are applied, including Trial Reels migration 0011.
