@@ -89,6 +89,18 @@ test("persists ordered carousel children and refuses to reuse state for changed 
   assert.equal(normalizeCarouselContainerState("{broken", ids).error, "publish_media_state_invalid");
 });
 
+test("Trial Reels strategy is validated, persisted and sent only with REELS containers", () => {
+  assert.match(workerSource, /trialStrategy = input\.trialStrategy/);
+  assert.match(workerSource, /trial_strategy/);
+  assert.match(workerSource, /trial_params:JSON\.stringify\(\{graduation_strategy:post\.trial_strategy\}\)/);
+  assert.match(workerSource, /trial_reels_require_reel/);
+  assert.match(workerSource, /SS_PERFORMANCE/);
+  const dashboardSource=readFileSync(new URL("../dashboard-ui.js",import.meta.url),"utf8");
+  assert.match(dashboardSource, /id=\\\"trialStrategy\\\"/);
+  assert.match(dashboardSource, /trialStrategy:mode===/);
+  assert.match(dashboardSource, /nav-group-title/);
+});
+
 const mainMigration = readFileSync(new URL("../db/migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
 
 const stagingMigration = readFileSync(new URL("../db/staging-migrations/0009_carousel_stories_publishing.sql", import.meta.url), "utf8");
