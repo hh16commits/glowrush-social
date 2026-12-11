@@ -1545,22 +1545,82 @@ async function requireAdmin(request, env) {
   return null;
 }
 
-async function serveMedia(id, env, method) {
+function parseMediaByteRange(value,size){
+  if(typeof value!=="string"||!value.trim())return {kind:"none"};
+  const match=/^bytes=(\\d*)-(\\d*)$/i.exec(value.trim());
+  if(!match)return {kind:"invalid"};
+  if(!Number.isSafeInteger(size)||size<0)return {kind:"invalid"};
+  if(!match[1]){
+    const suffix=Number(match[2]);
+    if(!Number.isSafeInteger(suffix)||suffix<=0||size===0)return {kind:"unsatisfiable"};
+    const start=Math.max(0,size-suffix),end=size-1;
+    return {kind:"range",start,end,length:end-start+1};
+  }
+  const start=Number(match[1]),requestedEnd=match[2]?Number(match[2]):size-1;
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(requestedEnd)||start>=size||requestedEnd<start)return {kind:"unsatisfiable"};
+  const end=Math.min(requestedEnd,size-1);
+  return {kind:"range",start,end,length:end-start+1};
+}
+function matchesMediaIfNoneMatch(value,etag){
+  if(!value||!etag)return false;
+  const current=String(etag).trim().replace(/^W\\//,"");
+  return value.split(",").some(candidate=>{
+    const tag=candidate.trim();
+    return tag==="*"||tag.replace(/^W\\//,"")===current;
+  });
+}
+async function serveMedia(id, env, method, request) {
   const row = await env.DB.prepare(
     "SELECT r2_key, mime_type, byte_size FROM social_media WHERE id = ? AND is_deleting=0 LIMIT 1"
   ).bind(id).first();
   if (!row) return json({ ok: false, error: "media_not_found" }, 404);
-  const object = await env.MEDIA.get(row.r2_key);
+  const totalSize=Number(row.byte_size);
+  let range=parseMediaByteRange(request.headers.get("Range"),totalSize);
+  if(range.kind==="unsatisfiable"){
+    return new Response(null,{status:416,headers:{
+      "Accept-Ranges":"bytes",
+      "Content-Range":"bytes */"+totalSize,
+      "Content-Length":"0",
+      "Cache-Control":"no-store",
+      "X-Content-Type-Options":"nosniff",
+      "Access-Control-Allow-Origin":"*"
+    }});
+  }
+  if(range.kind!=="range")range=null;
+  const object=range
+    ?await env.MEDIA.get(row.r2_key,{range:{offset:range.start,length:range.length}})
+    :await env.MEDIA.get(row.r2_key);
   if (!object) return json({ ok: false, error: "media_object_missing" }, 404);
   const headers = new Headers();
   object.writeHttpMetadata(headers);
   headers.set("Content-Type", row.mime_type);
-  headers.set("Content-Length", String(row.byte_size));
+  headers.set("Content-Length", String(range?range.length:totalSize));
+  headers.set("Accept-Ranges","bytes");
   headers.set("Cache-Control", "public, max-age=3600, s-maxage=3600");
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Access-Control-Allow-Origin", "*");
   if (object.httpEtag) headers.set("ETag", object.httpEtag);
-  return new Response(method === "HEAD" ? null : object.body, { status: 200, headers });
+  if(matchesMediaIfNoneMatch(request.headers.get("If-None-Match"),object.httpEtag)){
+    headers.delete("Content-Length");
+    return new Response(null,{status:304,headers});
+  }
+  const ifRange=request.headers.get("If-Range");
+  if(range&&ifRange&&ifRange!==object.httpEtag){
+    const fullObject=await env.MEDIA.get(row.r2_key);
+    if(!fullObject)return json({ok:false,error:"media_object_missing"},404);
+    const fullHeaders=new Headers();
+    fullObject.writeHttpMetadata(fullHeaders);
+    fullHeaders.set("Content-Type",row.mime_type);
+    fullHeaders.set("Content-Length",String(totalSize));
+    fullHeaders.set("Accept-Ranges","bytes");
+    fullHeaders.set("Cache-Control","public, max-age=3600, s-maxage=3600");
+    fullHeaders.set("X-Content-Type-Options","nosniff");
+    fullHeaders.set("Access-Control-Allow-Origin","*");
+    if(fullObject.httpEtag)fullHeaders.set("ETag",fullObject.httpEtag);
+    return new Response(method==="HEAD"?null:fullObject.body,{status:200,headers:fullHeaders});
+  }
+  if(range)headers.set("Content-Range","bytes "+range.start+"-"+range.end+"/"+totalSize);
+  return new Response(method === "HEAD" ? null : object.body, { status: range?206:200, headers });
 }
 
 function validateUploadParts(parts,session){
@@ -2863,7 +2923,7 @@ export default {
       if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/media/")) {
         const id = url.pathname.slice("/media/".length);
         if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ ok: false, error: "invalid_media_id" }, 400);
-        return await serveMedia(id, env, request.method);
+        return await serveMedia(id, env, request.method, request);
       }
 
       if (request.method === "GET" && url.pathname === "/manifest.webmanifest") return new Response(PWA_MANIFEST, {headers:{"content-type":"application/manifest+json; charset=utf-8","cache-control":"public,max-age=3600"}});
