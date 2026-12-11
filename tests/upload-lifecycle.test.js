@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 const worker=readFileSync(new URL("../worker.js",import.meta.url),"utf8");
 const dashboard=readFileSync(new URL("../dashboard-ui.js",import.meta.url),"utf8");
 function extractFunction(source,marker){
@@ -337,4 +338,46 @@ test("only one concurrent session operation can own complete or abort lease",asy
     sandbox.acquireUploadSessionOperation(env,"upload-1","abort-b","abort")
   ]);
   assert.deepEqual(abort.sort(),[false,true]);
+});
+
+test("migration 0010 executes on a populated SQLite database and backfills legacy sessions",()=>{
+  const migration=readFileSync(new URL("../db/migrations/0010_upload_session_lifecycle.sql",import.meta.url),"utf8");
+  const db=new DatabaseSync(":memory:");
+  try{
+    db.exec("PRAGMA foreign_keys=ON");
+    db.exec(`
+      CREATE TABLE social_upload_sessions(
+        id TEXT PRIMARY KEY NOT NULL,
+        upload_id TEXT NOT NULL,
+        r2_key TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        expected_size INTEGER NOT NULL,
+        original_filename TEXT NOT NULL,
+        chunk_size INTEGER NOT NULL,
+        expected_parts INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO social_upload_sessions
+        (id,upload_id,r2_key,mime_type,expected_size,original_filename,chunk_size,expected_parts,created_at)
+      VALUES
+        ('legacy-1','mpu-1','reel/legacy-1.mp4','video/mp4',1048576,'legacy.mp4',524288,2,'2026-12-01 10:00:00');
+    `);
+    db.exec(migration);
+    const legacy=db.prepare("SELECT upload_state,updated_at,completed_at,recovery_action,operation_token,operation_since FROM social_upload_sessions WHERE id=?").get("legacy-1");
+    assert.equal(legacy.upload_state,"uploading");
+    assert.equal(legacy.updated_at,"2026-12-01 10:00:00");
+    assert.equal(legacy.completed_at,null);
+    assert.equal(legacy.recovery_action,null);
+    assert.equal(legacy.operation_token,null);
+    assert.equal(legacy.operation_since,null);
+    db.prepare("INSERT INTO social_upload_part_claims(session_id,part_number,content_sha256) VALUES(?,?,?)").run("legacy-1",1,"a".repeat(64));
+    assert.throws(()=>db.prepare("INSERT INTO social_upload_part_claims(session_id,part_number,content_sha256) VALUES(?,?,?)").run("legacy-1",1,"b".repeat(64)));
+    assert.throws(()=>db.prepare("INSERT INTO social_upload_part_claims(session_id,part_number,content_sha256) VALUES(?,?,?)").run("legacy-1",0,"c".repeat(64)));
+    const columns=db.prepare("PRAGMA table_info(social_upload_sessions)").all().map(row=>row.name);
+    for(const column of ["upload_state","updated_at","completed_at","recovery_action","result_etag","last_error","operation_token","operation_since"])assert.ok(columns.includes(column));
+    db.prepare("DELETE FROM social_upload_sessions WHERE id=?").run("legacy-1");
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM social_upload_part_claims").get().count,0);
+  }finally{
+    db.close();
+  }
 });
