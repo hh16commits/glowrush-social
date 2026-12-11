@@ -1716,16 +1716,24 @@ async function completeVideoUpload(env,id){
       if(Number(active?.count||0)>0)return json({ok:false,error:"upload_part_in_progress",message:"Wait for active part uploads before completing."},409);
     }
     s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
+    if(s?.upload_state==="completed")return await completeVideoUpload(env,id);
   }
   if(!s||!(s.upload_state==="completing"||(s.upload_state==="recovery_required"&&s.recovery_action==="complete")))return json({ok:false,error:"upload_not_completable",status:s?.upload_state||"unknown"},409);
   if(s.operation_token!==operationToken){
     const acquired=await acquireUploadSessionOperation(env,id,operationToken,"complete");
-    if(!acquired)return json({ok:false,error:"upload_operation_in_progress",status:s.upload_state,message:"Another completion request is already active. Check upload status and retry."},409);
+    if(!acquired){
+      const latest=await env.DB.prepare("SELECT upload_state FROM social_upload_sessions WHERE id=?").bind(id).first();
+      if(latest?.upload_state==="completed")return await completeVideoUpload(env,id);
+      return json({ok:false,error:"upload_operation_in_progress",status:latest?.upload_state||s.upload_state,message:"Another completion request is already active. Check upload status and retry."},409);
+    }
     s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
   }
   if(s?.operation_token!==operationToken)return json({ok:false,error:"upload_operation_lock_lost",status:s?.upload_state||"unknown"},409);
   const active=await env.DB.prepare("SELECT COUNT(*) AS count FROM social_upload_part_claims WHERE session_id=? AND active_token IS NOT NULL").bind(id).first();
-  if(Number(active?.count||0)>0)return json({ok:false,error:"upload_part_in_progress"},409);
+  if(Number(active?.count||0)>0){
+    await env.DB.prepare("UPDATE social_upload_sessions SET operation_token=NULL,operation_since=NULL WHERE id=? AND operation_token=?").bind(id,operationToken).run();
+    return json({ok:false,error:"upload_part_in_progress"},409);
+  }
 
   const q=await env.DB.prepare("SELECT part_number,etag,byte_size FROM social_upload_parts WHERE session_id=? ORDER BY part_number").bind(id).all();
   const checked=validateUploadParts(q.results||[],s);
@@ -1786,15 +1794,23 @@ async function abortVideoUpload(env,id){
       s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
     }else s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
   }
+  if(s?.upload_state==="aborted")return json({ok:true,aborted:false,status:"aborted"});
   if(!s||!(s.upload_state==="aborting"||(s.upload_state==="recovery_required"&&s.recovery_action==="abort")))return json({ok:false,error:"upload_not_abortable",status:s?.upload_state||"unknown"},409);
   if(s.operation_token!==operationToken){
     const acquired=await acquireUploadSessionOperation(env,id,operationToken,"abort");
-    if(!acquired)return json({ok:false,error:"upload_operation_in_progress",status:s.upload_state,message:"Another abort request is already active. Check upload status and retry."},409);
+    if(!acquired){
+      const latest=await env.DB.prepare("SELECT upload_state FROM social_upload_sessions WHERE id=?").bind(id).first();
+      if(latest?.upload_state==="aborted")return json({ok:true,aborted:false,status:"aborted"});
+      return json({ok:false,error:"upload_operation_in_progress",status:latest?.upload_state||s.upload_state,message:"Another abort request is already active. Check upload status and retry."},409);
+    }
     s=await env.DB.prepare("SELECT * FROM social_upload_sessions WHERE id=?").bind(id).first();
   }
   if(s?.operation_token!==operationToken)return json({ok:false,error:"upload_operation_lock_lost",status:s?.upload_state||"unknown"},409);
   const active=await env.DB.prepare("SELECT COUNT(*) AS count FROM social_upload_part_claims WHERE session_id=? AND active_token IS NOT NULL").bind(id).first();
-  if(Number(active?.count||0)>0)return json({ok:false,error:"upload_part_in_progress"},409);
+  if(Number(active?.count||0)>0){
+    await env.DB.prepare("UPDATE social_upload_sessions SET operation_token=NULL,operation_since=NULL WHERE id=? AND operation_token=?").bind(id,operationToken).run();
+    return json({ok:false,error:"upload_part_in_progress"},409);
+  }
 
   try{await env.MEDIA.resumeMultipartUpload(s.r2_key,s.upload_id).abort()}
   catch(error){
