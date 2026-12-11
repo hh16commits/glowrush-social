@@ -144,5 +144,5 @@ Do not copy Production credentials or tokens into Staging. Never apply `db/stagi
 - Source: main commit `1ccabce9dd769fffb2f8c424eec407e9464031a5631e6ec50e2b43094ca2bcc8`.
 - Bindings remain isolated to Staging D1, Staging R2, AI, `DEPLOYMENT_ENV=staging` and Staging `PUBLIC_ORIGIN`; the every-minute Cron and observability remain enabled.
 - No Staging secrets are configured. Public liveness is now minimal; detailed integration health is protected by the admin gate.
-- Browser Rendering was rate-limited during the immediate post-deployment check. The next CI Staging smoke is the post-deployment HTTP verification gate.
+- Cloudflare Observability confirms v14 served `/` and `/health` with HTTP 200; `/admin/health` and `/admin/session` returned the expected fail-closed HTTP 503. Cron events on v14 completed with outcome `ok`. CI run #736 preceded the deployment.
 - Production remains at Worker version #43; no Production changes were made.
