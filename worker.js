@@ -2872,43 +2872,11 @@ export default {
       if (request.method === "GET" && url.pathname === "/") { const html = DASHBOARD_HTML.replace("</head>", '<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#d94387"><link rel="icon" href="/icon.svg" type="image/svg+xml"></head>').replace("</body>", '<script>(function(){if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(function(){});}var promptEvent=null;var slot=document.querySelector(".install-slot");window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();promptEvent=e;if(!slot)return;var b=document.createElement("button");b.type="button";b.className="btn secondary";b.textContent="Установить";b.setAttribute("aria-label","Установить GlowRush Social");b.onclick=async function(){if(!promptEvent)return;var pending=promptEvent;promptEvent=null;try{await pending.prompt();await pending.userChoice;}catch(error){}finally{b.remove();}};slot.appendChild(b);});})();</script></body>'); return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}}); }
 
       if (request.method === "GET" && url.pathname === "/health") {
-        const accountId=resolveInstagramAccountId(env);
-        const base = {
+        return json({
+          ok: true,
           service: "glowrush-social",
-          stage: env.DEPLOYMENT_ENV || "production",
-          database: Boolean(env.DB),
-          mediaStorage: Boolean(env.MEDIA),
-          instagramAccountConfigured:Boolean(accountId),
-          metaSystemUserTokenConfigured: Boolean(env.META_SYSTEM_USER_ACCESS_TOKEN),
-          metaApiVersion: META_API_VERSION,
-          adminTokenConfigured: Boolean(env.SOCIAL_ADMIN_API_KEY || env.SOCIAL_ADMIN_TOKEN)
-        };
-        if(!accountId)return json({ok:false,...base,instagram:{verified:false,error:"staging_test_account_id_missing"}},503);
-        if (!env.META_SYSTEM_USER_ACCESS_TOKEN) {
-          return json({ ok:false, ...base, instagram:{verified:false,error:"meta_token_missing"} }, 503);
-        }
-        try {
-          const profile = await graphGet("/" + accountId + "?fields=id,username", env.META_SYSTEM_USER_ACCESS_TOKEN);
-          const limit = await graphGet("/" + accountId + "/content_publishing_limit", env.META_SYSTEM_USER_ACCESS_TOKEN);
-          return json({
-            ok: true,
-            ...base,
-            instagram: {
-              verified: String(profile.id) === accountId,
-              account: { id: String(profile.id), username: profile.username || null },
-              publishing: { endpointAccessible: true, data: Array.isArray(limit.data) ? limit.data : [] }
-            }
-          });
-        } catch (error) {
-          return json({
-            ok:false, ...base,
-            instagram:{
-              verified:false,
-              error:error instanceof Error ? error.message : "Meta verification failed",
-              ...(error && typeof error==="object" && error.metaError ? {metaError:error.metaError} : {})
-            }
-          }, 502);
-        }
+          stage: env.DEPLOYMENT_ENV || "production"
+        });
       }
 
       if (url.pathname.startsWith("/admin/")) {
@@ -2917,6 +2885,44 @@ export default {
         const permissionDenied=authorizeAdminRoute(request,url);
         if(permissionDenied)return permissionDenied;
 
+        if(request.method==="GET"&&url.pathname==="/admin/health") {
+          const accountId=resolveInstagramAccountId(env);
+          const base = {
+            service: "glowrush-social",
+            stage: env.DEPLOYMENT_ENV || "production",
+            database: Boolean(env.DB),
+            mediaStorage: Boolean(env.MEDIA),
+            instagramAccountConfigured:Boolean(accountId),
+            metaSystemUserTokenConfigured: Boolean(env.META_SYSTEM_USER_ACCESS_TOKEN),
+            metaApiVersion: META_API_VERSION
+          };
+          if(!accountId)return json({ok:false,...base,instagram:{verified:false,error:"staging_test_account_id_missing"}},503);
+          if (!env.META_SYSTEM_USER_ACCESS_TOKEN) {
+            return json({ ok:false, ...base, instagram:{verified:false,error:"meta_token_missing"} }, 503);
+          }
+          try {
+            const profile = await graphGet("/" + accountId + "?fields=id,username", env.META_SYSTEM_USER_ACCESS_TOKEN);
+            const limit = await graphGet("/" + accountId + "/content_publishing_limit", env.META_SYSTEM_USER_ACCESS_TOKEN);
+            return json({
+              ok: true,
+              ...base,
+              instagram: {
+                verified: String(profile.id) === accountId,
+                account: { id: String(profile.id), username: profile.username || null },
+                publishing: { endpointAccessible: true, data: Array.isArray(limit.data) ? limit.data : [] }
+              }
+            });
+          } catch (error) {
+            return json({
+              ok:false, ...base,
+              instagram:{
+                verified:false,
+                error:error instanceof Error ? error.message : "Meta verification failed",
+                ...(error && typeof error==="object" && error.metaError ? {metaError:error.metaError} : {})
+              }
+            }, 502);
+          }
+        }
         if(request.method==="GET"&&url.pathname==="/admin/session")return json({ok:true,user:adminContext(request)});
         if(request.method==="GET"&&url.pathname==="/admin/team")return await listTeamMembers(env);
         if(request.method==="POST"&&url.pathname==="/admin/team")return await createTeamMember(request,env);
