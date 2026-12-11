@@ -302,16 +302,29 @@ test("only one concurrent session operation can own complete or abort lease",asy
   const helper=extractFunction(worker,"async function acquireUploadSessionOperation");
   const sandbox={};new vm.Script(helper).runInNewContext(sandbox);
   const session={id:"upload-1",upload_state:"completing",recovery_action:"complete",operation_token:null,operation_since:null};
-  const env={DB:{prepare(sql){return{bind(...args){return{run:async()=>{
-    assert.ok(sql.includes("operation_token=?"));
-    const [token,id,state,action,recoveryAction]=args;
-    const stateMatches=session.upload_state===state&&session.recovery_action===action;
-    const recoveryMatches=session.upload_state==="recovery_required"&&session.recovery_action===recoveryAction;
-    if(session.id===id&&(stateMatches||recoveryMatches)&&session.operation_token===null){
-      session.operation_token=token;session.operation_since="now";return{meta:{changes:1}};
+  const env={
+    DB:{
+      prepare(sql){
+        return {
+          bind(...args){
+            return {
+              run:async()=>{
+                assert.ok(sql.includes("operation_token=?"));
+                const [token,id,state,action,recoveryAction]=args;
+                const stateMatches=session.upload_state===state&&session.recovery_action===action;
+                const recoveryMatches=session.upload_state==="recovery_required"&&session.recovery_action===recoveryAction;
+                if(session.id===id&&(stateMatches||recoveryMatches)&&session.operation_token===null){
+                  session.operation_token=token;session.operation_since="now";
+                  return {meta:{changes:1}};
+                }
+                return {meta:{changes:0}};
+              }
+            };
+          }
+        };
+      }
     }
-    return{meta:{changes:0}};
-  }}}}}};
+  };
   const complete=await Promise.all([
     sandbox.acquireUploadSessionOperation(env,"upload-1","complete-a","complete"),
     sandbox.acquireUploadSessionOperation(env,"upload-1","complete-b","complete")
