@@ -63,8 +63,10 @@ test("completion, abort and cleanup are guarded by explicit session states",()=>
   const complete=extractFunction(worker,"async function completeVideoUpload");
   const abort=extractFunction(worker,"async function abortVideoUpload");
   const cleanup=extractFunction(worker,"async function cleanupStaleUploads");
+  const finalize=extractFunction(worker,"async function finalizeVideoUpload");
   assert.ok(complete.includes("upload_state='completing'"));
-  assert.ok(complete.includes("upload_state IN ('completing','recovery_required')"));
+  assert.ok(finalize.includes("upload_state IN ('completing','recovery_required')"));
+  assert.ok(finalize.includes("AND operation_token=?"));
   assert.ok(abort.includes("upload_state='aborting'"));
   assert.ok(abort.includes("upload_completion_in_progress"));
   assert.ok(cleanup.includes("upload_state='uploading'"));
@@ -117,6 +119,7 @@ test("stale cleanup does not abort a session while a recent part operation is ac
 test("upload status includes the number of active part operations",()=>{
   const status=extractFunction(worker,"async function getVideoUploadStatus");
   assert.ok(status.includes("activePartOperations"));
+  assert.ok(status.includes("activeOperation"));
   assert.ok(status.includes("active_token IS NOT NULL"));
 });
 
