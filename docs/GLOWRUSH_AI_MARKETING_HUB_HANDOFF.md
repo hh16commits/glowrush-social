@@ -130,27 +130,50 @@ Documentation files in the branch:
 
 Do not assume PR #34 has been merged. Check its live state.
 
-## 7. Exact next task — do not restart Stage 0
+## 7. Current execution state — Shop PR A is open
 
-**Stage 0 audit is complete for the accessible source snapshots. Do not ask the owner to reselect A/B/C or repeat decisions D1–D4.**
+**Stage 0 audit is complete.** Do not ask the owner to reselect A/B/C or repeat decisions D1–D4.
 
-Next execution sequence:
+### Shop PR A — Finance advisory-lock fix
 
-1. Refresh current main + latest CI in both `glowrush-app` and `glowrush-social`.
-2. Start with an isolated Shop CI hardening PR: fix the void-returning Finance advisory-lock call safely, add focused regression coverage and rerun the full PostgreSQL integration suite, TypeScript and Cloudflare build.
-3. After Shop CI is green, design first-party attribution capture (first touch + last non-direct) in the shop. Inspect privacy/consent behavior and define the attribution window; old orders without evidence remain unknown.
-4. Design a dedicated GET-only read-only Shop export/event API with separate rotatable machine credentials and a strict PII-free field whitelist. Export must include Order/Delivery/Payment/Refund/Finance events and reliable cursor semantics.
-5. Then implement the Social Worker connector, idempotent sync and redacted D1 commerce facts.
-6. Then implement deterministic sales-first analytics; AI explanations/Strategist must sit on top of verified numbers, not calculate source-of-truth totals themselves.
+- Repository: `hh16commits/glowrush-app` (private).
+- PR: [#17 — fix: preserve Finance advisory locks with Prisma raw queries](https://github.com/hh16commits/glowrush-app/pull/17)
+- Branch: `fix/finance-advisory-lock-prisma-void`.
+- Current PR HEAD at the latest handoff update: `31dde1baf24cbbf4e35baf1fa7e332df6c1c073a`.
+- Files: `src/server/services/finance.service.ts`, `tests/integration.test.ts`.
+- No schema migration.
 
-Before each PR:
-- inspect current source again;
-- verify the schema/migrations and test harness;
-- work in a dedicated feature branch;
-- run tests and CI;
-- do not combine unrelated Shop stabilization and Marketing API work.
+Implementation:
+- Added `lockFinanceKey()`, which keeps transaction-scoped `pg_advisory_xact_lock(hashtext(...))` in a subquery and projects a scalar integer. This prevents Prisma from attempting to decode a PostgreSQL `void` result.
+- Reused it for both default sales and historical suspense-account locks.
+- Preserved lock keys, transaction scope and account/receipt/refund business rules.
+- Added a race test for concurrent payment confirmations creating exactly one active default sales account.
+- Added a race/idempotency test for concurrent historical refunds creating one suspense account and recording each receipt/refund exactly once.
 
-No question is needed to continue the Stage 0 findings. Ask the owner only if a new, unavoidable product decision remains after evidence and a recommended default have been presented.
+### Exact CI state — do not assume green
+
+Two GitHub Actions runs are associated with PR #17:
+
+1. [Run #48933707061](https://github.com/hh16commits/glowrush-app/actions/runs/48933707061) checks intermediate commit `9304cd2be36ecd044f8d89cb7a2755adec92973e`. At the last check it had completed dependency installation and test-database migrations and was running `npm test`.
+2. [Run #48933797241](https://github.com/hh16commits/glowrush-app/actions/runs/48933797241) checks the current PR HEAD `31dde1baf24cbbf4e35baf1fa7e332df6c1c073a`, including the strengthened concurrent historical-refund test. At the last check it was pending because the workflow serializes access to its shared dedicated test database.
+
+**Neither run was green at the last status check.** Re-fetch live PR HEAD and CI state before acting. Do not merge PR #17 until the run for the exact current HEAD passes:
+- real PostgreSQL integration tests;
+- customer-auth HTTP tests;
+- TypeScript;
+- Cloudflare build.
+
+If a run fails, inspect its job logs and fix the root cause on the same feature branch, then rerun CI. Do not close or replace the PR just because the first run checks an older intermediate commit. Keep the PR open for review; no automatic merge.
+
+### Next stage after PR A passes
+
+1. Review PR #17's final diff and all checks; obtain the normal merge/release decision.
+2. Prepare Shop PR B for first-party attribution capture: first touch and last non-direct, direct revisit handling, signed/minimized context, expiry/retention and checkout retry.
+3. **Privacy prerequisite:** no cookie-consent manager or marketing-consent banner was found in the Shop source. Existing `gr_staff` and `gr_customer` cookies are authentication-only; do not repurpose them. The legal page is explicitly draft and README says legal pages need lawyer review. Read Stage 0 Audit section 5.4 before deciding tracking persistence/consent.
+4. Then Shop PR C: dedicated GET-only, PII-minimized order/payment/refund/Finance export with reliable cursor semantics.
+5. Only after Shop API is accepted, create the Social connector, then deterministic sales analytics, then AI Analytics/Strategist.
+
+Do not restart discovery. Ask the owner only if a genuinely new, unavoidable business/privacy decision remains after source review and a recommended safe default have been presented.
 
 ## 8. Absolute safety boundaries
 
@@ -167,23 +190,26 @@ No question is needed to continue the Stage 0 findings. Ask the owner only if a 
 ## 9. Ready-to-use message for the next chat
 
 ```text
-Продолжаем GlowRush AI Marketing Hub.
+Продолжаем GlowRush AI Marketing Hub. Не начинай с нуля.
 
-Репозитории:
-- Social: hh16commits/glowrush-social
-- Shop: hh16commits/glowrush-app (private)
-
-Сначала прочитай:
+Прочитай:
 1) docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md
 2) docs/GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md
 3) docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md
 4) docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md
 5) docs/GLOWRUSH_AI_MARKETING_HUB_PLAN.md
 
-Не начинай discovery заново и не переспрашивай решения D1–D4.
-Stage 0 уже выполнен: в Shop есть сущности заказов/оплат/частичных возвратов/Finance ledger, но нет M2M read-only export API и нет UTM/first/last touch capture. Social подключён только к публичному каталогу.
+Stage 0 завершён. Сейчас уже открыт Shop PR #17:
+https://github.com/hh16commits/glowrush-app/pull/17
 
-Сначала проверь актуальные main и CI в обоих репозиториях. Затем начни отдельную техническую задачу в hh16commits/glowrush-app: исправить CI failure в lockDefaultSalesCurrency(), где pg_advisory_xact_lock() возвращает void, а код читает его через Prisma $queryRaw. Ничего не меняй в Production. После зелёных integration tests проектируй отдельные Shop PR для UTM attribution и read-only export API; только потом подключай Social.
+Проверь актуальный PR HEAD и CI:
+- Run #48933707061 проверяет промежуточный commit;
+- Run #48933797241 проверяет последний HEAD с конкурентным тестом исторических возвратов.
+Не считай работу готовой, пока CI последнего HEAD не пройдёт PostgreSQL tests, auth HTTP tests, TypeScript и Cloudflare build.
 
-Не публикуй ничего в Instagram, не меняй расписания/медиа, заказы, цены, скидки или остатки.
+Если CI падает — изучи логи, исправь root cause в той же ветке и повтори проверки. Не вливай автоматически в main.
+
+После зелёного PR A переходи к Shop PR B: first-touch / last non-direct attribution. Перед кодированием учитывай, что consent manager отсутствует, auth cookies нельзя переиспользовать для маркетинга, а legal policy pages пока draft. Затем PR C — отдельный PII-free read-only export API. Только после него подключай Social.
+
+Не меняй Production/Preview, не запускай миграции и не публикуй в Instagram без отдельного разрешения.
 ```
