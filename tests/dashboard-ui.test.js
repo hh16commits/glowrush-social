@@ -145,3 +145,16 @@ test("dashboard avoids global container-query collapse and keeps compact screens
   assert.match(DASHBOARD_HTML, /@media\s*\(min-width:\s*761px\)\s+and\s*\(max-width:\s*900px\)/);
   assert.ok(DASHBOARD_HTML.includes(".stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats .stat:last-child{grid-column:1/-1}"));
 });
+
+test("desktop dashboard keeps readable controls and a properly sized Instagram preview", () => {
+  assert.ok(DASHBOARD_HTML.includes(".nav button{min-height:44px;padding:10px 12px;border-radius:11px;font-size:13px"));
+  assert.ok(DASHBOARD_HTML.includes(".field{min-height:44px;border-color:#e4dce5;border-radius:10px;font-size:13px}"));
+  assert.ok(DASHBOARD_HTML.includes(".insta{width:100%;max-width:420px;border-radius:15px"));
+  assert.match(DASHBOARD_HTML, /@media\(min-width:761px\)\{[\s\S]*?\.media-grid\{grid-template-columns:repeat\(auto-fill,minmax\(240px,1fr\)\)/);
+});
+
+test("phone-specific dashboard grids remain independent from desktop module sizing", () => {
+  assert.match(DASHBOARD_HTML, /@media\(max-width:760px\)[\s\S]*?\.layout\{grid-template-columns:minmax\(0,1fr\)!important\}/);
+  assert.match(DASHBOARD_HTML, /@media\(max-width:420px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
+  assert.match(DASHBOARD_HTML, /@media\(min-width:761px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(auto-fill,minmax\(240px,1fr\)\)/);
+});
