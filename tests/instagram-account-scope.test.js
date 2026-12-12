@@ -42,7 +42,7 @@ test("Staging Worker keeps isolated bindings, explicit environment guard and Cro
 test("Instagram cleanup capability is read-only and requires the Facebook Login delete permission", () => {
   assert.match(worker, /async function getInstagramCleanupStatus\(request,env\)/);
   assert.match(worker, /graphGet\("\/me\/permissions",env\.META_SYSTEM_USER_ACCESS_TOKEN\)/);
-  assert.match(worker, /permission:"instagram_manage_contents"/);
+  assert.match(worker, /item\?\.permission==="instagram_manage_contents"/);
   assert.match(worker, /permissionReady:permissionStatus==="granted"/);
   assert.match(worker, /connectionMode:"facebook_login"/);
   assert.match(worker, /url\.pathname==="\/admin\/instagram\/cleanup\/status"/);
