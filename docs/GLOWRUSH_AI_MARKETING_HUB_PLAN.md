@@ -234,9 +234,9 @@ Brand Intelligence — потенциальный фундамент систе�
 - **D4 — Attribution:** UTM, first touch, last non-direct и promo codes. Основной каналовый отчёт — last non-direct при наличии подтверждённых данных; first touch и промокоды показываются отдельно; неизвестный источник не приписывается Instagram; один заказ учитывается один раз.
 
 Новые документы являются текущей основой:
-- \`docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md\` — архитектура и data flows;
-- \`docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md\` — приоритеты, этапы и Definition of Done;
-- \`docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md\` — точка продолжения следующего чата.
+- `docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md` — архитектура и data flows;
+- `docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md` — приоритеты, этапы и Definition of Done;
+- `docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md` — точка продолжения следующего чата.
 
 При расхождении формулировок ниже следует использовать эти новые документы и подтверждённые решения D1–D4.
 
@@ -316,18 +316,18 @@ Brand Intelligence — потенциальный фундамент систе�
 
 ## 11. Новая точка продолжения в следующем чате
 
-**Обязательная точка входа:** \`docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md\`.
+**Обязательная точка входа:** `docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md`.
 
 Новый чат должен прочитать в следующем порядке:
-1. \`docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md\`;
-2. \`docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md\`;
-3. \`docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md\`;
+1. `docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md`;
+2. `docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md`;
+3. `docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md`;
 4. этот discovery-документ — как историю исходного исследования.
 
 Не начинать заново с вопросов A/B/C и не переспрашивать решения D1–D4.
 
-**Следующий технический шаг:** Stage 0 — проверить актуальный \`main\`, код Social, D1/Staging migrations и найти фактический read-only orders/refunds/UTM API contract в GlowRush e-commerce. Не придумывать endpoints. До завершения Stage 0 не начинать реализацию функций Hub.
+**Следующий технический шаг:** Stage 0 — проверить актуальный `main`, код Social, D1/Staging migrations и найти фактический read-only orders/refunds/UTM API contract в GlowRush e-commerce. Не придумывать endpoints. До завершения Stage 0 не начинать реализацию функций Hub.
 
 Границы безопасности: никаких Production deploy/migrations, чтения/изменения секретов, реальных публикаций Instagram, изменений расписания/медиа, заказов, цен, скидок или остатков без отдельного явного разрешения.
 
-См. готовую команду для нового чата в \`docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md\`.
+См. готовую команду для нового чата в `docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md`.
