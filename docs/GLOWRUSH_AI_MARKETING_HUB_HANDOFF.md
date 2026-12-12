@@ -387,3 +387,38 @@ Therefore:
 ### Exact next step
 
 Finish the authenticated Staging acceptance above. Only after that should a separate Production rollout be prepared and explicitly approved. Do not skip Staging acceptance or copy Production credentials into Staging.
+
+
+---
+
+## 14. Brand Intelligence route-level and post-deployment Staging smoke — refreshed 2026-12-12
+
+This update supersedes the earlier note that no post-v19 HTTP smoke had been observed.
+
+### Additional route-level tests
+
+- PR [#53 — Brand Intelligence Worker auth and role routes](https://github.com/hh16commits/glowrush-social/pull/53) is merged.
+- Current main: 2d35a3bbee0e8adc8b0cf171f873953b326fc3abd34dccdc00e57a9beb7364e1.
+- The new tests call the real default Worker fetch handler (not a source-text assertion):
+  - Owner bearer key can read the Brand Intelligence D1 response shape.
+  - Missing Staging admin secret fails closed with 503.
+  - An editor with a team key can read Brand Intelligence but receives 403 on profile write.
+- PR CI run #48986388848 passed 232/232 tests and npm run check.
+- Post-merge main CI run #48986452835 passed npm run check, 232/232 tests and Staging smoke.
+
+### What the post-merge Staging smoke exercised
+
+The Staging smoke script ran after version #19 deployment and completed successfully. It made real HTTP requests to the configured Staging URL:
+- GET / — HTTP 200 and HTML containing GlowRush Social.
+- GET /health — JSON response identifying the service and Staging environment; current minimal-health contract is checked for absence of private integration fields.
+- GET /admin/health and GET /admin/session — both must fail closed with 401 or 503; unauthenticated access is not granted.
+
+This confirms public liveness and unauthenticated admin safety after version #19. It does not prove authenticated Brand Profile CRUD or live Workers AI inference.
+
+### Remaining acceptance item
+
+- Staging has no dedicated SOCIAL_ADMIN_API_KEY configured. This is deliberate; no Production key or Meta token is copied.
+- To test owner/admin profile draft/publish, fact CRUD, editor/viewer RBAC against deployed D1, and one non-publishing AI Caption/Ideas request, configure a dedicated Staging-only admin key through Cloudflare's secret-management process.
+- The test fixture route-level suite provides automated coverage until then. Do not weaken the admin guard or expose a temporary unauthenticated path.
+
+Production Worker remains #57; no Production migration, deployment or secret change has occurred.
