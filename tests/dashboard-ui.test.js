@@ -212,3 +212,11 @@ test("tablet sidebar stays inside its grid track instead of overlapping the work
   assert.ok(shellCss.slice(tabletStart).includes(".app{grid-template-columns:220px minmax(0,1fr)}"));
   assert.ok(shellCss.includes("@media(max-width:760px){.app{display:block!important"));
 });
+
+test("compact layouts stack Instagram preview above its helper copy", () => {
+  const marker = "/* Keep Instagram preview readable when the workspace column is compact. */";
+  const compactPreviewStart = DASHBOARD_HTML.lastIndexOf(marker);
+  assert.ok(compactPreviewStart > DASHBOARD_HTML.lastIndexOf("/* Final dark-theme contrast pass:"));
+  const compactPreviewCss = DASHBOARD_HTML.slice(compactPreviewStart);
+  assert.match(compactPreviewCss, /@media\(max-width:1200px\)\{\.previewbody\{flex-direction:column;align-items:center\}\.insta\{width:100%;flex:0 1 auto\}\.previewhint\{width:100%;max-width:420px\}\}/);
+});
