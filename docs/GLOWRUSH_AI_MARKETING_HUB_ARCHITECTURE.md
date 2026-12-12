@@ -782,7 +782,7 @@ Do not claim an AI recommendation caused a sales increase without experiment, ho
 
 ## 17. Stage 0 audit findings — verified 2026-12-12
 
-The cross-repository source audit is recorded in [GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md](GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md). It inspected Social \`main\` at \`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e\` and the private shop repository \`hh16commits/glowrush-app\` at \`db28af996e962e917b7a947519856a2dd2b7b861\`.
+The cross-repository source audit is recorded in [GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md](GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md). It inspected Social `main` at `3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e` and the private shop repository `hh16commits/glowrush-app` at `db28af996e962e917b7a947519856a2dd2b7b861`.
 
 ### 17.1 Confirmed shop source
 
@@ -806,7 +806,7 @@ Therefore the commerce API and first-party attribution capture are dependencies 
 
 ### 17.3 Revenue contract refinement
 
-The shop records \`SALE_RECEIPT\` when a payment is verified (before delivery) and \`SALE_REFUND\` only when a money refund is confirmed. Delivery has its own \`deliveredAt\` signal. Full refunds use a Finance event reference \`order-full-<orderId>\` and are not represented by the partial-refund \`Refund\` table.
+The shop records `SALE_RECEIPT` when a payment is verified (before delivery) and `SALE_REFUND` only when a money refund is confirmed. Delivery has its own `deliveredAt` signal. Full refunds use a Finance event reference `order-full-<orderId>` and are not represented by the partial-refund `Refund` table.
 
 The reporting model must keep separate:
 - fulfilled-order count from delivery evidence;
@@ -814,7 +814,7 @@ The reporting model must keep separate:
 - merchandise sales and delivery fee;
 - partial/full refunds and their effect on current status.
 
-The order total includes delivery fee. Partial refund math applies to discounted goods lines and excludes delivery; a full payment refund may include delivery. \`discountAmount\` already contains the combined discount, while \`loyaltyDiscountAmount\` is a breakdown and must not be subtracted a second time.
+The order total includes delivery fee. Partial refund math applies to discounted goods lines and excludes delivery; a full payment refund may include delivery. `discountAmount` already contains the combined discount, while `loyaltyDiscountAmount` is a breakdown and must not be subtracted a second time.
 
 ### 17.4 Attribution is a forward-looking dependency
 
@@ -822,7 +822,7 @@ Historical orders without persisted attribution remain unknown. Implement first-
 
 ### 17.5 Shop CI quality gate
 
-The latest inspected Shop main CI run (#185, 2026-12-06) failed in the integration test step: 68 passed, 16 failed and 1 skipped. Repeated errors trace to the Finance advisory-lock function executing a void-returning PostgreSQL advisory lock through Prisma \`$queryRaw\`. TypeScript and Cloudflare build steps were skipped after the test failure.
+The latest inspected Shop main CI run (#185, 2026-12-06) failed in the integration test step: 68 passed, 16 failed and 1 skipped. Repeated errors trace to the Finance advisory-lock function executing a void-returning PostgreSQL advisory lock through Prisma `$queryRaw`. TypeScript and Cloudflare build steps were skipped after the test failure.
 
 This requires a small independent Shop fix and passing integration/CI verification before relying on the payment/refund lifecycle for the export API. The CI result is not proof that Production runtime is failing; it is a verified failure in the inspected pipeline.
 
