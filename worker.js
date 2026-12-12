@@ -974,10 +974,9 @@ async function getInstagramGrid(env){
   const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
   if(!token)return json({ok:false,error:"meta_token_missing",message:"Не настроен META_SYSTEM_USER_ACCESS_TOKEN."},503);
   const channel=await env.DB.prepare(
-    "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' ORDER BY created_at ASC LIMIT 1"
-  ).first();
-  if(!channel?.external_account_id)return json({ok:false,error:"instagram_channel_not_connected",message:"Сначала подключите Instagram-аккаунт."},409);
-  if(String(channel.external_account_id)!==accountId)return json({ok:false,error:"instagram_channel_account_mismatch"},409);
+    "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
+  ).bind(accountId).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected",message:"Сначала подключите настроенный Instagram-аккаунт."},409);
 
   const local=await env.DB.prepare(
     "SELECT p.id,p.caption,p.post_type,p.status,p.scheduled_at,p.created_at,"+
@@ -1107,18 +1106,24 @@ async function reorderInstagramGrid(request,env){
   try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
   const normalized=normalizeGridReorderInput(input);
   if(!normalized.ok)return json({ok:false,error:normalized.error},400);
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"staging_test_account_id_missing"},503);
+  const channel=await env.DB.prepare(
+    "SELECT id FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
+  ).bind(accountId).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected",message:"Сначала подключите настроенный Instagram-аккаунт."},409);
   const rows=await env.DB.prepare(
     "SELECT p.id,p.status,p.approval_status,p.scheduled_at,"+
     "t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at "+
     "FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id "+
     "JOIN social_channels c ON c.id=t.channel_id "+
-    "WHERE c.platform='instagram' AND c.status='connected' "+
+    "WHERE c.platform='instagram' AND c.status='connected' AND c.id=? "+
     "AND p.status='scheduled' AND p.post_type IN ('image','reel') AND p.scheduled_at IS NOT NULL "+
     "AND COALESCE(p.approval_status,'approved')='approved' "+
     "AND COALESCE(t.status,'pending') IN ('pending','failed') "+
     "AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL "+
     "ORDER BY p.scheduled_at DESC,p.created_at DESC LIMIT 101"
-  ).all();
+  ).bind(channel.id).all();
   if((rows.results||[]).length>100)return json({ok:false,error:"grid_reorder_limit_exceeded",message:"Слишком много запланированных публикаций для одной операции. Обновите очередь и повторите попытку."},409);
   const plan=buildGridReorderPlan(rows.results||[],normalized.postIds,Date.now());
   if(!plan.ok){
@@ -1140,7 +1145,7 @@ async function reorderInstagramGrid(request,env){
       "JOIN social_posts p ON p.id=r.id "+
       "JOIN social_post_targets t ON t.post_id=p.id "+
       "JOIN social_channels c ON c.id=t.channel_id "+
-      "WHERE c.platform='instagram' AND c.status='connected' "+
+      "WHERE c.platform='instagram' AND c.status='connected' AND c.id=? "+
       "AND p.status='scheduled' AND p.post_type IN ('image','reel') AND p.scheduled_at IS NOT NULL "+
       "AND COALESCE(p.approval_status,'approved')='approved' "+
       "AND COALESCE(t.status,'pending') IN ('pending','failed') "+
@@ -1162,7 +1167,7 @@ async function reorderInstagramGrid(request,env){
       "AND COALESCE(approval_status,'approved')='approved' "+
       "AND datetime(scheduled_at)>datetime('now','+1 minute') "+
       "AND (SELECT COUNT(*) FROM eligible)=(SELECT COUNT(*) FROM requested)"
-  ).bind(JSON.stringify(plan.assignments));
+  ).bind(JSON.stringify(plan.assignments),channel.id);
   const result=await statement.run();
   if(Number(result.meta?.changes||0)!==plan.assignments.length){
     return json({ok:false,error:"grid_reorder_conflict",message:"Очередь изменилась во время сохранения. Ни одна публикация не была переставлена; обновите сетку."},409);
