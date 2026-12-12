@@ -69,6 +69,39 @@ The current consolidated law also contains relevant safeguards:
 
 These points make a verifiable choice, purpose/version record, withdrawal process and explicit retention policy important design requirements. This document does **not** conclude that every UTM value or every browser storage mechanism has the same legal classification. If a browser/session identifier is linked to an order or a customer, treat it as potentially identifying personal data until counsel confirms the anonymisation and legal basis.
 
+### Neon and Cloudflare region mapping — refreshed 12 December 2026
+
+A read-only metadata audit through the connected Cloudflare and Neon account tools now identifies the GlowRush Neon project and its branches:
+
+- Neon project: \`glowrush_cloud\`.
+- Project region: \`aws-ap-southeast-1\`.
+- Primary/default branch: \`production\`.
+- Cloudflare Hyperdrive configuration \`glowrush-neon\` resolves to the endpoint on that \`production\` branch.
+- Preview Worker \`glowrush-app-preview\` binds to the separate Cloudflare Hyperdrive configuration \`glowrush-preview-db\`; its endpoint resolves to the \`glowrush-preview\` branch of the same Neon project.
+- Neon documents \`aws-ap-southeast-1\` as AWS Asia Pacific (Singapore). See [Neon region documentation](https://neon.com/docs/introduction/regions) and [how to identify a project's region from its connection endpoint](https://neon.com/docs/faq/check-neon-project-region).
+
+This confirms that the Neon project's branch named \`production\` is in Singapore, and that Preview uses a separate branch. It does **not yet prove that the currently live public Shop deployment is connected to this production branch**:
+
+- Cloudflare metadata for all 14 Worker scripts in the inspected account showed a Hyperdrive binding only on \`glowrush-app-preview\`, pointing to \`glowrush-preview-db\`; no Worker in that account currently showed a binding to \`glowrush-neon\`.
+- The Shop repository's checked-in \`wrangler.jsonc\` is named \`glowrush-app-preview\`; the inspected GitHub deployment workflow deploys only that Preview Worker. No Shop Production deployment workflow was present in the two workflows inspected.
+- The legacy Cloudflare Worker named \`glowrush\` returned no bindings in its current settings metadata.
+
+Therefore the database project's intended production branch and region are identified, but the exact live Shop runtime/connection path still needs confirmation from the actual hosting environment or its deployment configuration. Do not use the Preview configuration as proof of Production wiring and do not read or expose any \`DATABASE_URL\`, Hyperdrive connection string, password or other secret to establish this.
+
+### Adequate-protection country list — important legal update
+
+Cabinet of Ministers Resolution No. **415 dated 29 July 2026**, effective **3 August 2026**, approves the list of foreign states recognised as ensuring an equivalent/adequate level of personal-data protection. The official Lex.uz publication includes the **Republic of Singapore** as item 36 of the list. See [Resolution No. 415](https://www.lex.uz/ru/docs/8371371) and the [published list in the official legal database](https://test.lex.uz/uz/docs/-8369688).
+
+This is material: if the Shop's personal data is in fact stored/processed in the Neon \`production\` branch in Singapore, the country-list route in Article 27¹ is potentially relevant. The earlier generic statement that the region is unknown is now superseded by the Neon branch metadata above.
+
+Do not turn this technical finding into a blanket legal-compliance claim:
+- Article 15 separately defines cross-border transfers and distinguishes destinations with adequate protection from destinations without adequate protection. See [Law No. ЗРУ-547, Article 15](https://lex.uz/ru/docs/4396428).
+- Resolution No. 415 also describes special treatment for automatic transfers through information systems established on the basis of international agreements, and assigns further requirements for transfers to countries outside the list. A private cloud database connection should not be assumed to qualify for every procedural simplification in that Resolution.
+- The operator/controller roles, Neon contractual terms, actual data flows, subprocessors, security measures, retention, transparency and any applicable registration/notice duties still require a local-law review.
+- Article 19 continues to require processing purposes to correspond to those declared at collection; a change of purpose requires consent for the changed purpose. A marketing-attribution purpose is not silently covered by the Shop's current checkout-fulfilment notice. See [the current consolidated law](https://lex.uz/ru/docs/4396428).
+
+**Updated gate:** Singapore is on the adequate-protection list and the Neon production branch is in Singapore, but the live Shop runtime connection and the full Article 15 / Resolution No. 415 treatment of the actual vendor arrangement must be confirmed before enabling new attribution processing. The separate marketing purpose, evidence/withdrawal path and retention policy still need owner approval and counsel review.
+
 ## 4. Proposed first-party attribution contract
 
 The design should be minimal and server-validated.
@@ -120,8 +153,8 @@ The exact cookie/storage mechanism, signing scheme and schema should be selected
 
 | Gate | Required evidence/decision | Current status |
 |---|---|---|
-| Production database location | Identify the actual Production Worker and Hyperdrive configuration/DB region without exposing connection strings | **Unverified** |
-| Cross-border basis | Confirm which Article 27¹ mechanism applies to each processor/hosting region; record contracts/standards evidence | **Unverified — legal review** |
+| Production database location | Identify the actual live Shop runtime/connection path and establish whether it uses the `glowrush_cloud` `production` branch in Singapore | **Neon production branch/region confirmed; live Shop runtime wiring still unverified** |
+| Cross-border basis | Confirm applicability of Singapore's adequate-protection listing, Article 15 / Resolution No. 415 procedures and Neon/vendor contractual safeguards | **Singapore is listed; actual arrangement still requires legal review** |
 | Purpose and notice | Approve a separate, optional marketing-analytics purpose and aligned RU/UZ/EN copy | **Not approved** |
 | Consent proof | Decide how consent version, timestamp, choice and withdrawal are recorded and evidenced | **Not designed/finalised** |
 | Attribution window | Decide first-touch lookback and last-non-direct update/expiry rules | **Open** |
