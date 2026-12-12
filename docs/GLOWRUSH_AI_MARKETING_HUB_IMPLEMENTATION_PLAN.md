@@ -71,8 +71,8 @@ P0/P1/P2 — порядок поставки, а не требование де�
 **Цель:** исключить ошибочную реализацию поверх устаревших предположений.
 
 Работы:
-- проверить актуальный \`main\`, последние PR, CI и текущий diff;
-- перечитать AI routes, \`caption-assistant.js\`, \`growth-workspace.js\`, \`worker.js\`, \`dashboard-ui.js\`;
+- проверить актуальный `main`, последние PR, CI и текущий diff;
+- перечитать AI routes, `caption-assistant.js`, `growth-workspace.js`, `worker.js`, `dashboard-ui.js`;
 - инвентаризировать текущие UI modules, API routes, D1 tables, migrations, roles, approvals и tests;
 - определить, какие existing endpoints/functions можно расширить без дублей;
 - проверить существующие e-commerce product routes и исследовать order/checkout/UTM routes в shop repo;
@@ -377,17 +377,17 @@ The model must never calculate source-of-truth totals from natural language. Use
 
 Use PRs sized around independently testable capabilities. Suggested order:
 
-1. \`docs: finalize AI Marketing Hub product/data contracts\` — Stage 0.
-2. \`feat: add versioned GlowRush Brand Intelligence\` — Stage 1.
-3. \`feat: add read-only GlowRush commerce connector\` — Stage 2.
-4. \`feat: add sales-first commerce analytics\` — Stage 3 foundations.
-5. \`feat: add AI analytics explanations\` — Stage 3 AI.
-6. \`feat: add AI marketing strategy drafts\` — Stage 4 Strategist.
-7. \`feat: link AI campaign briefs to Growth Hub\` — Stage 4 Campaign Manager.
-8. \`feat: expand Content Studio formats\` — Stage 5.
-9. \`feat: add Creative Director storyboard workflows\` — Stage 5.
-10. \`feat: add evidence-based campaign learning\` — Stage 6.
-11. \`test: complete Marketing Hub staging acceptance\` — Stage 7.
+1. `docs: finalize AI Marketing Hub product/data contracts` — Stage 0.
+2. `feat: add versioned GlowRush Brand Intelligence` — Stage 1.
+3. `feat: add read-only GlowRush commerce connector` — Stage 2.
+4. `feat: add sales-first commerce analytics` — Stage 3 foundations.
+5. `feat: add AI analytics explanations` — Stage 3 AI.
+6. `feat: add AI marketing strategy drafts` — Stage 4 Strategist.
+7. `feat: link AI campaign briefs to Growth Hub` — Stage 4 Campaign Manager.
+8. `feat: expand Content Studio formats` — Stage 5.
+9. `feat: add Creative Director storyboard workflows` — Stage 5.
+10. `feat: add evidence-based campaign learning` — Stage 6.
+11. `test: complete Marketing Hub staging acceptance` — Stage 7.
 
 Do not create one giant PR for all stages. Each PR should have a clear scope, tests, migrations if needed, screenshots for UI and a rollback note.
 
@@ -435,7 +435,7 @@ Success is evaluated across comparable periods, with seasonality and traffic cha
 At the next work session:
 1. Read [HANDOFF](GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md) first.
 2. Read [Architecture v1.0](GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md).
-3. Verify live GitHub \`main\` and current code; do not rely on the commit captured in this document.
+3. Verify live GitHub `main` and current code; do not rely on the commit captured in this document.
 4. Start Stage 0 with the repo and shop API audit.
 5. Produce a concrete implemented/partial/missing/unverified matrix and the exact e-commerce API contract.
 6. Do not restart product discovery or ask the owner to choose between Content Studio/Marketing Hub again.
