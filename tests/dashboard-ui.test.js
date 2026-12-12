@@ -136,3 +136,12 @@ test("dashboard groups the workspace and exposes Instagram Trial Reels options",
   assert.match(script,/isTrialReel/);
   assert.match(script,/trialGraduationStrategy/);
 });
+
+test("dashboard avoids global container-query collapse and keeps compact screens readable", () => {
+  assert.doesNotMatch(DASHBOARD_HTML, /\.app\s*\{[^}]*container-type\s*:\s*inline-size/);
+  assert.doesNotMatch(DASHBOARD_HTML, /@container\s+glowrush-app/);
+  assert.doesNotMatch(DASHBOARD_HTML, /@media\s*\(min-width:\s*761px\)\s*and\s*\(max-width:\s*1360px\)/);
+  assert.match(DASHBOARD_HTML, /@media\s*\(min-width:\s*761px\)\s+and\s*\(max-width:\s*1200px\)/);
+  assert.match(DASHBOARD_HTML, /@media\s*\(min-width:\s*761px\)\s+and\s*\(max-width:\s*900px\)/);
+  assert.ok(DASHBOARD_HTML.includes(".stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats .stat:last-child{grid-column:1/-1}"));
+});
