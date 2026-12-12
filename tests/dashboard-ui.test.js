@@ -289,3 +289,11 @@ test("compact mobile layout keeps touch targets at 40px while reducing navigatio
   assert.match(compact, /\.btn\{min-height:40px!important/);
   assert.match(compact, /@media\(max-width:420px\)\{\.brand \.logo\{width:33px!important;height:33px!important\}/);
 });
+
+test("compact typography never drops secondary labels and phone navigation below 10px", () => {
+  const marker = "/* Compact layout pass: reduce excess chrome without shrinking readable text. */";
+  const compact = DASHBOARD_HTML.slice(DASHBOARD_HTML.lastIndexOf(marker));
+  assert.ok(compact.includes(".growth-row-text{font-size:10px;line-height:1.4}"));
+  assert.ok(compact.includes(".connect{min-height:34px!important;padding:7px 9px!important;font-size:10px!important}"));
+  assert.ok(compact.includes(".nav button{min-height:34px!important;padding:6px 8px!important;font-size:10px!important}"));
+});
