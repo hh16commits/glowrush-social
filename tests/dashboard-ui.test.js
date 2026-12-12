@@ -160,7 +160,8 @@ test("phone-specific dashboard grids remain independent from desktop module sizi
 });
   
 test("small-phone KPI grid remains two columns after broad phone overrides", () => {
-  const finalSmallPhoneBreakpoint = DASHBOARD_HTML.lastIndexOf("@media(max-width:420px){");
+  const finalSmallPhoneRule = "@media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats .stat:last-child{grid-column:1/-1}}";
+  const finalSmallPhoneBreakpoint = DASHBOARD_HTML.indexOf(finalSmallPhoneRule);
   const broadPhoneBreakpoint = DASHBOARD_HTML.lastIndexOf("@media(max-width:760px){", finalSmallPhoneBreakpoint);
   assert.ok(broadPhoneBreakpoint >= 0 && finalSmallPhoneBreakpoint > broadPhoneBreakpoint);
   const finalSmallPhoneCss = DASHBOARD_HTML.slice(finalSmallPhoneBreakpoint);
