@@ -298,18 +298,21 @@ test("compact typography never drops secondary labels and phone navigation below
   assert.ok(compact.includes(".nav button{min-height:34px!important;padding:6px 8px!important;font-size:10px!important}"));
 });
 
-test("Instagram Grid checks the dedicated Facebook User Access Token without enabling deletion", () => {
+test("Instagram Grid explains that published-media deletion is unsupported by the official API", () => {
   assert.ok(DASHBOARD_HTML.includes('id="gridCheckCleanup"'));
   assert.ok(DASHBOARD_HTML.includes('id="gridCleanupPermission"'));
-  assert.match(script, /async function checkInstagramCleanupPermission\(\)/);
-  assert.match(script, /api\("\/admin\/instagram\/cleanup\/status",\{headers:headers\(\)\}\)/);
-  assert.match(script, /Facebook User Access Token/);
-  assert.match(script, /System User Token/);
-  assert.match(script, /permissionReady/);
-  assert.match(script, /проверка DELETE для конкретного материала не выполнялась/);
-  assert.match(workerSource, /url\.pathname==="\/admin\/instagram\/cleanup\/status"/);
-  assert.doesNotMatch(script, /\/admin\/instagram\/cleanup\/delete/);
+  assert.ok(script.includes("async function checkInstagramCleanupPermission()"));
+  assert.ok(script.includes('/admin/instagram/cleanup/status'));
+  assert.ok(script.includes("Meta не предоставляет удаление опубликованных материалов через Instagram Graph API"));
+  assert.ok(script.includes("Дополнительный токен или разрешение не помогут"));
+  assert.ok(script.includes("Проверить возможность удаления"));
+  for (const obsolete of ["Facebook User Access Token", "instagram_manage_contents", "META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN"]) {
+    assert.equal(script.includes(obsolete), false, obsolete + " must not appear in the UI");
+  }
+  assert.equal(workerSource.includes("META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN"), false);
+  assert.equal(script.includes("/admin/instagram/cleanup/delete"), false);
 });
+
 
 test("Meta permission-check button is revealed only to connected owners and admins", () => {
   assert.match(script, /\$\("gridCheckCleanup"\)\.hidden=\!\["owner","admin"\]\.includes\(adminRole\)/);

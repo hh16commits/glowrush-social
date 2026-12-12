@@ -39,19 +39,15 @@ test("Staging Worker keeps isolated bindings, explicit environment guard and Cro
   assert.equal(stagingConfig.r2_buckets?.[0]?.bucket_name, "glowrush-social-staging-media");
 });
 
-test("Instagram cleanup capability uses a separate Facebook User Access Token and remains read-only", () => {
-  assert.match(worker, /async function getInstagramCleanupStatus\(request,env\)/);
-  assert.match(worker, /META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN/);
-  assert.match(worker, /graphGet\("\/me\/permissions",token\)/);
-  assert.match(worker, /inspectInstagramCleanupPermissions\(result\.data\)/);
-  assert.match(worker, /permissionReady:accountVerified/);
-  assert.match(worker, /connectionMode:"facebook_login"/);
-  assert.match(worker, /url\.pathname==="\/admin\/instagram\/cleanup\/status"/);
-  assert.match(worker, /!\["owner","admin"\]\.includes\(identity\.role\)/);
+test("Instagram media deletion remains disabled because the official Graph API endpoint does not support it", () => {
+  assert.ok(worker.includes("async function getInstagramCleanupStatus(request,env){"));
+  assert.ok(worker.includes('import { inspectInstagramMediaDeletionCapability } from "./instagram-media-capability.js";'));
   const cleanupStart = worker.indexOf("async function getInstagramCleanupStatus");
   const cleanupEnd = worker.indexOf("async function testTelegram", cleanupStart);
   const cleanupRoute = worker.slice(cleanupStart, cleanupEnd);
-  assert.doesNotMatch(cleanupRoute, /env\.META_SYSTEM_USER_ACCESS_TOKEN/);
-  assert.match(cleanupRoute, /deleteEnabled:false/);
-  assert.doesNotMatch(cleanupRoute, /graphDelete|method:\s*["']DELETE["']/i);
+  assert.ok(cleanupRoute.includes("deleteEnabled:false"));
+  assert.ok(cleanupRoute.includes('if(!["owner","admin"].includes(identity.role))'));
+  for (const forbidden of ["META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN", "META_SYSTEM_USER_ACCESS_TOKEN", "graphGet", "graphDelete"]) {
+    assert.equal(cleanupRoute.includes(forbidden), false, forbidden + " must not be used");
+  }
 });
