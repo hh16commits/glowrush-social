@@ -215,3 +215,36 @@ https://github.com/hh16commits/glowrush-app/pull/17
 
 Не меняй Production/Preview, не запускай миграции и не публикуй в Instagram без отдельного разрешения.
 ```
+
+
+---
+
+## 10. Latest continuation addendum — 2026-12-12 12:xx UTC
+
+This addendum supersedes older release/PR status above where dates or hashes differ.
+
+### Current Social release
+
+- Social main after PR #47: `2ba066aebc68a0ac9d94bec837562027d421d037ac5b4babb5811096cfad6063`.
+- PR #46 scopes local Instagram Grid queue records to the connected Instagram target.
+- PR #47 resolves the Instagram channel by the configured `INSTAGRAM_ACCOUNT_ID` and scopes both Grid reorder reads and the atomic eligibility recheck to that channel.
+- Production Worker #57 is active at 100% traffic from PR #47. No migration was added.
+- Post-merge Social CI run #48974224063 succeeded for `npm run check`, `npm test` and Staging smoke.
+
+### Current Shop source state
+
+- Shop main remains `e20d94645e096d581411aec4d738a60926415e3e`.
+- Shop CI run #48969937608 and Preview Deploy run #48969937561 succeeded. This is not a claim of Shop Production deployment.
+- First-party attribution is still absent from checkout schema and Order.
+- Read `GLOWRUSH_ATTRIBUTION_PRIVACY_GATE.md` before starting Shop PR B. It records the refreshed Shop source inspection and the March 2026 changes to Uzbekistan's Personal Data Law.
+
+### Next action and explicit gates
+
+Do not start attribution persistence until these points are resolved:
+1. Verify the actual Shop Production Worker/Hyperdrive database region and applicable cross-border processing mechanism. Preview Hyperdrive configuration is not evidence of Production region.
+2. Approve the separate, optional marketing-analytics purpose and have RU/UZ/EN policy/consent wording reviewed.
+3. Decide evidence/withdrawal mechanics, attribution window and retention period.
+
+No attribution cookie, browser/session identifier, UTM-to-Order linkage or consent UI is currently implemented. Do not repurpose `gr_staff` or `gr_customer`; they are authentication cookies. Declining optional marketing attribution must never block checkout.
+
+The Shop privacy policy is visibly marked as a legal draft. Do not represent it as approved. No legal conclusion about cookie consent or cross-border transfer is made by the technical audit.
