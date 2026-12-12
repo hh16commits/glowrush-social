@@ -298,22 +298,19 @@ test("compact typography never drops secondary labels and phone navigation below
   assert.ok(compact.includes(".nav button{min-height:34px!important;padding:6px 8px!important;font-size:10px!important}"));
 });
 
-test("Instagram Grid explains that published-media deletion is unsupported by the official API", () => {
-  assert.ok(DASHBOARD_HTML.includes('id="gridCheckCleanup"'));
-  assert.ok(DASHBOARD_HTML.includes('id="gridCleanupPermission"'));
-  assert.ok(script.includes("async function checkInstagramCleanupPermission()"));
-  assert.ok(script.includes('/admin/instagram/cleanup/status'));
-  assert.ok(script.includes("Meta не предоставляет удаление опубликованных материалов через Instagram Graph API"));
-  assert.ok(script.includes("Дополнительный токен или разрешение не помогут"));
-  assert.ok(script.includes("Проверить возможность удаления"));
-  for (const obsolete of ["Facebook User Access Token", "instagram_manage_contents", "META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN"]) {
-    assert.equal(script.includes(obsolete), false, obsolete + " must not appear in the UI");
+test("Instagram Grid exposes explicit, role-gated published-media deletion", () => {
+  assert.equal(DASHBOARD_HTML.includes('id="gridCheckCleanup"'), false);
+  assert.equal(DASHBOARD_HTML.includes('id="gridCleanupPermission"'), false);
+  assert.ok(script.includes("async function deleteInstagramMedia(item,button)"));
+  assert.ok(script.includes("/admin/instagram/media/"));
+  assert.ok(script.includes('method:"DELETE"'));
+  assert.ok(script.includes("JSON.stringify({confirmed:true})"));
+  assert.ok(script.includes("instagram-grid-delete"));
+  assert.ok(script.includes("uiConfirm(description"));
+  assert.ok(script.includes('["owner","admin"].includes(adminRole)'));
+  assert.ok(workerSource.includes("instagramMediaDeleteMatch"));
+  for (const obsolete of ["getInstagramCleanupStatus", "instagram/cleanup/status", "Дополнительный токен или разрешение не помогут"]) {
+    assert.equal(script.includes(obsolete), false, obsolete + " must not remain");
   }
   assert.equal(workerSource.includes("META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN"), false);
-  assert.equal(script.includes("/admin/instagram/cleanup/delete"), false);
-});
-
-
-test("Meta permission-check button is revealed only to connected owners and admins", () => {
-  assert.match(script, /\$\("gridCheckCleanup"\)\.hidden=\!\["owner","admin"\]\.includes\(adminRole\)/);
 });

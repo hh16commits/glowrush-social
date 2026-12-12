@@ -39,15 +39,22 @@ test("Staging Worker keeps isolated bindings, explicit environment guard and Cro
   assert.equal(stagingConfig.r2_buckets?.[0]?.bucket_name, "glowrush-social-staging-media");
 });
 
-test("Instagram media deletion remains disabled because the official Graph API endpoint does not support it", () => {
-  assert.ok(worker.includes("async function getInstagramCleanupStatus(request,env){"));
-  assert.ok(worker.includes('import { inspectInstagramMediaDeletionCapability } from "./instagram-media-capability.js";'));
-  const cleanupStart = worker.indexOf("async function getInstagramCleanupStatus");
-  const cleanupEnd = worker.indexOf("async function testTelegram", cleanupStart);
-  const cleanupRoute = worker.slice(cleanupStart, cleanupEnd);
-  assert.ok(cleanupRoute.includes("deleteEnabled:false"));
-  assert.ok(cleanupRoute.includes('if(!["owner","admin"].includes(identity.role))'));
-  for (const forbidden of ["META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN", "META_SYSTEM_USER_ACCESS_TOKEN", "graphGet", "graphDelete"]) {
-    assert.equal(cleanupRoute.includes(forbidden), false, forbidden + " must not be used");
-  }
+test("Instagram media deletion is owner/admin-only, confirmed and scoped to the connected account", () => {
+  assert.ok(worker.includes('import { isSupportedInstagramMediaType, normalizeInstagramDeleteError } from "./instagram-media-capability.js";'));
+  const deleteStart = worker.indexOf("async function deleteInstagramMedia(request,mediaId,env) {");
+  const deleteEnd = worker.indexOf("async function testTelegram(request,env){", deleteStart);
+  assert.ok(deleteStart >= 0 && deleteEnd > deleteStart, "Instagram delete handler exists");
+  const handler = worker.slice(deleteStart, deleteEnd);
+  assert.ok(handler.includes('if(!["owner","admin"].includes(identity.role))'));
+  assert.ok(handler.includes('input?.confirmed!==true'));
+  assert.ok(handler.includes('resolveInstagramAccountId(env)'));
+  assert.ok(handler.includes('social_channels'));
+  assert.ok(handler.includes('"/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type,timestamp,permalink&limit=100"'));
+  assert.ok(handler.includes('String(item?.id||"")===mediaId'));
+  assert.ok(handler.includes('isSupportedInstagramMediaType(media.media_type)'));
+  assert.ok(handler.includes('graphDelete("/"+encodeURIComponent(mediaId),token)'));
+  assert.ok(handler.includes('recordActivity(env'));
+  assert.equal(handler.includes("env.MEDIA.delete"), false);
+  assert.equal(worker.includes("getInstagramCleanupStatus"), false);
+  assert.ok(worker.includes('request.method==="DELETE"&&instagramMediaDeleteMatch'));
 });
