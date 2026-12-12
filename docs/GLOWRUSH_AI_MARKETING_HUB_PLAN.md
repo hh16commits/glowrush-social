@@ -316,24 +316,24 @@ Brand Intelligence — потенциальный фундамент систе�
 
 ## 11. Новая точка продолжения в следующем чате
 
-**Обязательная точка входа:** \`docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md\`.
+**Обязательная точка входа:** `docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md`.
 
 В ходе Stage 0 также создан фактический cross-repository аудит:
-\`docs/GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md\`.
+`docs/GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md`.
 
 Новый чат должен прочитать:
-1. \`docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md\`;
-2. \`docs/GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md\`;
-3. \`docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md\`;
-4. \`docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md\`;
+1. `docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md`;
+2. `docs/GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md`;
+3. `docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md`;
+4. `docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md`;
 5. этот discovery-документ — как историю исходного исследования.
 
 Не начинать заново с вопросов A/B/C и не переспрашивать решения D1–D4.
 
-**Stage 0 завершён.** Найден приватный репозиторий магазина \`hh16commits/glowrush-app\`; подтверждены модели заказов, оплат, доставки, частичных возвратов и финансового ledger. При этом в проверенном snapshot отсутствуют M2M read-only export API и UTM/first-touch/last non-direct capture. Последний Shop CI run также содержит 16 упавших тестов, связанных с обработкой void-returning PostgreSQL advisory lock через Prisma \`$queryRaw\`.
+**Stage 0 завершён.** Найден приватный репозиторий магазина `hh16commits/glowrush-app`; подтверждены модели заказов, оплат, доставки, частичных возвратов и финансового ledger. При этом в проверенном snapshot отсутствуют M2M read-only export API и UTM/first-touch/last non-direct capture. Последний Shop CI run также содержит 16 упавших тестов, связанных с обработкой void-returning PostgreSQL advisory lock через Prisma `$queryRaw`.
 
-**Следующий шаг:** отдельный технический PR в \`glowrush-app\` для исправления Finance advisory-lock CI failure и повторного прохождения integration tests, TypeScript и Cloudflare build. После этого проектировать Shop attribution и read-only export API, затем Social connector. Подробности, доказательства и порядок PR — в Stage 0 Audit и Handoff.
+**Следующий шаг:** отдельный технический PR в `glowrush-app` для исправления Finance advisory-lock CI failure и повторного прохождения integration tests, TypeScript и Cloudflare build. После этого проектировать Shop attribution и read-only export API, затем Social connector. Подробности, доказательства и порядок PR — в Stage 0 Audit и Handoff.
 
 Границы безопасности: никаких Production deploy/migrations, чтения/изменения секретов, реальных публикаций Instagram, изменений расписания/медиа, заказов, цен, скидок или остатков без отдельного явного разрешения.
 
-См. готовую команду для нового чата в \`docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md\`.
+См. готовую команду для нового чата в `docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md`.
