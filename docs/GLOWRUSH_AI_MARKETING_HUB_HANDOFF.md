@@ -248,3 +248,43 @@ Do not start attribution persistence until these points are resolved:
 No attribution cookie, browser/session identifier, UTM-to-Order linkage or consent UI is currently implemented. Do not repurpose `gr_staff` or `gr_customer`; they are authentication cookies. Declining optional marketing attribution must never block checkout.
 
 The Shop privacy policy is visibly marked as a legal draft. Do not represent it as approved. No legal conclusion about cookie consent or cross-border transfer is made by the technical audit.
+
+
+---
+
+## 11. Neon region and Uzbekistan adequacy-list update — 2026-12-12
+
+This update supersedes the previous statement that the Neon database region was wholly unknown, while retaining the distinction between an identified Neon project branch and the live Shop application's runtime wiring.
+
+### Confirmed from read-only Neon and Cloudflare metadata
+
+- Neon project \`glowrush_cloud\` is in region \`aws-ap-southeast-1\` (AWS Asia Pacific / Singapore).
+- Its primary/default branch is named \`production\`.
+- Hyperdrive configuration \`glowrush-neon\` maps to the Neon endpoint identified by Neon as that \`production\` branch.
+- The Shop Preview Worker \`glowrush-app-preview\` binds to the separate Hyperdrive config \`glowrush-preview-db\`, mapped to branch \`glowrush-preview\` of the same project.
+- Neon documentation identifies \`aws-ap-southeast-1\` as Singapore:
+  - https://neon.com/docs/introduction/regions
+  - https://neon.com/docs/faq/check-neon-project-region
+
+### Live Shop runtime remains unverified
+
+- Read-only Cloudflare settings inspection covered all 14 Worker scripts in the connected account. Only \`glowrush-app-preview\` showed a Hyperdrive binding, and it pointed to the Preview config. No Worker in that account currently showed a binding to \`glowrush-neon\`.
+- The Worker named \`glowrush\` had no bindings in the inspected settings response.
+- Shop GitHub currently has a Preview-only deployment workflow that explicitly deploys \`glowrush-app-preview\`; no Shop Production deployment workflow was found in the inspected repository workflow directory.
+- Consequently, the Neon project and intended \`production\` branch are identified, but the exact public Shop runtime/connection path has not yet been matched to this branch. Verify the actual hosting environment without exposing \`DATABASE_URL\`, Hyperdrive connection strings or passwords.
+
+### Law and country list update
+
+- Cabinet of Ministers Resolution No. 415 of 29 July 2026, effective 3 August 2026, lists the Republic of Singapore as a state ensuring an adequate/equivalent level of personal-data protection (item 36). Official publications:
+  - https://www.lex.uz/ru/docs/8371371
+  - https://test.lex.uz/uz/docs/-8369688
+- This creates a potentially relevant Article 27¹ adequacy-country route if the Shop's data is in fact processed in Singapore. It is not a blanket legal-compliance determination.
+- Article 15 cross-border transfer, the special transfer language in Resolution No. 415, controller/processor allocation, vendor terms, subprocessors, privacy notice, purpose limitation, retention and data-subject rights still require local counsel review.
+- Article 19 purpose limitation remains relevant: a marketing-attribution purpose is not automatically covered by the current checkout-fulfilment notice.
+
+### Safety and next action
+
+- Neon project, branch and endpoint metadata were read; no SQL was run and no customer/order data was accessed.
+- Hyperdrive configuration metadata was read; no connection strings, database passwords, GitHub secrets or Worker secret values were accessed.
+- No migration, tracking, cookie, consent UI, code deployment, order change or Production change occurred.
+- Before Shop attribution PR B, verify which live Shop host uses the \`glowrush_cloud/production\` branch and have counsel review the Singapore adequate-protection route and the purpose change. Do not infer this from the Preview binding.
