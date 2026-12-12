@@ -49,8 +49,8 @@ Reach, views, followers и engagement — вспомогательные пок�
 
 ### GlowRush Social
 
-Audited \`main\`:
-\`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e\` (2026-12-12).
+Audited `main`:
+`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e` (2026-12-12).
 
 Already implemented:
 - Caption Assistant: Feed/Reels/Story; RU/UZ Latin/EN; styles, CTA, hashtags, Story overlay, translation, saved variants/favorites.
@@ -59,19 +59,19 @@ Already implemented:
 - Instagram Insights/social analytics and daily snapshots.
 - Dashboard, planner/calendar, Media Library and guarded publishing workflow.
 - Cloudflare Worker + D1 + R2 + Workers AI; isolated Staging configuration.
-- Main includes migrations \`0001\`–\`0012\` under \`db/migrations\`.
+- Main includes migrations `0001`–`0012` under `db/migrations`.
 
 Social already has **catalog-only** integration:
-- \`GET https://glowrush.uz/api/products/by-ids?ids=...&locale=...\`
-- \`GET https://glowrush.uz/api/search/suggest?q=...&locale=...\`
+- `GET https://glowrush.uz/api/products/by-ids?ids=...&locale=...`
+- `GET https://glowrush.uz/api/search/suggest?q=...&locale=...`
 
 The existing catalog connector does not provide order, payment, refund, UTM or revenue data.
 
 ### GlowRush e-commerce shop
 
 The actual shop repo has been found and inspected:
-- Repo: \`hh16commits/glowrush-app\` (private, accessible in the connected GitHub account).
-- Audited \`main\`: \`db28af996e962e917b7a947519856a2dd2b7b861\`.
+- Repo: `hh16commits/glowrush-app` (private, accessible in the connected GitHub account).
+- Audited `main`: `db28af996e962e917b7a947519856a2dd2b7b861`.
 - Last commit date in the inspected snapshot: 2026-12-06.
 - Source architecture: Next.js 15 App Router, TypeScript, Prisma/PostgreSQL, server-side order/business services.
 
@@ -79,7 +79,7 @@ Already present in shop source:
 - Orders, order items and status history.
 - Payments and delivery timestamps.
 - Partial refund / refund-item entities.
-- Finance ledger with idempotent \`SALE_RECEIPT\` / \`SALE_REFUND\` records.
+- Finance ledger with idempotent `SALE_RECEIPT` / `SALE_REFUND` records.
 - Coupon code / coupon redemption data.
 - UZS/USD currency values stored as integer minor units.
 - Product catalogue API already consumed by Social.
@@ -89,7 +89,7 @@ Not present in the audited shop API/schema:
 - UTM / first-touch / last non-direct / referrer persistence in checkout or Order schema.
 
 Important restrictions:
-- \`GET /api/orders/[number]\` requires a buyer order token and returns customer name/address and other sensitive order details. Do not reuse it.
+- `GET /api/orders/[number]` requires a buyer order token and returns customer name/address and other sensitive order details. Do not reuse it.
 - Admin order-read services are staff-session/permission based and return PII. Do not expose them as-is.
 - CouponRedemption contains customerPhone; only safe promo dimensions may cross the integration boundary.
 - Historical orders with no stored attribution must remain unknown; do not reconstruct made-up UTM.
@@ -97,10 +97,10 @@ Important restrictions:
 ### Current CI gate in Shop
 
 Latest inspected Shop main workflow:
-- Run #185 / ID \`47629887917\` on 2026-12-06.
+- Run #185 / ID `47629887917` on 2026-12-06.
 - 85 tests: 68 passed, 16 failed, 1 skipped.
-- Failure step: \`Run tests\`; TypeScript and Cloudflare build steps were skipped.
-- Repeated stack points to \`lockDefaultSalesCurrency()\` in \`src/server/services/finance.service.ts\`: PostgreSQL \`pg_advisory_xact_lock(...)\` returns \`void\`, but the current call uses Prisma \`$queryRaw\`, which cannot deserialize that result.
+- Failure step: `Run tests`; TypeScript and Cloudflare build steps were skipped.
+- Repeated stack points to `lockDefaultSalesCurrency()` in `src/server/services/finance.service.ts`: PostgreSQL `pg_advisory_xact_lock(...)` returns `void`, but the current call uses Prisma `$queryRaw`, which cannot deserialize that result.
 - The failing integration scenarios include payment/finance and order/refund/concurrency flows.
 
 This is a CI/test finding, not proof that Production is currently failing. Fix it in a small isolated Shop PR before depending on the payment/refund lifecycle for Marketing Hub exports.
@@ -111,18 +111,18 @@ For field-level evidence and details, read [Stage 0 Audit](GLOWRUSH_AI_MARKETING
 
 PR #34:
 - URL: https://github.com/hh16commits/glowrush-social/pull/34
-- Branch: \`docs/ai-marketing-hub-discovery\`
-- Base: \`main\`
+- Branch: `docs/ai-marketing-hub-discovery`
+- Base: `main`
 - Documentation-only planning, architecture and Stage 0 audit.
 - The PR must remain separate from application code and shop code changes.
-- At the last source verification Social \`main\` HEAD was \`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e\`; Shop \`main\` HEAD was \`db28af996e962e917b7a947519856a2dd2b7b861\`. Refresh both before the next code PR.
+- At the last source verification Social `main` HEAD was `3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e`; Shop `main` HEAD was `db28af996e962e917b7a947519856a2dd2b7b861`. Refresh both before the next code PR.
 
 Documentation files in the branch:
-- \`docs/GLOWRUSH_AI_MARKETING_HUB_PLAN.md\`
-- \`docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md\`
-- \`docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md\`
-- \`docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md\`
-- \`docs/GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md\`
+- `docs/GLOWRUSH_AI_MARKETING_HUB_PLAN.md`
+- `docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md`
+- `docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md`
+- `docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md`
+- `docs/GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md`
 
 Do not assume PR #34 has been merged. Check its live state.
 
@@ -132,7 +132,7 @@ Do not assume PR #34 has been merged. Check its live state.
 
 Next execution sequence:
 
-1. Refresh current main + latest CI in both \`glowrush-app\` and \`glowrush-social\`.
+1. Refresh current main + latest CI in both `glowrush-app` and `glowrush-social`.
 2. Start with an isolated Shop CI hardening PR: fix the void-returning Finance advisory-lock call safely, add focused regression coverage and rerun the full PostgreSQL integration suite, TypeScript and Cloudflare build.
 3. After Shop CI is green, design first-party attribution capture (first touch + last non-direct) in the shop. Inspect privacy/consent behavior and define the attribution window; old orders without evidence remain unknown.
 4. Design a dedicated GET-only read-only Shop export/event API with separate rotatable machine credentials and a strict PII-free field whitelist. Export must include Order/Delivery/Payment/Refund/Finance events and reliable cursor semantics.
@@ -162,7 +162,7 @@ No question is needed to continue the Stage 0 findings. Ask the owner only if a 
 
 ## 9. Ready-to-use message for the next chat
 
-\`\`\`text
+```text
 Продолжаем GlowRush AI Marketing Hub.
 
 Репозитории:
@@ -182,4 +182,4 @@ Stage 0 уже выполнен: в Shop есть сущности заказо�
 Сначала проверь актуальные main и CI в обоих репозиториях. Затем начни отдельную техническую задачу в hh16commits/glowrush-app: исправить CI failure в lockDefaultSalesCurrency(), где pg_advisory_xact_lock() возвращает void, а код читает его через Prisma $queryRaw. Ничего не меняй в Production. После зелёных integration tests проектируй отдельные Shop PR для UTM attribution и read-only export API; только потом подключай Social.
 
 Не публикуй ничего в Instagram, не меняй расписания/медиа, заказы, цены, скидки или остатки.
-\`\`\`
+```
