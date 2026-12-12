@@ -199,3 +199,16 @@ test("dark theme contrast overrides are applied after the final desktop shell st
     'html[data-theme="dark"] .upload small{color:#b8a9bb}'
   ]) assert.ok(finalDarkCss.includes(rule), "dark theme contrast rule missing: " + rule);
 });
+
+test("tablet sidebar stays inside its grid track instead of overlapping the workspace", () => {
+  const shellStart = DASHBOARD_HTML.lastIndexOf("/* GlowRush Social — studio shell redesign v2 */");
+  assert.ok(shellStart >= 0, "final studio shell styles must exist");
+  const shellCss = DASHBOARD_HTML.slice(shellStart);
+  const sidebarRule = ".side{width:100%;min-width:0;max-width:100%;flex:none;";
+  const sidebarRuleStart = shellCss.indexOf(sidebarRule);
+  const tabletStart = shellCss.indexOf("@media(min-width:761px) and (max-width:1200px)");
+  assert.ok(sidebarRuleStart >= 0, "final sidebar rule must reset the legacy fixed width and flex basis");
+  assert.ok(tabletStart > sidebarRuleStart, "tablet column sizing must follow the base sidebar width reset");
+  assert.ok(shellCss.slice(tabletStart).includes(".app{grid-template-columns:220px minmax(0,1fr)}"));
+  assert.ok(shellCss.includes("@media(max-width:760px){.app{display:block!important"));
+});
