@@ -138,7 +138,7 @@ test("Instagram Grid loads only local posts targeted to the connected Instagram 
   assert.equal(result.status,200);
   const channelQuery=calls.find(call=>call.sql.includes("FROM social_channels"));
   assert.ok(channelQuery,"connected channel query should execute");
-  assert.match(channelQuery.sql,/external_account_id=\\?/);
+  assert.ok(channelQuery.sql.includes("external_account_id=?"));
   assert.deepEqual(channelQuery.values,["17841473206961066"]);
   const localQuery=calls.find(call=>call.sql.includes("FROM social_posts p"));
   assert.ok(localQuery,"local queue query should execute");
@@ -414,13 +414,13 @@ test("Grid reorder is restricted to the exact configured Instagram account in bo
   assert.equal(response.body.ok,true);
   assert.equal(calls.length,3);
 
-  assert.match(calls[0].sql,/external_account_id=\\?/);
+  assert.ok(calls[0].sql.includes("external_account_id=?"));
   assert.deepEqual(calls[0].values,[accountId]);
 
-  assert.match(calls[1].sql,/c\\.id=\\?/);
+  assert.ok(calls[1].sql.includes("c.id=?"));
   assert.deepEqual(calls[1].values,[channelId]);
 
-  assert.match(calls[2].sql,/c\\.id=\\?/);
+  assert.ok(calls[2].sql.includes("c.id=?"));
   assert.deepEqual(calls[2].values,[JSON.stringify([
     {id:id1,scheduledAt:"2099-01-02T10:00:00.000Z"},
     {id:id2,scheduledAt:"2099-01-01T10:00:00.000Z"}
