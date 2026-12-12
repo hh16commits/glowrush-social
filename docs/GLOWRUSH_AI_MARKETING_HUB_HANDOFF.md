@@ -288,3 +288,33 @@ This update supersedes the previous statement that the Neon database region was 
 - Hyperdrive configuration metadata was read; no connection strings, database passwords, GitHub secrets or Worker secret values were accessed.
 - No migration, tracking, cookie, consent UI, code deployment, order change or Production change occurred.
 - Before Shop attribution PR B, verify which live Shop host uses the \`glowrush_cloud/production\` branch and have counsel review the Singapore adequate-protection route and the purpose change. Do not infer this from the Preview binding.
+
+
+---
+
+## 12. Public Shop Production topology — refreshed 2026-12-12
+
+Read \`docs/GLOWRUSH_PRODUCTION_TOPOLOGY_AUDIT.md\` before connecting Shop data to the Marketing Hub.
+
+Confirmed from read-only Cloudflare metadata:
+
+- \`glowrush.uz\` and \`www.glowrush.uz\` route to Cloudflare Worker \`glowrush\`, Production.
+- Worker \`glowrush\` is version #5, last deployed 2026-08-28, asset-serving (\`serve_directly=true\`), with no database/storage bindings.
+- Current \`hh16commits/glowrush-app\` GitHub workflow deploys \`glowrush-app-preview\` only; its Preview Hyperdrive is \`glowrush-preview-db\` → Neon \`glowrush_cloud/glowrush-preview\`.
+- Neon \`glowrush_cloud/production\` exists in Singapore; Cloudflare Hyperdrive \`glowrush-neon\` maps to it, but no Worker in the inspected account is currently bound to that config. Its use by the live Shop runtime is therefore unverified.
+- The legacy Worker \`glowrush-api\` has a D1 binding and a dormant \`GET /api/orders\` source route that returns buyer PII without an auth check. Its \`ORDER_API_KEY\` binding is unused in inspected source. The Worker has no workers.dev subdomain, no custom domain, no DNS record, no Worker route and no service binding in the inspected Cloudflare account. The route was **not called**; no customer/order rows were read. Treat it as a latent risk if re-exposed, not as a confirmed public leak.
+- Do not attach or expose \`glowrush-api\` for Marketing Hub. The future export must be a separate authenticated GET-only, field-whitelisted, PII-minimised Shop endpoint.
+
+Latest Social main after PR #49:
+- \`b365575bf1f388d3a714036297397d5e6036154022571ca5847bdf3e78dd0202\`.
+- PR #49 merged. Post-merge CI run \`48976052253\` succeeded for verify, tests and Staging smoke.
+- Production Social remains Worker #57. PR #49 is documentation-only; no deployment was made.
+
+### Next priority
+
+1. Resolve intended public Shop runtime and design a controlled cutover from the legacy asset Worker to the new Next.js Shop, with a tested rollback path.
+2. Establish a reviewed Production deployment pipeline and explicit Worker→Neon production binding. Do not use the Preview binding as Production.
+3. Secure or retire the dormant legacy order API before any route or service binding is added.
+4. Only then proceed with Shop attribution (subject to the privacy/data-location gate), PII-free read-only export, Social connector and deterministic commercial analytics.
+
+No public-site cutover, Worker binding change, legacy API route, database migration, or Production deployment has been authorised by this documentation.
