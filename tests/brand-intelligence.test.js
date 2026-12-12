@@ -277,7 +277,7 @@ test("Brand Intelligence worker routes use the shared admin guard and expose onl
     "/admin/brand-intelligence/profile/publish",
     "/admin/brand-intelligence/facts"
   ]) assert.ok(worker.includes(route), "missing route " + route);
-  assert.match(worker, /const brandFactMatch=url\\.pathname\\.match\\(\\^/);
+  assert.ok(worker.includes("const brandFactMatch=url.pathname.match(/^\\\\/admin\\\\/brand-intelligence\\\\/facts\\\\/([0-9a-f-]{36})$/i)"));
   assert.match(worker, /buildBrandContext/);
   assert.match(worker, /loadBrandContext\\(env\\)/);
   assert.equal((worker.match(/from "\\.\\/brand-intelligence\\.js"/g) || []).length, 1);
