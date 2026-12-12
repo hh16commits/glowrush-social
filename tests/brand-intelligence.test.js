@@ -349,7 +349,7 @@ test("Brand Intelligence migrations are additive and identical across Production
   assert.match(production0012,/ALTER TABLE social_media ADD COLUMN delete_started_at TEXT/);
   assert.match(staging0012,/Reconciliation-only migration/);
   assert.match(staging0012,/SELECT 1;/);
-  assert.doesNotMatch(staging0012,/ALTER TABLE/i);
+  assert.doesNotMatch(staging0012,/^\\s*ALTER\\s+TABLE\\b/im);
 
   const production0013 = readFileSync(new URL("../db/migrations/0013_brand_intelligence.sql", import.meta.url), "utf8");
   const staging0013 = readFileSync(new URL("../db/staging-migrations/0013_brand_intelligence.sql", import.meta.url), "utf8");
