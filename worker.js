@@ -1,7 +1,7 @@
 import { isSupportedVideoHeader } from "./video-validation.js";
 import { normalizeMetaGraphError, formatMetaGraphError } from "./meta-api-error.js";
 import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId, isValidInstagramMediaId } from "./publishing-engine.js";
-import { inspectInstagramMediaDeletionCapability } from "./instagram-media-capability.js";
+import { isSupportedInstagramMediaType, normalizeInstagramDeleteError } from "./instagram-media-capability.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
 import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct } from "./growth-workspace.js";
@@ -210,6 +210,20 @@ async function graphGet(path, token) {
   const url = new URL("https://graph.facebook.com/" + META_API_VERSION + path);
   url.searchParams.set("access_token", token);
   const response = await fetch(url.toString(), { headers: { accept: "application/json" } });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || body.error) {
+    const metaError=normalizeMetaGraphError(body.error||{});
+    const error=new Error(formatMetaGraphError(metaError));
+    error.metaError=metaError;
+    throw error;
+  }
+  return body;
+}
+
+async function graphDelete(path, token) {
+  const url = new URL("https://graph.facebook.com/" + META_API_VERSION + path);
+  url.searchParams.set("access_token", token);
+  const response = await fetch(url.toString(), { method: "DELETE", headers: { accept: "application/json" } });
   const body = await response.json().catch(() => ({}));
   if (!response.ok || body.error) {
     const metaError=normalizeMetaGraphError(body.error||{});
@@ -1674,20 +1688,46 @@ async function integrationStatus(env){
       note:channel.platform==="instagram"?"Публикация фото и Reels включена.":channel.platform==="facebook"?"Подключение есть в схеме, но публикация в Facebook ещё не включена.":"Подключение есть в схеме, но публикация в Threads ещё не включена."
     }))});
 }
-async function getInstagramCleanupStatus(request,env){
+async function deleteInstagramMedia(request,mediaId,env) {
   const identity=adminContext(request);
-  if(!["owner","admin"].includes(identity.role)){
-    return json({ok:false,error:"forbidden",message:"Проверка доступности удаления Instagram доступна только владельцу и администраторам."},403);
+  if(!["owner","admin"].includes(identity.role))return json({ok:false,error:"forbidden",message:"Удаление опубликованных материалов доступно только владельцу и администраторам."},403);
+  if(!isValidInstagramMediaId(mediaId))return json({ok:false,error:"invalid_instagram_media_id"},400);
+  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
+  if(input?.confirmed!==true)return json({ok:false,error:"instagram_delete_confirmation_required",message:"Для удаления требуется явное подтверждение действия."},400);
+  if(!env.DB)return json({ok:false,error:"database_not_ready"},503);
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"instagram_account_not_configured"},503);
+  const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
+  if(!token)return json({ok:false,error:"meta_token_missing",message:"Не настроен META_SYSTEM_USER_ACCESS_TOKEN."},503);
+  const channel=await env.DB.prepare(
+    "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
+  ).bind(accountId).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected",message:"Подключённый Instagram-аккаунт не найден."},409);
+  let mediaEdge;
+  try{
+    mediaEdge=await graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type,timestamp,permalink&limit=100",token);
+  }catch(error){
+    const failure=normalizeInstagramDeleteError(error?.metaError||{});
+    return json({ok:false,error:failure.error,message:failure.message},failure.status);
   }
-  const capability=inspectInstagramMediaDeletionCapability();
-  return json({
-    ok:true,
-    capability,
-    deleteEnabled:false,
-    apiVersion:META_API_VERSION,
-    note:"Текущая официальная Instagram Graph API не поддерживает удаление опубликованных IG Media через DELETE. Дополнительный access token или разрешение не включает неподдерживаемую операцию. Для удаления используйте Instagram или Meta Business Suite."
+  const media=(Array.isArray(mediaEdge.data)?mediaEdge.data:[]).find(item=>String(item?.id||"")===mediaId);
+  if(!media)return json({ok:false,error:"instagram_media_not_owned_or_not_in_recent_grid",message:"Материал не найден среди последних публикаций подключённого Instagram-аккаунта. Удаление остановлено: проверьте аккаунт и обновите сетку."},404);
+  if(!isSupportedInstagramMediaType(media.media_type))return json({ok:false,error:"instagram_media_type_unsupported",message:"Этот тип материала нельзя удалить из текущей сетки. Для карусели выберите всю публикацию, а не отдельный элемент."},422);
+  let result;
+  try{result=await graphDelete("/"+encodeURIComponent(mediaId),token)}
+  catch(error){
+    const failure=normalizeInstagramDeleteError(error?.metaError||{});
+    return json({ok:false,error:failure.error,message:failure.message},failure.status);
+  }
+  if(result?.success!==true&&String(result?.deleted_id||"")!==mediaId)return json({ok:false,error:"instagram_delete_result_unconfirmed",message:"Meta вернула ответ без подтверждения удаления. Не повторяйте действие вслепую: обновите сетку и проверьте публикацию в Instagram."},502);
+  await recordActivity(env,{
+    actor:identity.name||identity.actor,action:"instagram.media.deleted",entityType:"instagram_media",entityId:mediaId,
+    summary:"Удалена опубликованная запись из Instagram",
+    metadata:{mediaType:media.media_type,productType:media.media_product_type||null,permalink:typeof media.permalink==="string"?media.permalink:null,source:"instagram_grid"}
   });
+  return json({ok:true,deleted:true,mediaId,mediaType:media.media_type,message:"Публикация удалена из Instagram. Исходный файл в медиатеке GlowRush Social сохранён."});
 }
+
 async function testTelegram(request,env){
   const identity=adminContext(request);
   if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return json({ok:false,error:"telegram_not_configured",message:"Добавьте TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID как Worker Secrets."},503);
@@ -3207,7 +3247,6 @@ export default {
         if(request.method==="GET"&&url.pathname==="/admin/catalog/search")return await searchGlowRushCatalog(url);
         if(request.method==="POST"&&url.pathname==="/admin/ai/ideas")return await generateContentIdeas(request,env);
         if(request.method==="GET"&&url.pathname==="/admin/integrations")return await integrationStatus(env);
-        if(request.method==="GET"&&url.pathname==="/admin/instagram/cleanup/status")return await getInstagramCleanupStatus(request,env);
         if(request.method==="POST"&&url.pathname==="/admin/integrations/telegram/test")return await testTelegram(request,env);
 
         if (request.method === "POST" && url.pathname === "/admin/video/start") return await startVideoUpload(request, env);
@@ -3274,6 +3313,8 @@ export default {
         if (request.method === "GET" && url.pathname === "/admin/grid") {
           return await getInstagramGrid(env);
         }
+        const instagramMediaDeleteMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})$/);
+        if(request.method==="DELETE"&&instagramMediaDeleteMatch)return await deleteInstagramMedia(request,instagramMediaDeleteMatch[1],env);
         if (request.method === "POST" && url.pathname === "/admin/grid/reorder") {
           return await reorderInstagramGrid(request,env);
         }
