@@ -17,13 +17,14 @@ test("Instagram media deletion capability fails closed", () => {
 
 test("cleanup diagnostic requires owner/admin and never contacts Meta or reads tokens", async () => {
   const start = workerSource.indexOf("async function getInstagramCleanupStatus(request,env){");
-  const end = workerSource.indexOf("\\nasync function testTelegram", start);
+  const end = workerSource.indexOf("\nasync function testTelegram", start);
   assert.ok(start >= 0 && end > start, "cleanup diagnostic route exists");
   const route = workerSource.slice(start, end);
-  assert.match(route, /inspectInstagramMediaDeletionCapability\\(\\)/);
-  assert.doesNotMatch(route, /META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN|META_SYSTEM_USER_ACCESS_TOKEN|graphGet|graphDelete/);
-  assert.match(route, /deleteEnabled:false/);
-  assert.doesNotMatch(route, /method:\\s*[\"']DELETE[\"']/i);
+  assert.ok(route.includes("inspectInstagramMediaDeletionCapability()"));
+  assert.ok(route.includes("deleteEnabled:false"));
+  for (const forbidden of ["META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN", "META_SYSTEM_USER_ACCESS_TOKEN", "graphGet", "graphDelete"]) {
+    assert.equal(route.includes(forbidden), false, forbidden + " must not be used");
+  }
 
   let fetchCalls = 0;
   const originalFetch = globalThis.fetch;
