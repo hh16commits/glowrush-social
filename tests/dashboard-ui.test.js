@@ -145,3 +145,57 @@ test("dashboard avoids global container-query collapse and keeps compact screens
   assert.match(DASHBOARD_HTML, /@media\s*\(min-width:\s*761px\)\s+and\s*\(max-width:\s*900px\)/);
   assert.ok(DASHBOARD_HTML.includes(".stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats .stat:last-child{grid-column:1/-1}"));
 });
+
+test("desktop dashboard keeps readable controls and a properly sized Instagram preview", () => {
+  assert.ok(DASHBOARD_HTML.includes(".nav button{min-height:44px;padding:10px 12px;border-radius:11px;font-size:13px"));
+  assert.ok(DASHBOARD_HTML.includes(".field{min-height:44px;border-color:#e4dce5;border-radius:10px;font-size:13px}"));
+  assert.ok(DASHBOARD_HTML.includes(".insta{width:100%;max-width:420px;border-radius:15px"));
+  assert.match(DASHBOARD_HTML, /@media\(min-width:761px\)\{[\s\S]*?\.media-grid\{grid-template-columns:repeat\(auto-fill,minmax\(240px,1fr\)\)/);
+});
+
+test("phone-specific dashboard grids remain independent from desktop module sizing", () => {
+  assert.match(DASHBOARD_HTML, /@media\(max-width:760px\)[\s\S]*?\.layout\{grid-template-columns:minmax\(0,1fr\)!important;gap:10px\}/);
+  assert.match(DASHBOARD_HTML, /@media\(max-width:420px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
+  assert.match(DASHBOARD_HTML, /@media\(min-width:761px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(auto-fill,minmax\(240px,1fr\)\)/);
+});
+  
+test("small-phone KPI grid remains two columns after broad phone overrides", () => {
+  const broadPhoneBreakpoint = DASHBOARD_HTML.lastIndexOf("@media(max-width:760px){");
+  const finalSmallPhoneBreakpoint = DASHBOARD_HTML.lastIndexOf("@media(max-width:420px){");
+  assert.ok(broadPhoneBreakpoint >= 0 && finalSmallPhoneBreakpoint > broadPhoneBreakpoint);
+  const finalSmallPhoneCss = DASHBOARD_HTML.slice(finalSmallPhoneBreakpoint);
+  assert.ok(finalSmallPhoneCss.startsWith("@media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats .stat:last-child{grid-column:1/-1}}"));
+  assert.ok(DASHBOARD_HTML.lastIndexOf(".stats{grid-template-columns:repeat(2,minmax(0,1fr))}") > broadPhoneBreakpoint);
+});
+
+test("wide desktop keeps activity history and media library readable", () => {
+  const wideDesktopStart = DASHBOARD_HTML.lastIndexOf("@media (min-width:901px){");
+  assert.ok(wideDesktopStart >= 0, "wide desktop-only CSS breakpoint must exist");
+  const wideDesktopCss = DASHBOARD_HTML.slice(wideDesktopStart);
+  assert.ok(wideDesktopCss.includes(".activity-summary{font-size:12px;line-height:1.55}"));
+  assert.ok(wideDesktopCss.includes(".activity-meta,.activity-time{font-size:10px}"));
+  assert.ok(wideDesktopCss.includes(".media-grid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;padding:20px}"));
+  assert.ok(wideDesktopCss.includes(".media-card-actions button{min-height:40px;padding:8px 7px;font-size:10px}"));
+  assert.ok(wideDesktopCss.includes(".navtitle{font-size:11px;letter-spacing:1.4px}"));
+  assert.ok(wideDesktopCss.includes(".navgroup-label{font-size:10px;letter-spacing:1.35px}"));
+  assert.ok(wideDesktopCss.includes(".head .eyebrow{font-size:11px}"));
+  assert.ok(wideDesktopCss.includes(".sub,.hint,.counter,.online,.sidefoot{font-size:11px}"));
+});
+
+
+test("dark theme contrast overrides are applied after the final desktop shell styles", () => {
+  const darkPass = DASHBOARD_HTML.lastIndexOf("/* Final dark-theme contrast pass: keep it after the desktop shell overrides. */");
+  assert.ok(darkPass > DASHBOARD_HTML.lastIndexOf(".label{font-size:12px;color:#514657}"));
+  assert.ok(darkPass > DASHBOARD_HTML.lastIndexOf(".upload{min-height:148px"));
+  const finalDarkCss = DASHBOARD_HTML.slice(darkPass);
+  for (const rule of [
+    'html[data-theme="dark"] .label{color:#e0d3e2}',
+    'html[data-theme="dark"] .stat label{color:#bcaec0}',
+    'html[data-theme="dark"] .stat strong{color:#f4ecf4}',
+    'html[data-theme="dark"] .head p{color:#c1b4c3}',
+    'html[data-theme="dark"] .upload{background:linear-gradient(145deg,#302638,#352738);border-color:#76506a;color:#f0dce9}',
+    'html[data-theme="dark"] .upload.drag{background:#46293c;border-color:#ef81b5}',
+    'html[data-theme="dark"] .upload b{color:#f5eaf2}',
+    'html[data-theme="dark"] .upload small{color:#b8a9bb}'
+  ]) assert.ok(finalDarkCss.includes(rule), "dark theme contrast rule missing: " + rule);
+});
