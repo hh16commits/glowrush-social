@@ -1520,6 +1520,53 @@ async function integrationStatus(env){
       note:channel.platform==="instagram"?"Публикация фото и Reels включена.":channel.platform==="facebook"?"Подключение есть в схеме, но публикация в Facebook ещё не включена.":"Подключение есть в схеме, но публикация в Threads ещё не включена."
     }))});
 }
+async function getInstagramCleanupStatus(request,env){
+  const identity=adminContext(request);
+  if(!["owner","admin"].includes(identity.role)){
+    return json({ok:false,error:"forbidden",message:"Проверка разрешений Instagram доступна только владельцу и администраторам."},403);
+  }
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"instagram_account_not_configured",message:"Instagram Account ID не настроен для этой среды."},503);
+  if(!env.META_SYSTEM_USER_ACCESS_TOKEN){
+    return json({ok:false,error:"meta_token_missing",message:"Не настроен Meta system-user access token."},503);
+  }
+  const channel=await env.DB.prepare(
+    "SELECT external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' ORDER BY created_at ASC LIMIT 1"
+  ).first();
+  if(!channel?.external_account_id){
+    return json({ok:false,error:"instagram_channel_not_connected",message:"Сначала подключите Instagram-аккаунт."},409);
+  }
+  if(String(channel.external_account_id)!==accountId){
+    return json({ok:false,error:"instagram_channel_account_mismatch"},409);
+  }
+  try{
+    const result=await graphGet("/me/permissions",env.META_SYSTEM_USER_ACCESS_TOKEN);
+    const permissions=Array.isArray(result.data)?result.data:[];
+    const deletePermission=permissions.find(item=>item?.permission==="instagram_manage_contents");
+    const permissionStatus=deletePermission?.status==="granted"?"granted":
+      deletePermission?.status==="declined"?"declined":"missing";
+    return json({
+      ok:true,
+      account:{id:channel.external_account_id,username:channel.username||null},
+      apiVersion:META_API_VERSION,
+      connectionMode:"facebook_login",
+      permission:{name:"instagram_manage_contents",status:permissionStatus},
+      permissionReady:permissionStatus==="granted",
+      deletionEndpointStatus:"not_probed",
+      note:permissionStatus==="granted"
+        ?"Разрешение выдано. Поддержку удаления конкретного типа медиа нужно подтвердить первым выбранным материалом."
+        :"Meta пока не выдала приложению instagram_manage_contents. Удаление через GlowRush Social отключено."
+    });
+  }catch(error){
+    return json({
+      ok:false,
+      error:"instagram_permission_check_failed",
+      message:"Не удалось безопасно проверить разрешения Meta. Удаление отключено до успешной проверки.",
+      metaError:error?.metaError||null
+    },502);
+  }
+}
+
 async function testTelegram(request,env){
   const identity=adminContext(request);
   if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return json({ok:false,error:"telegram_not_configured",message:"Добавьте TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID как Worker Secrets."},503);
@@ -3032,6 +3079,7 @@ export default {
         if(request.method==="GET"&&url.pathname==="/admin/catalog/search")return await searchGlowRushCatalog(url);
         if(request.method==="POST"&&url.pathname==="/admin/ai/ideas")return await generateContentIdeas(request,env);
         if(request.method==="GET"&&url.pathname==="/admin/integrations")return await integrationStatus(env);
+        if(request.method==="GET"&&url.pathname==="/admin/instagram/cleanup/status")return await getInstagramCleanupStatus(request,env);
         if(request.method==="POST"&&url.pathname==="/admin/integrations/telegram/test")return await testTelegram(request,env);
 
         if (request.method === "POST" && url.pathname === "/admin/video/start") return await startVideoUpload(request, env);
