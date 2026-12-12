@@ -181,3 +181,21 @@ test("wide desktop keeps activity history and media library readable", () => {
   assert.ok(wideDesktopCss.includes(".head .eyebrow{font-size:11px}"));
   assert.ok(wideDesktopCss.includes(".sub,.hint,.counter,.online,.sidefoot{font-size:11px}"));
 });
+
+
+test("dark theme contrast overrides are applied after the final desktop shell styles", () => {
+  const darkPass = DASHBOARD_HTML.lastIndexOf("/* Final dark-theme contrast pass: keep it after the desktop shell overrides. */");
+  assert.ok(darkPass > DASHBOARD_HTML.lastIndexOf(".label{font-size:12px;color:#514657}"));
+  assert.ok(darkPass > DASHBOARD_HTML.lastIndexOf(".upload{min-height:148px"));
+  const finalDarkCss = DASHBOARD_HTML.slice(darkPass);
+  for (const rule of [
+    'html[data-theme="dark"] .label{color:#e0d3e2}',
+    'html[data-theme="dark"] .stat label{color:#bcaec0}',
+    'html[data-theme="dark"] .stat strong{color:#f4ecf4}',
+    'html[data-theme="dark"] .head p{color:#c1b4c3}',
+    'html[data-theme="dark"] .upload{background:linear-gradient(145deg,#302638,#352738);border-color:#76506a;color:#f0dce9}',
+    'html[data-theme="dark"] .upload.drag{background:#46293c;border-color:#ef81b5}',
+    'html[data-theme="dark"] .upload b{color:#f5eaf2}',
+    'html[data-theme="dark"] .upload small{color:#b8a9bb}'
+  ]) assert.ok(finalDarkCss.includes(rule), "dark theme contrast rule missing: " + rule);
+});
