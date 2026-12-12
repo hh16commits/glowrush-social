@@ -160,7 +160,8 @@ test("phone-specific dashboard grids remain independent from desktop module sizi
 });
   
 test("small-phone KPI grid remains two columns after broad phone overrides", () => {
-  const finalSmallPhoneBreakpoint = DASHBOARD_HTML.lastIndexOf("@media(max-width:420px){");
+  const finalSmallPhoneRule = "@media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats .stat:last-child{grid-column:1/-1}}";
+  const finalSmallPhoneBreakpoint = DASHBOARD_HTML.indexOf(finalSmallPhoneRule);
   const broadPhoneBreakpoint = DASHBOARD_HTML.lastIndexOf("@media(max-width:760px){", finalSmallPhoneBreakpoint);
   assert.ok(broadPhoneBreakpoint >= 0 && finalSmallPhoneBreakpoint > broadPhoneBreakpoint);
   const finalSmallPhoneCss = DASHBOARD_HTML.slice(finalSmallPhoneBreakpoint);
@@ -261,4 +262,38 @@ test("mobile navigation flattens grouped links into one horizontal scroll row", 
   const marker = "/* Responsive audit fixes: keep navigation and section grids usable. */";
   const css = DASHBOARD_HTML.slice(DASHBOARD_HTML.lastIndexOf(marker));
   assert.match(css, /@media\(max-width:760px\)\{\.navgroup\{display:contents\}\.navgroup-label\{display:none\}\}/);
+});
+
+test("compact desktop and tablet density preserves readable typography and desktop navigation", () => {
+  const marker = "/* Compact layout pass: reduce excess chrome without shrinking readable text. */";
+  const start = DASHBOARD_HTML.lastIndexOf(marker);
+  assert.ok(start > DASHBOARD_HTML.lastIndexOf("/* Responsive audit fixes:"));
+  const compact = DASHBOARD_HTML.slice(start);
+  for (const rule of [
+    "@media(min-width:761px){.side{padding:18px 13px 14px;gap:15px}",
+    ".nav button{min-height:36px;padding:8px 10px;font-size:11px}",
+    ".brand b{font-size:14px;letter-spacing:-.35px;white-space:nowrap}",
+    ".field{min-height:38px;padding:9px 11px;font-size:12px}",
+    "@media(min-width:761px) and (max-width:1100px){.main{padding-left:16px;padding-right:16px}",
+    ".growth-card-body{padding:11px 13px}",
+    ".caption-ai-result textarea{min-height:180px}"
+  ]) assert.ok(compact.includes(rule), "compact desktop/tablet rule missing: " + rule);
+});
+
+test("compact mobile layout keeps touch targets at 40px while reducing navigation and card spacing", () => {
+  const marker = "/* Compact layout pass: reduce excess chrome without shrinking readable text. */";
+  const compact = DASHBOARD_HTML.slice(DASHBOARD_HTML.lastIndexOf(marker));
+  assert.match(compact, /@media\(max-width:760px\)\{\.side\{padding:8px 10px 7px!important;gap:6px!important\}/);
+  assert.match(compact, /\.nav button\{min-height:36px!important;padding:7px 9px!important;font-size:10px!important\}/);
+  assert.match(compact, /\.field\{min-height:40px!important/);
+  assert.match(compact, /\.btn\{min-height:40px!important/);
+  assert.match(compact, /@media\(max-width:420px\)\{\.brand \.logo\{width:33px!important;height:33px!important\}/);
+});
+
+test("compact typography never drops secondary labels and phone navigation below 10px", () => {
+  const marker = "/* Compact layout pass: reduce excess chrome without shrinking readable text. */";
+  const compact = DASHBOARD_HTML.slice(DASHBOARD_HTML.lastIndexOf(marker));
+  assert.ok(compact.includes(".growth-row-text{font-size:10px;line-height:1.4}"));
+  assert.ok(compact.includes(".connect{min-height:34px!important;padding:7px 9px!important;font-size:10px!important}"));
+  assert.ok(compact.includes(".nav button{min-height:34px!important;padding:6px 8px!important;font-size:10px!important}"));
 });
