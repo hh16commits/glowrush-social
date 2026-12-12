@@ -158,3 +158,10 @@ test("phone-specific dashboard grids remain independent from desktop module sizi
   assert.match(DASHBOARD_HTML, /@media\(max-width:420px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
   assert.match(DASHBOARD_HTML, /@media\(min-width:761px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(auto-fill,minmax\(240px,1fr\)\)/);
 });
+
+test("wide desktop keeps activity history and media library readable", () => {
+  assert.match(DASHBOARD_HTML, /@media \\(min-width:901px\\)\\{[\\s\\S]*?\\.activity-summary\\{font-size:12px;line-height:1\\.55\\}/);
+  assert.match(DASHBOARD_HTML, /@media \\(min-width:901px\\)\\{[\\s\\S]*?\\.activity-meta,\\.activity-time\\{font-size:10px\\}/);
+  assert.match(DASHBOARD_HTML, /@media \\(min-width:901px\\)\\{[\\s\\S]*?\\.media-grid\\{grid-template-columns:repeat\\(auto-fill,minmax\\(280px,1fr\\)\\)/);
+  assert.match(DASHBOARD_HTML, /@media \\(min-width:901px\\)\\{[\\s\\S]*?\\.media-card-actions button\\{min-height:40px/);
+});
