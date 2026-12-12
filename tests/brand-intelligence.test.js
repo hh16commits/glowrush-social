@@ -119,9 +119,15 @@ test("approved cosmetic claims require confirmed evidence and a source", () => {
   assert.equal(normalizeBrandFact({ ...base, evidenceStatus: "confirmed" }).ok, true);
   assert.equal(normalizeBrandFact({ ...base, evidenceStatus: "hypothesis" }).error, "brand_claim_approval_requires_verified_source");
   assert.equal(normalizeBrandFact({ ...base, evidenceStatus: "confirmed", sourceRef: "" }).error, "brand_fact_source_reference_required");
-  assert.equal(normalizeBrandFact({
-    category: "product", title: "Wrong policy", factValue: "A fact.",
+  const nonClaim = normalizeBrandFact({
+    category: "product", title: "Non-claim fact", factValue: "A fact.",
     evidenceStatus: "owner_provided", sourceType: "owner_input", claimPolicy: "prohibited"
+  });
+  assert.equal(nonClaim.ok, true);
+  assert.equal(nonClaim.value.claimPolicy, null);
+  assert.equal(normalizeBrandFact({
+    category: "claim", title: "Unknown claim policy", factValue: "A cosmetic statement.",
+    evidenceStatus: "owner_provided", sourceType: "owner_input", claimPolicy: "unreviewed"
   }).error, "brand_fact_claim_policy_invalid");
 });
 
