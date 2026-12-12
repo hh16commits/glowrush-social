@@ -136,6 +136,10 @@ test("Instagram Grid loads only local posts targeted to the connected Instagram 
   };
   const result=await context.getInstagramGrid(env);
   assert.equal(result.status,200);
+  const channelQuery=calls.find(call=>call.sql.includes("FROM social_channels"));
+  assert.ok(channelQuery,"connected channel query should execute");
+  assert.match(channelQuery.sql,/external_account_id=\\?/);
+  assert.deepEqual(channelQuery.values,["17841473206961066"]);
   const localQuery=calls.find(call=>call.sql.includes("FROM social_posts p"));
   assert.ok(localQuery,"local queue query should execute");
   assert.match(localQuery.sql,/JOIN social_post_targets t ON t\.post_id=p\.id AND t\.channel_id=\?/);
@@ -368,6 +372,59 @@ test("Grid reorder is one guarded D1 update and is not granted to editors", () =
   assert.match(route,/datetime\(p\.scheduled_at\)>datetime\('now','\+1 minute'\)/);
   assert.equal((route.match(/\.prepare\(/g)||[]).length,2);
   assert.match(route,/grid_reorder_conflict/);
+});
+
+test("Grid reorder is restricted to the exact configured Instagram account in both read and atomic update queries", async () => {
+  const normalizer=functionSource(worker,"function normalizeGridReorderInput(input)");
+  const planner=functionSource(worker,"function buildGridReorderPlan(rows,postIds,now=Date.now())");
+  const route=functionSource(worker,"async function reorderInstagramGrid(request,env)");
+  const id1="11111111-1111-4111-8111-111111111111";
+  const id2="22222222-2222-4222-8222-222222222222";
+  const accountId="17841473206961066";
+  const channelId="7c642dc0-0914-408d-bd91-c215b962d689";
+  const calls=[];
+  const rows=[
+    {id:id1,status:"scheduled",approval_status:"approved",scheduled_at:"2099-01-01T10:00:00.000Z",target_status:"pending"},
+    {id:id2,status:"scheduled",approval_status:"approved",scheduled_at:"2099-01-02T10:00:00.000Z",target_status:"pending"}
+  ];
+  const context={
+    resolveInstagramAccountId:env=>env.INSTAGRAM_ACCOUNT_ID,
+    json:(body,status=200)=>({body,status}),
+    adminContext:()=>({id:"owner",name:"Owner",role:"owner",actor:"owner"}),
+    recordActivity:async()=>{},
+    Date,Array,Map,Number,Set,String
+  };
+  new vm.Script(normalizer+"\n"+planner+"\n"+route).runInNewContext(context);
+  const env={
+    INSTAGRAM_ACCOUNT_ID:accountId,
+    DB:{
+      prepare(sql){
+        const call={sql,values:[]};calls.push(call);
+        return {
+          bind(...values){call.values=values;return this;},
+          first:async()=>({id:channelId}),
+          all:async()=>({results:rows}),
+          run:async()=>({meta:{changes:2}})
+        };
+      }
+    }
+  };
+  const response=await context.reorderInstagramGrid({json:async()=>({postIds:[id1,id2]})},env);
+  assert.equal(response.status,200);
+  assert.equal(response.body.ok,true);
+  assert.equal(calls.length,3);
+
+  assert.match(calls[0].sql,/external_account_id=\\?/);
+  assert.deepEqual(calls[0].values,[accountId]);
+
+  assert.match(calls[1].sql,/c\\.id=\\?/);
+  assert.deepEqual(calls[1].values,[channelId]);
+
+  assert.match(calls[2].sql,/c\\.id=\\?/);
+  assert.deepEqual(calls[2].values,[JSON.stringify([
+    {id:id1,scheduledAt:"2099-01-02T10:00:00.000Z"},
+    {id:id2,scheduledAt:"2099-01-01T10:00:00.000Z"}
+  ]),channelId]);
 });
 
 test("Instagram Grid exposes an explicit atomic save/cancel flow for future order changes", () => {
