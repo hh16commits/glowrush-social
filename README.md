@@ -23,26 +23,24 @@ Cloudflare Worker powering the GlowRush Instagram publishing studio and PWA.
 Never commit secret values. Configure these in Cloudflare or with Wrangler:
 - `MEDIA_SIGNING_KEY`
 - `META_SYSTEM_USER_ACCESS_TOKEN`
-- `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN` (separate Facebook Login User Access Token; only for deletion-permission diagnostics and future guarded deletion)
 - `SOCIAL_ADMIN_API_KEY`
 
 PowerShell examples (run separately):
 ```powershell
 npx wrangler secret put MEDIA_SIGNING_KEY
 npx wrangler secret put META_SYSTEM_USER_ACCESS_TOKEN
-npx wrangler secret put META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN
 npx wrangler secret put SOCIAL_ADMIN_API_KEY
 ```
 
-## Instagram published-media deletion authorization
+## Instagram media deletion capability
 
-The Instagram Grid permission diagnostic uses a dedicated `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN` secret. This must be an app user's Facebook User Access Token issued through the Facebook Login flow, with access to the Facebook Page linked to the connected Instagram Professional Account and the `instagram_basic` + `instagram_manage_contents` permissions.
+The current official Instagram Graph API reference does not expose a DELETE operation for published IG Media. The IG User Media endpoint explicitly states that deleting is not supported. Therefore GlowRush Social cannot delete an already published Instagram post or Reel through this API. A separate Facebook User Access Token or an additional permission cannot enable an unsupported endpoint.
 
-Keep this separate from `META_SYSTEM_USER_ACCESS_TOKEN`. Meta's System User token scope list includes the existing Instagram publishing/insights scopes but does not list `instagram_manage_contents`; adding that permission to an App Dashboard use case does not retrofit it into an existing System User token. The existing token remains the credential for the current publishing and analytics paths.
+The Instagram Grid diagnostic reports this limitation and keeps `deleteEnabled=false`. Use Instagram or Meta Business Suite to remove a published item manually. Existing Instagram publishing and analytics continue to use `META_SYSTEM_USER_ACCESS_TOKEN` unchanged.
 
-Do not paste either token into the dashboard, GitHub, issues, logs or chat. Configure the dedicated token as a Cloudflare Worker Secret. Use a separate test-account token for Staging; never copy the Production token into Staging.
+Do not create or configure a `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN` secret for this feature. Existing permissions in the Meta App Dashboard are left untouched.
 
-The diagnostic only calls `GET /me/permissions` and reads the connected Instagram account with the dedicated token. It does not call a DELETE endpoint. `deleteEnabled` remains false until the separate deletion workflow, media-type support checks, audit log and explicit confirmation safeguards are implemented and reviewed.
+Reference: [Meta Graph API — IG User Media](https://developers.facebook.com/docs/graph-api/reference/shadow-ig-user/media/).
 
 ## Local verification
 Requires Node.js 22+.
