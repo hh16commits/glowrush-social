@@ -49,8 +49,8 @@ Reach, views, followers и engagement — вспомогательные пок�
 
 ### GlowRush Social
 
-Audited `main`:
-`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e` (2026-12-12).
+Audited Stage 0 baseline:
+`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e` (2026-12-12). Latest verified Social `main` after Production #55: `0061eba7f89339e478489a23b0ce0ad6b1982394a3d23e1540fcc7085502a36d`.
 
 Already implemented:
 - Caption Assistant: Feed/Reels/Story; RU/UZ Latin/EN; styles, CTA, hashtags, Story overlay, translation, saved variants/favorites.
@@ -71,8 +71,7 @@ The existing catalog connector does not provide order, payment, refund, UTM or r
 
 The actual shop repo has been found and inspected:
 - Repo: `hh16commits/glowrush-app` (private, accessible in the connected GitHub account).
-- Audited `main`: `db28af996e962e917b7a947519856a2dd2b7b861`.
-- Last commit date in the inspected snapshot: 2026-12-06.
+- Stage 0 baseline: `db28af996e962e917b7a947519856a2dd2b7b861` (2026-12-06). Latest verified Shop `main` after PR #17: `e20d94645e096d581411aec4d738a60926415e3e` (2026-12-12).
 - Source architecture: Next.js 15 App Router, TypeScript, Prisma/PostgreSQL, server-side order/business services.
 
 Already present in shop source:
@@ -119,7 +118,7 @@ PR #34:
 - Base: `main`
 - Documentation-only planning, architecture and Stage 0 audit.
 - The PR must remain separate from application code and shop code changes.
-- At the last source verification Social `main` HEAD was `3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e`; Shop `main` HEAD was `db28af996e962e917b7a947519856a2dd2b7b861`. Refresh both before the next code PR.
+- At this handoff refresh, Social `main` HEAD is `0061eba7f89339e478489a23b0ce0ad6b1982394a3d23e1540fcc7085502a36d`; Shop `main` HEAD is `e20d94645e096d581411aec4d738a60926415e3e`. Refresh both before every code PR.
 
 Documentation files in the branch:
 - `docs/GLOWRUSH_AI_MARKETING_HUB_PLAN.md`
@@ -130,58 +129,54 @@ Documentation files in the branch:
 
 Do not assume PR #34 has been merged. Check its live state.
 
-Last verified before this handoff refresh (2026-12-12 05:03 UTC):
+Last verified before this handoff refresh (2026-12-12 11:50 UTC):
 - PR #34 was open, mergeable, not merged; 26 commits and 5 changed documentation files.
 - GitHub Actions run #48934112079 (run #769) completed successfully for exact head `fc3302c23425033ebe653da0a0422e70d997fc51837ca522c0808c0fc51bf329`.
 - That green result applies only to the listed head. Any further documentation commit creates a new head and requires a fresh CI check.
 
-## 7. Current execution state — Shop PR A is open
+## 7. Current execution state — Shop PR A completed; attribution is next
 
 **Stage 0 audit is complete.** Do not ask the owner to reselect A/B/C or repeat decisions D1–D4.
 
-### Shop PR A — Finance advisory-lock fix
+### Shop PR A — Finance advisory-lock fix completed
 
 - Repository: `hh16commits/glowrush-app` (private).
-- PR: [#17 — fix: preserve Finance advisory locks with Prisma raw queries](https://github.com/hh16commits/glowrush-app/pull/17)
-- Branch: `fix/finance-advisory-lock-prisma-void`.
-- Current PR HEAD at the latest handoff update: `31dde1baf24cbbf4e35baf1fa7e332df6c1c073a`.
-- Files: `src/server/services/finance.service.ts`, `tests/integration.test.ts`.
-- No schema migration.
+- PR: [#17 — fix: preserve Finance advisory locks with Prisma raw queries](https://github.com/hh16commits/glowrush-app/pull/17).
+- Merged into Shop `main`; resulting commit: `e20d94645e096d581411aec4d738a60926415e3e`.
+- Files changed: `src/server/services/finance.service.ts` and `tests/integration.test.ts`; no schema migration.
+- The helper `lockFinanceKey()` preserves transaction-scoped advisory locks while projecting a scalar integer to Prisma. Both default-sales and historical-suspense lock paths use it.
+- Concurrency/idempotency regression coverage was added for simultaneous payment confirmations and historical refund fallback/replay.
 
-Implementation:
-- Added `lockFinanceKey()`, which keeps transaction-scoped `pg_advisory_xact_lock(hashtext(...))` in a subquery and projects a scalar integer. This prevents Prisma from attempting to decode a PostgreSQL `void` result.
-- Reused it for both default sales and historical suspense-account locks.
-- Preserved lock keys, transaction scope and account/receipt/refund business rules.
-- Added a race test for concurrent payment confirmations creating exactly one active default sales account.
-- Added a race/idempotency test for concurrent historical refunds creating one suspense account and recording each receipt/refund exactly once.
+### Final CI and Preview status — 2026-12-12
 
-### Exact CI state — do not assume green
+- [Shop CI run #48969937608](https://github.com/hh16commits/glowrush-app/actions/runs/48969937608) on exact Shop `main` commit `e20d94645e096d581411aec4d738a60926415e3e`: **success**.
+- PostgreSQL integration suite: **86 passed, 0 failed, 1 skipped**.
+- Customer-auth HTTP tests: **1 passed, 0 failed**.
+- TypeScript check: passed.
+- Cloudflare Workers build: passed.
+- [Shop Preview Deploy run #48969937561](https://github.com/hh16commits/glowrush-app/actions/runs/48969937561): **success**.
+- This confirms CI and Preview deployment only; it does not authorize or claim a Production deployment.
 
-Last checked: **2026-12-12 05:07 UTC**. Two GitHub Actions runs are associated with PR #17:
+PR A is complete. Do not repeat the advisory-lock fix unless new evidence appears.
 
-1. [Run #48933707061](https://github.com/hh16commits/glowrush-app/actions/runs/48933707061), run #186, checks intermediate commit `9304cd2be36ecd044f8d89cb7a2755adec92973e`. Status: **in progress**. `npm ci` and migrations on the dedicated test database passed; `npm test` is running; customer-auth HTTP tests, TypeScript and Cloudflare build have not started yet.
-2. [Run #48933797241](https://github.com/hh16commits/glowrush-app/actions/runs/48933797241), run #187, checks the exact current PR HEAD `31dde1baf24cbbf4e35baf1fa7e332df6c1c073a`, including the strengthened concurrent historical-refund test. Status: **pending**, queued behind the shared test-database concurrency group.
+### Next stage after PR A completion — Shop attribution PR B
 
-The previous Shop CI run #185 spent approximately **31.5 minutes inside `npm test`** before reporting its 16 failures (`# duration_ms 1889591`). Therefore, the current test step running for several minutes is not by itself evidence of a hang. Do not cancel or rerun it merely because it is slow.
+The latest Shop source was re-audited on `main` `e20d94645e096d581411aec4d738a60926415e3e`:
+- `CheckoutForm.tsx` sends items, coupon, loyalty redemption, locale, note, customer and delivery address; it does not send UTM or referrer fields.
+- `createOrderSchema` has no attribution contract.
+- `Order` has no first-touch, last-non-direct or referrer fields.
+- `gr_staff` and `gr_customer` are authentication-only signed cookies (`HttpOnly`, `SameSite=Strict`); do not repurpose them.
+- Legal privacy/terms/offer pages still show `legal.draft`; no marketing consent manager was found.
 
-**Neither run is green.** Re-fetch live PR HEAD and CI state before acting. Do not merge PR #17 until the run for the exact current HEAD passes:
-- real PostgreSQL integration tests;
-- customer-auth HTTP tests;
-- TypeScript;
-- Cloudflare build.
+Before implementing persistence, resolve the privacy and retention contract. Recommended safe direction: no attribution persistence until an explicit, purpose-specific marketing analytics choice is presented; no ad pixels; no customer PII; no use of authentication cookies. Attribution window and expiry must be explicit, testable product decisions, not silently invented constants. Legal copy requires review before being represented as final.
 
-If a run fails, inspect its job logs and fix the root cause on the same feature branch, then rerun CI. Do not close or replace the PR just because the first run checks an older intermediate commit. Keep the PR open for review; no automatic merge.
+After the privacy contract is approved:
+1. Shop PR B: first-touch and last non-direct capture, direct revisit preservation, bounded expiry, server-validated/signed minimized context, checkout retry/idempotency tests.
+2. Shop PR C: dedicated GET-only, PII-minimized order/payment/refund/Finance export with reliable event cursor semantics.
+3. Social connector: allowlisted server-side Worker integration and idempotent redacted sync.
+4. Deterministic sales analytics, then AI Analytics/Strategist.
 
-### Next stage after PR A passes
-
-1. Review PR #17's final diff and all checks; obtain the normal merge/release decision.
-2. Prepare Shop PR B for first-party attribution capture: first touch and last non-direct, direct revisit handling, signed/minimized context, expiry/retention and checkout retry.
-3. **Privacy prerequisite:** no cookie-consent manager or marketing-consent banner was found in the Shop source. Existing `gr_staff` and `gr_customer` cookies are authentication-only; do not repurpose them. The legal page is explicitly draft and README says legal pages need lawyer review. Read Stage 0 Audit section 5.4 before deciding tracking persistence/consent.
-4. Then Shop PR C: dedicated GET-only, PII-minimized order/payment/refund/Finance export with reliable cursor semantics.
-5. Only after Shop API is accepted, create the Social connector, then deterministic sales analytics, then AI Analytics/Strategist.
-
-Do not restart discovery. Ask the owner only if a genuinely new, unavoidable business/privacy decision remains after source review and a recommended safe default have been presented.
-
+No Production deploy, migration, live data extraction or Instagram publishing is authorized by this documentation update.
 ## 8. Absolute safety boundaries
 
 - No Production deploy or migration.
