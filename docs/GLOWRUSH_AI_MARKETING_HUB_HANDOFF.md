@@ -318,3 +318,72 @@ Latest Social main after PR #49:
 4. Only then proceed with Shop attribution (subject to the privacy/data-location gate), PII-free read-only export, Social connector and deterministic commercial analytics.
 
 No public-site cutover, Worker binding change, legacy API route, database migration, or Production deployment has been authorised by this documentation.
+
+
+---
+
+## 13. Stage 1 — Brand Intelligence foundation merged and deployed to isolated Staging
+
+**Refreshed 2026-12-12 14:33 UTC.** This section supersedes the older PR #51 / Stage 1 not implemented notes above where they differ.
+
+### GitHub and CI
+
+- Social PR [#51 — Brand Intelligence foundation](https://github.com/hh16commits/glowrush-social/pull/51) is merged.
+- Current main: dbdbff1fd7959ee2b165a5c062d6ef7df7507744dc19025e997d8356b3df3f82.
+- Post-merge CI run [#48985508512](https://github.com/hh16commits/glowrush-social/actions/runs/48985508512) passed:
+  - npm run check;
+  - npm test — 229 passed, 0 failed, 0 skipped;
+  - staging-smoke — success.
+- The SQLite test executes migration 0013 and verifies partial unique indexes, profile/fact versioning and claim-policy constraints.
+
+### What is implemented in Social
+
+- Versioned Brand Profile (draft → publish), retained profile history and publisher audit.
+- Source-backed Brand Facts with category, evidence status, source type/reference, verification timestamp, expiry and cosmetic-claim policy.
+- Fact edits append a new version and mark the old version superseded; archive removes only from active AI context.
+- Shared buildBrandContext() excludes expired/stale facts, keeps hypotheses distinct, and separates approved/prohibited/pending-review claims.
+- Context is passed into existing AI Caption and Content Ideas; source text is treated as untrusted reference data, and existing cosmetic claim constraints remain.
+- Dashboard has an integrated Brand Intelligence workspace; owner/admin write, editor/approver/viewer read-only.
+- Activity events are recorded for profile and fact changes.
+
+No Brand Profile or Brand Facts are seeded. The owner must enter/confirm actual brand facts before AI can rely on them.
+
+### Staging database and Worker
+
+- Staging Worker: glowrush-social-staging.
+- Active version #19, version ID 23fb914f-a729-4475-8955-61eef8975c80, 100% of Staging traffic.
+- Deployment ID 6291b6db-fdd0-40e8-9c1d-43532756cd28.
+- Source commit: dbdbff1fd7959ee2b165a5c062d6ef7df7507744dc19025e997d8356b3df3f82.
+- Staging D1: b6287652-51d2-45e5-a5a4-b6dc5d330d00; Staging R2: glowrush-social-staging-media.
+- Bindings confirmed after deployment: AI, isolated Staging D1, DEPLOYMENT_ENV=staging, isolated Staging R2, Staging PUBLIC_ORIGIN. Existing secret bindings were retained, not replaced.
+- Existing every-minute Cron remains configured. Cloudflare Observability recorded two post-deployment scheduled invocations against version #19 with outcome=ok.
+
+### Migration ledger reconciliation
+
+A read-only audit before Stage 1 migration found:
+- Staging social_media.delete_started_at already existed;
+- Staging d1_migrations stopped at 0011 and had no record for 0012;
+- the two Brand Intelligence tables did not exist.
+
+Therefore:
+- Production 0012_media_delete_recovery.sql remains the true ALTER TABLE migration.
+- Staging 0012_media_delete_recovery.sql is intentionally a reconciliation-only SELECT 1; because the column was already present. It advances only the Staging migration ledger and avoids duplicate-column DDL.
+- Staging 0013_brand_intelligence.sql (byte-identical to Production 0013) was applied successfully.
+- The Staging ledger now records 0012 and 0013. Read-only schema inspection confirmed social_ai_brand_profiles and social_ai_brand_facts with their expected columns.
+
+### Remaining Staging acceptance gap
+
+- The current Cloudflare/browser bridge could not complete an independent HTTP request directly from the execution environment.
+- Observability confirms Cron invocations on version #19, but a post-v19 browser GET of / and /health has not yet been observed.
+- Staging did not have a dedicated SOCIAL_ADMIN_API_KEY configured in the prior environment audit. No Production admin key or Meta token was copied to Staging. Therefore authenticated Brand Intelligence CRUD and live Caption/Ideas generation have not yet been tested on the deployed Staging Worker.
+- To complete acceptance, configure a dedicated Staging-only admin credential through the existing Cloudflare secret-management process, then test profile draft/publish, fact create/update/archive, RBAC read-only roles and one non-publishing AI Caption/Ideas generation.
+
+### Production boundary
+
+- Production Worker remains version #57. No Production deployment was made for PR #51.
+- Production D1 was not migrated; Production 0012 and all existing secrets/bindings remain untouched.
+- No Instagram post, Reel, Story, ad, schedule, product or order was modified.
+
+### Exact next step
+
+Finish the authenticated Staging acceptance above. Only after that should a separate Production rollout be prepared and explicitly approved. Do not skip Staging acceptance or copy Production credentials into Staging.

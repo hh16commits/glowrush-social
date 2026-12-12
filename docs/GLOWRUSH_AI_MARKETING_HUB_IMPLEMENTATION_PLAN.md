@@ -476,3 +476,30 @@ Last checked: **2026-12-12 05:07 UTC**.
 Before starting each PR, refresh both repositories' current main and CI; do not rely on commit hashes in this document as future HEADs.
 
 No Production deployment, migration, live data extraction or Instagram publishing is authorized by this documentation update.
+
+
+---
+
+## 14. Current execution state — Stage 1 Brand Intelligence foundation merged (2026-12-12)
+
+### Completed
+- Social PR #51 merged into main commit dbdbff1fd7959ee2b165a5c062d6ef7df7507744dc19025e997d8356b3df3f82.
+- Brand Profile, Brand Facts, evidence/source metadata, profile/fact history, claim-policy guardrails and shared Brand Context Builder are implemented.
+- Existing AI Caption and Content Ideas consume the published Brand Context; draft profiles are not consumed by AI.
+- Integrated Brand Intelligence workspace exists within the existing Dashboard with owner/admin write and other team roles read-only.
+- Post-merge CI run #48985508512 passed npm run check, 229 tests and the normal Staging smoke.
+- Staging D1 migration ledger advanced through 0013 and the two Brand Intelligence tables were verified.
+- Staging Worker #19 is active at 100% with the Staging-only D1/R2/AI bindings. Post-deployment Cron invocations for version #19 completed with outcome=ok.
+
+### Still required before Stage 1 is accepted as operationally complete
+- Confirm a public browser GET of / and /health on Staging version #19.
+- Configure a dedicated Staging-only admin secret (do not copy Production keys).
+- Execute authenticated Staging acceptance: profile draft/publish, fact create/update/archive, RBAC matrix, and one non-publishing AI Caption and Content Ideas generation.
+- Review the rendered Brand Intelligence workspace at desktop and mobile widths.
+- Do not deploy PR #51 to Production until these acceptance checks pass and a separate Production release is approved.
+
+### Next product sequence
+1. Complete Stage 1 Staging acceptance.
+2. Seed the Brand Profile and initial facts from actual owner-confirmed GlowRush materials, marking each fact with its source and evidence status. Do not infer product properties or medical/cosmetic claims.
+3. Extend the shared Context Builder and evidence tests if acceptance reveals gaps.
+4. Continue Stage 2 only when the Shop read-only API contract and privacy/data-location gates are approved; do not route through the dormant legacy orders API.
