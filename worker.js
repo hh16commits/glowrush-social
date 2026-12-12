@@ -1536,7 +1536,7 @@ async function listBrandIntelligenceData(env){
     env.DB.prepare("SELECT id,profile_key,version,revision,record_status,profile_json,created_by,updated_by,published_at,created_at,updated_at FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='draft' LIMIT 1").first(),
     env.DB.prepare("SELECT id,version,revision,record_status,created_by,updated_by,published_by,published_at,created_at,updated_at FROM social_ai_brand_profiles WHERE profile_key='glowrush' ORDER BY version DESC LIMIT 12").all(),
     env.DB.prepare("SELECT id,fact_key,version,category,title,fact_value,evidence_status,claim_policy,source_type,source_ref,verified_at,expires_at,created_by,created_at,updated_at FROM social_ai_brand_facts WHERE record_status='active' ORDER BY category,title LIMIT 100").all(),
-    env.DB.prepare("SELECT id,fact_key,version,category,title,fact_value,evidence_status,claim_policy,source_type,source_ref,verified_at,expires_at,record_status,created_by,created_at,updated_at FROM social_ai_brand_facts ORDER BY updated_at DESC LIMIT 300").all()
+    env.DB.prepare("SELECT id,fact_key,version,category,title,fact_value,evidence_status,claim_policy,source_type,source_ref,verified_at,expires_at,record_status,created_by,created_at,updated_at FROM social_ai_brand_facts ORDER BY updated_at DESC LIMIT 100").all()
   ]);
   return {
     active:parseBrandProfileRow(active),
