@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 
 import {
   emptyBrandProfile,
@@ -307,6 +308,39 @@ test("Brand Intelligence Dashboard is integrated into the existing Growth worksp
   assert.doesNotMatch(renderer, /innerHTML|insertAdjacentHTML/);
   assert.match(script, /brandFactForm/);
   assert.ok(script.includes("brandIdentity?.role"));
+});
+
+test("Brand Intelligence D1 schema executes in SQLite and enforces profile/fact version invariants", () => {
+  const migration = readFileSync(new URL("../db/migrations/0013_brand_intelligence.sql", import.meta.url), "utf8");
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(migration);
+
+    const insertProfile = db.prepare(
+      "INSERT INTO social_ai_brand_profiles(id,profile_key,version,revision,record_status,profile_json,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?)"
+    );
+    insertProfile.run("profile-active-1","glowrush",1,1,"active",JSON.stringify(emptyBrandProfile()),"owner","owner");
+    insertProfile.run("profile-draft-2","glowrush",2,1,"draft",JSON.stringify(emptyBrandProfile()),"owner","owner");
+    assert.throws(() => insertProfile.run("profile-active-duplicate","glowrush",3,1,"active",JSON.stringify(emptyBrandProfile()),"owner","owner"));
+
+    const insertFact = db.prepare(
+      "INSERT INTO social_ai_brand_facts(id,fact_key,version,category,title,fact_value,evidence_status,claim_policy,source_type,source_ref,verified_at,expires_at,record_status,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    );
+    insertFact.run("fact-v1","glowrush-positioning",1,"brand","Positioning","Source-backed positioning.","confirmed",null,"owner_input",null,"2026-12-11T00:00:00.000Z",null,"active","owner","owner");
+    assert.throws(() => insertFact.run("fact-v1-duplicate","glowrush-positioning",2,"brand","Positioning 2","Another value.","confirmed",null,"owner_input",null,"2026-12-11T00:00:00.000Z",null,"active","owner","owner"));
+
+    db.exec("BEGIN");
+    db.prepare("UPDATE social_ai_brand_facts SET record_status='superseded' WHERE id='fact-v1' AND record_status='active'").run();
+    insertFact.run("fact-v2","glowrush-positioning",2,"brand","Positioning","Updated source-backed positioning.","confirmed",null,"owner_input",null,"2026-12-12T00:00:00.000Z",null,"active","owner","owner");
+    db.exec("COMMIT");
+
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM social_ai_brand_facts WHERE fact_key='glowrush-positioning'").get().count,2);
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM social_ai_brand_facts WHERE fact_key='glowrush-positioning' AND record_status='active'").get().count,1);
+    assert.throws(() => insertFact.run("bad-claim","bad-claim",1,"claim","Claim","Unsupported claim.", "owner_provided",null,"owner_input",null,null,null,"active","owner","owner"));
+    assert.throws(() => insertFact.run("bad-policy","bad-policy",1,"product","Product","Non-claim fact.", "owner_provided","approved","owner_input",null,null,null,"active","owner","owner"));
+  } finally {
+    db.close();
+  }
 });
 
 test("Brand Intelligence migrations are additive and identical across Production and Staging", () => {
