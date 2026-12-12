@@ -160,8 +160,11 @@ test("phone-specific dashboard grids remain independent from desktop module sizi
 });
 
 test("wide desktop keeps activity history and media library readable", () => {
-  assert.match(DASHBOARD_HTML, /@media \\(min-width:901px\\)\\{[\\s\\S]*?\\.activity-summary\\{font-size:12px;line-height:1\\.55\\}/);
-  assert.match(DASHBOARD_HTML, /@media \\(min-width:901px\\)\\{[\\s\\S]*?\\.activity-meta,\\.activity-time\\{font-size:10px\\}/);
-  assert.match(DASHBOARD_HTML, /@media \\(min-width:901px\\)\\{[\\s\\S]*?\\.media-grid\\{grid-template-columns:repeat\\(auto-fill,minmax\\(280px,1fr\\)\\)/);
-  assert.match(DASHBOARD_HTML, /@media \\(min-width:901px\\)\\{[\\s\\S]*?\\.media-card-actions button\\{min-height:40px/);
+  const wideDesktopStart = DASHBOARD_HTML.lastIndexOf("@media (min-width:901px){");
+  assert.ok(wideDesktopStart >= 0, "wide desktop-only CSS breakpoint must exist");
+  const wideDesktopCss = DASHBOARD_HTML.slice(wideDesktopStart);
+  assert.ok(wideDesktopCss.includes(".activity-summary{font-size:12px;line-height:1.55}"));
+  assert.ok(wideDesktopCss.includes(".activity-meta,.activity-time{font-size:10px}"));
+  assert.ok(wideDesktopCss.includes(".media-grid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;padding:20px}"));
+  assert.ok(wideDesktopCss.includes(".media-card-actions button{min-height:40px;padding:8px 7px;font-size:10px}"));
 });
