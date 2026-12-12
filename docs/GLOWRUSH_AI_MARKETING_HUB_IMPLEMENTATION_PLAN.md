@@ -503,3 +503,17 @@ No Production deployment, migration, live data extraction or Instagram publishin
 2. Seed the Brand Profile and initial facts from actual owner-confirmed GlowRush materials, marking each fact with its source and evidence status. Do not infer product properties or medical/cosmetic claims.
 3. Extend the shared Context Builder and evidence tests if acceptance reveals gaps.
 4. Continue Stage 2 only when the Shop read-only API contract and privacy/data-location gates are approved; do not route through the dormant legacy orders API.
+
+
+---
+
+## 15. Stage 1 acceptance update — Staging public smoke complete (2026-12-12)
+
+Post-deployment CI run #48986452835 on main commit 2d35a3bbee0e8adc8b0cf171f873953b326fc3abd34dccdc00e57a9beb7364e1 passed:
+- npm run check;
+- 232/232 tests, including real Worker.fetch Brand Intelligence authorization/RBAC tests;
+- staging-smoke after Staging Worker #19 deployment. The smoke checks GET /, GET /health, and unauthenticated GET /admin/health and /admin/session.
+
+The public Staging runtime and unauthenticated fail-closed admin boundary are therefore verified. Authenticated Brand Intelligence CRUD and live Workers AI acceptance remain pending because no dedicated Staging SOCIAL_ADMIN_API_KEY exists. Do not copy Production credentials to Staging or remove the guard.
+
+Stage 1 code and schema are merged and deployed to isolated Staging. Do not mark operational acceptance complete until the Staging-only authenticated tests and desktop/mobile UI review pass. Production remains unchanged.
