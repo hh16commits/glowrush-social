@@ -308,3 +308,7 @@ test("Instagram Grid exposes a read-only Meta deletion-permission check, not a d
   assert.match(workerSource, /url\.pathname==="\/admin\/instagram\/cleanup\/status"/);
   assert.doesNotMatch(script, /\/admin\/instagram\/cleanup\/delete/);
 });
+
+test("Meta permission-check button is revealed only to connected owners and admins", () => {
+  assert.match(script, /\$\("gridCheckCleanup"\)\.hidden=\!\["owner","admin"\]\.includes\(adminRole\)/);
+});
