@@ -108,6 +108,43 @@ test("Grid Preview chooses a safe image URL for image, video and carousel media"
   assert.equal(carousel.childCount, 2);
 });
 
+test("Instagram Grid loads only local posts targeted to the connected Instagram channel", async () => {
+  const fn=functionSource(worker,"async function getInstagramGrid(env)");
+  const calls=[];
+  const channelId="7c642dc0-0914-408d-bd91-c215b962d689";
+  const context={
+    resolveInstagramAccountId:env=>env.INSTAGRAM_ACCOUNT_ID,
+    json:(body,status=200)=>({body,status}),
+    graphGet:async()=>({data:[]}),
+    gridMediaPreview:item=>item,
+    Date
+  };
+  new vm.Script(fn).runInNewContext(context);
+  const env={
+    INSTAGRAM_ACCOUNT_ID:"17841473206961066",
+    META_SYSTEM_USER_ACCESS_TOKEN:"test-meta-token",
+    DB:{
+      prepare(sql){
+        const call={sql,values:[]};calls.push(call);
+        return {
+          bind(...values){call.values=values;return this;},
+          first:async()=>({id:channelId,external_account_id:"17841473206961066",username:"glowrush.uz"}),
+          all:async()=>({results:[]})
+        };
+      }
+    }
+  };
+  const result=await context.getInstagramGrid(env);
+  assert.equal(result.status,200);
+  const localQuery=calls.find(call=>call.sql.includes("FROM social_posts p"));
+  assert.ok(localQuery,"local queue query should execute");
+  assert.match(localQuery.sql,/JOIN social_post_targets t ON t\.post_id=p\.id AND t\.channel_id=\?/);
+  assert.deepEqual(localQuery.values,[channelId]);
+  assert.match(localQuery.sql,/t\.status IN \('pending','failed'\)/);
+  assert.doesNotMatch(localQuery.sql,/LEFT JOIN social_post_targets/);
+  assert.doesNotMatch(localQuery.sql,/COALESCE\(t\.status,'pending'\)/);
+});
+
 test("Grid Preview does not accept non-HTTPS media URLs", () => {
   const fn = functionSource(worker, "function gridMediaPreview(item)");
   const context = {};

@@ -974,7 +974,7 @@ async function getInstagramGrid(env){
   const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
   if(!token)return json({ok:false,error:"meta_token_missing",message:"Не настроен META_SYSTEM_USER_ACCESS_TOKEN."},503);
   const channel=await env.DB.prepare(
-    "SELECT external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' ORDER BY created_at ASC LIMIT 1"
+    "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' ORDER BY created_at ASC LIMIT 1"
   ).first();
   if(!channel?.external_account_id)return json({ok:false,error:"instagram_channel_not_connected",message:"Сначала подключите Instagram-аккаунт."},409);
   if(String(channel.external_account_id)!==accountId)return json({ok:false,error:"instagram_channel_account_mismatch"},409);
@@ -983,13 +983,13 @@ async function getInstagramGrid(env){
     "SELECT p.id,p.caption,p.post_type,p.status,p.scheduled_at,p.created_at,"+
     "t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at,"+
     "json_extract(t.media_ids_json,'$[0]') AS media_id,m.mime_type,m.original_filename "+
-    "FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id=p.id "+
+    "FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id AND t.channel_id=? "+
     "LEFT JOIN social_media m ON m.id=json_extract(t.media_ids_json,'$[0]') "+
     "WHERE p.status IN ('draft','scheduled') AND p.post_type!='story' "+
-    "AND COALESCE(t.status,'pending') IN ('pending','failed') "+
+    "AND t.status IN ('pending','failed') "+
     "AND t.external_post_id IS NULL AND t.publish_lock_token IS NULL AND t.publish_lock_expires_at IS NULL "+
     "ORDER BY CASE WHEN p.status='scheduled' THEN 0 ELSE 1 END,p.scheduled_at ASC,p.created_at ASC LIMIT 100"
-  ).all();
+  ).bind(channel.id).all();
   const localItems=(local.results||[]).map(item=>({
     id:item.id,
     caption:item.caption||"",
