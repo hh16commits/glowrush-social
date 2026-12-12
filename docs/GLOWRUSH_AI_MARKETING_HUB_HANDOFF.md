@@ -422,3 +422,43 @@ This confirms public liveness and unauthenticated admin safety after version #19
 - The test fixture route-level suite provides automated coverage until then. Do not weaken the admin guard or expose a temporary unauthenticated path.
 
 Production Worker remains #57; no Production migration, deployment or secret change has occurred.
+
+
+---
+
+## 16. Production release #58 — direct mainline deployment (2026-12-12)
+
+The owner explicitly chose to proceed without Staging and release the merged mainline directly to Production. This section supersedes the earlier Stage 1 acceptance hold and the historical "no Production release authorized" notes above.
+
+### Production release
+- Repository: `hh16commits/glowrush-social`.
+- Source: main commit `c159e1e47b6233846fc3ceffe80948afd887090024b5c8536c11b8da483f28bc`.
+- Cloudflare Production Worker: `glowrush-social`.
+- Production release: **#58**, version `32976a72-f238-40d0-a0da-4d3f94e0590f`.
+- Deployment: `738462ad-b1bc-44d8-bccf-d58b202b2392`; verified at 100% traffic.
+- Previous Production release #57 remains the prior code version available for a code rollback. A code rollback does not revert D1 schema/data.
+
+### Production D1
+- Database: `glowrush-social-db`.
+- Applied additive migration `0013_brand_intelligence.sql`.
+- Verified migration ledger through `0013`.
+- Verified tables: `social_ai_brand_profiles`, `social_ai_brand_facts`.
+- Existing Production rows and other tables were not intentionally modified by this migration.
+
+### Bindings and credentials
+- Preserved Production AI, D1, R2 and existing secret bindings during the version upload.
+- Verified secret binding names remain present: `MEDIA_SIGNING_KEY`, `META_SYSTEM_USER_ACCESS_TOKEN`, `SOCIAL_ADMIN_API_KEY`.
+- Secret values were not read, printed, copied, or rotated.
+- Production Instagram publishing configuration and existing scheduled content were not changed.
+
+### Verification
+- Main CI on the source commit: `npm run check` passed; **232/232 tests passed**.
+- Cloudflare API confirms release #58 is serving 100% traffic and all expected Production bindings remain attached.
+- The Production D1 migration ledger and both new tables were read back successfully.
+- External public HTTP smoke was not completed from this execution environment; the unit/integration suite and deployment metadata are verified, but a browser-level Production check remains a separate validation item.
+
+### Operating decision from this point
+- Continue development directly on `main`, with CI checks before release.
+- Do not make Staging a required gate or deploy future changes to the Staging Worker.
+- The legacy Staging Worker/configuration was left untouched; no Staging credentials or Production secrets were copied.
+- Production changes remain limited to explicitly requested releases. Never publish Instagram content, launch ads, or modify Shop orders/catalog/prices/stock as part of a code deployment.
