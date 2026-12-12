@@ -430,17 +430,32 @@ Track separately:
 
 Success is evaluated across comparable periods, with seasonality and traffic changes noted. Do not attribute a sales increase to AI without a credible experiment or other defensible evidence.
 
-## 12. Next execution action
+## 12. Current execution state — Stage 0 completed
 
-At the next work session:
-1. Read [HANDOFF](GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md) first.
-2. Read [Architecture v1.0](GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md).
-3. Verify live GitHub `main` and current code; do not rely on the commit captured in this document.
-4. Start Stage 0 with the repo and shop API audit.
-5. Produce a concrete implemented/partial/missing/unverified matrix and the exact e-commerce API contract.
-6. Do not restart product discovery or ask the owner to choose between Content Studio/Marketing Hub again.
-7. Do not begin feature implementation until Stage 0 has verified the order API and current schema/UI reuse plan.
-8. Continue in Russian, keep updates substantive and compact, and avoid repeatedly asking settled questions.
+The cross-repository Stage 0 audit is complete for the currently accessible source snapshots. Read:
+- [Stage 0 technical audit](GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md)
+- [Architecture v1.0](GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md)
+- [New-chat handoff](GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md)
 
-**Short continuation command:**  
-«Продолжаем GlowRush AI Marketing Hub по GitHub-документам. Прочитай HANDOFF, ARCHITECTURE и IMPLEMENTATION PLAN. Не начинай с нуля и не задавай повторно согласованные вопросы. Проверь текущий main, затем выполняй Stage 0: полный аудит кода и GlowRush shop order/UTM API contract. Пока ничего не меняй в Production и не публикуй в Instagram».
+Confirmed:
+- Shop source repository identified: \`hh16commits/glowrush-app\` (private).
+- Its current audited main has real Order, OrderItem, Payment, Delivery, Refund, RefundItem, CouponRedemption and FinanceTransaction entities.
+- Social has catalog-only integration, not an order/revenue connector.
+- Shop has no machine-to-machine read-only marketing export endpoint in the audited main snapshot.
+- Shop checkout/order schema does not currently persist UTM, first-touch, last non-direct or referrer attribution.
+- Shop Finance/order integration test CI is failing on the void-returning PostgreSQL advisory lock query through Prisma \`$queryRaw\`.
+
+Do not restart product discovery and do not repeat confirmed owner decisions D1–D4.
+
+## 13. Next execution sequence after Stage 0
+
+1. **Shop CI hardening PR:** fix the Finance advisory-lock integration test failure in \`hh16commits/glowrush-app\`; rerun PostgreSQL integration tests, TypeScript and Cloudflare build. Keep this PR isolated from new marketing functionality.
+2. **Shop attribution PR:** design and persist first-touch and last non-direct attribution at first-party session/checkout level, including privacy/consent and attribution-window decisions.
+3. **Shop export API PR:** implement a dedicated authenticated GET-only machine-to-machine export/event endpoint. Whitelist fields; no customer PII, payment proofs, delivery address or staff identifiers. Cursor must reliably cover order, delivery, payment and refund events.
+4. **Social connector PR:** add a server-side Worker connector, dedicated Worker secret, idempotent event sync, source freshness and D1 storage of only redacted marketing facts.
+5. **Deterministic commercial analytics PR:** build fulfilled counts, cash receipt/refund totals, merchandise/delivery split, cancellation/refund funnel, coupon/UTM attribution and coverage with golden tests.
+6. **AI Analytics / Strategist PRs:** only after the deterministic data layer is accepted, add sourced explanations, hypotheses and marketing recommendations.
+
+Before starting each PR, refresh both repositories' current main and CI; do not rely on commit hashes in this document as future HEADs.
+
+**Immediate next task:** review and fix the isolated Shop Finance advisory-lock CI blocker. No Production deployment, migration, live data extraction or Instagram publishing is authorized by the documentation work.
