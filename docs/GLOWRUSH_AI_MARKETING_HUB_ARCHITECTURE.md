@@ -778,3 +778,63 @@ Do not claim an AI recommendation caused a sales increase without experiment, ho
 - [New-chat handoff](GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md) — обязательная точка входа в следующем чате.
 
 **Правило:** при расхождении старого discovery-текста и новых документов использовать подтверждённые решения и эту Architecture v1.0 как актуальную базу; статус открытых технических вопросов сохраняется до проверки.
+
+
+## 17. Stage 0 audit findings — verified 2026-12-12
+
+The cross-repository source audit is recorded in [GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md](GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md). It inspected Social \`main\` at \`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e\` and the private shop repository \`hh16commits/glowrush-app\` at \`db28af996e962e917b7a947519856a2dd2b7b861\`.
+
+### 17.1 Confirmed shop source
+
+The separate private shop repository contains the source-of-truth records required for future commercial analytics:
+- Order / OrderItem / OrderStatusHistory;
+- Payment and Delivery;
+- partial Refund / RefundItem;
+- CouponRedemption;
+- FinanceTransaction receipt/refund ledger.
+
+The Social Worker currently consumes only the public catalog/search APIs. The shop's existing order-creation endpoint is not a reporting API. The secret-link order lookup returns buyer PII and must not be reused. Admin read methods are also PII-rich and session/role-based, not machine-to-machine.
+
+### 17.2 Confirmed missing shop capabilities
+
+In the audited shop main snapshot:
+- no dedicated machine-to-machine read-only orders/refunds export endpoint exists;
+- no UTM, first-touch, last non-direct or referrer persistence was found in checkout, order schema or API routes;
+- coupon code is recorded, but it is a separate influence signal and cannot reconstruct missing UTM history.
+
+Therefore the commerce API and first-party attribution capture are dependencies in the **shop repository**, not just new Worker code in Social.
+
+### 17.3 Revenue contract refinement
+
+The shop records \`SALE_RECEIPT\` when a payment is verified (before delivery) and \`SALE_REFUND\` only when a money refund is confirmed. Delivery has its own \`deliveredAt\` signal. Full refunds use a Finance event reference \`order-full-<orderId>\` and are not represented by the partial-refund \`Refund\` table.
+
+The reporting model must keep separate:
+- fulfilled-order count from delivery evidence;
+- net cash collected from Finance receipt minus confirmed refund events;
+- merchandise sales and delivery fee;
+- partial/full refunds and their effect on current status.
+
+The order total includes delivery fee. Partial refund math applies to discounted goods lines and excludes delivery; a full payment refund may include delivery. \`discountAmount\` already contains the combined discount, while \`loyaltyDiscountAmount\` is a breakdown and must not be subtracted a second time.
+
+### 17.4 Attribution is a forward-looking dependency
+
+Historical orders without persisted attribution remain unknown. Implement first-party first-touch and last non-direct capture in the shop before building channel attribution in Social. Preserve promo-code influence separately and never count one order more than once.
+
+### 17.5 Shop CI quality gate
+
+The latest inspected Shop main CI run (#185, 2026-12-06) failed in the integration test step: 68 passed, 16 failed and 1 skipped. Repeated errors trace to the Finance advisory-lock function executing a void-returning PostgreSQL advisory lock through Prisma \`$queryRaw\`. TypeScript and Cloudflare build steps were skipped after the test failure.
+
+This requires a small independent Shop fix and passing integration/CI verification before relying on the payment/refund lifecycle for the export API. The CI result is not proof that Production runtime is failing; it is a verified failure in the inspected pipeline.
+
+### 17.6 Updated implementation boundary
+
+The target Hub remains a Social workspace, but the delivery plan is now explicitly cross-repository:
+
+1. stabilize Shop Finance integration tests;
+2. implement source attribution in Shop;
+3. add a dedicated redacted, read-only Shop export contract;
+4. implement the Social Worker connector and idempotent sync;
+5. build deterministic commerce analytics;
+6. add AI Analytics and Strategist on top of validated commercial data.
+
+The detailed source evidence, API inventory, field-level constraints and PR sequence are in the Stage 0 audit.
