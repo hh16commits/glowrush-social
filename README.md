@@ -23,14 +23,26 @@ Cloudflare Worker powering the GlowRush Instagram publishing studio and PWA.
 Never commit secret values. Configure these in Cloudflare or with Wrangler:
 - `MEDIA_SIGNING_KEY`
 - `META_SYSTEM_USER_ACCESS_TOKEN`
+- `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN` (separate Facebook Login User Access Token; only for deletion-permission diagnostics and future guarded deletion)
 - `SOCIAL_ADMIN_API_KEY`
 
 PowerShell examples (run separately):
 ```powershell
 npx wrangler secret put MEDIA_SIGNING_KEY
 npx wrangler secret put META_SYSTEM_USER_ACCESS_TOKEN
+npx wrangler secret put META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN
 npx wrangler secret put SOCIAL_ADMIN_API_KEY
 ```
+
+## Instagram published-media deletion authorization
+
+The Instagram Grid permission diagnostic uses a dedicated `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN` secret. This must be an app user's Facebook User Access Token issued through the Facebook Login flow, with access to the Facebook Page linked to the connected Instagram Professional Account and the `instagram_basic` + `instagram_manage_contents` permissions.
+
+Keep this separate from `META_SYSTEM_USER_ACCESS_TOKEN`. Meta's System User token scope list includes the existing Instagram publishing/insights scopes but does not list `instagram_manage_contents`; adding that permission to an App Dashboard use case does not retrofit it into an existing System User token. The existing token remains the credential for the current publishing and analytics paths.
+
+Do not paste either token into the dashboard, GitHub, issues, logs or chat. Configure the dedicated token as a Cloudflare Worker Secret. Use a separate test-account token for Staging; never copy the Production token into Staging.
+
+The diagnostic only calls `GET /me/permissions` and reads the connected Instagram account with the dedicated token. It does not call a DELETE endpoint. `deleteEnabled` remains false until the separate deletion workflow, media-type support checks, audit log and explicit confirmation safeguards are implemented and reviewed.
 
 ## Local verification
 Requires Node.js 22+.
