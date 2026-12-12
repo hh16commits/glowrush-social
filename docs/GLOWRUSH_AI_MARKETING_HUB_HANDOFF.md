@@ -130,6 +130,11 @@ Documentation files in the branch:
 
 Do not assume PR #34 has been merged. Check its live state.
 
+Last verified before this handoff refresh (2026-12-12 05:03 UTC):
+- PR #34 was open, mergeable, not merged; 26 commits and 5 changed documentation files.
+- GitHub Actions run #48934112079 (run #769) completed successfully for exact head `fc3302c23425033ebe653da0a0422e70d997fc51837ca522c0808c0fc51bf329`.
+- That green result applies only to the listed head. Any further documentation commit creates a new head and requires a fresh CI check.
+
 ## 7. Current execution state — Shop PR A is open
 
 **Stage 0 audit is complete.** Do not ask the owner to reselect A/B/C or repeat decisions D1–D4.
@@ -152,12 +157,14 @@ Implementation:
 
 ### Exact CI state — do not assume green
 
-Two GitHub Actions runs are associated with PR #17:
+Last checked: **2026-12-12 05:07 UTC**. Two GitHub Actions runs are associated with PR #17:
 
-1. [Run #48933707061](https://github.com/hh16commits/glowrush-app/actions/runs/48933707061) checks intermediate commit `9304cd2be36ecd044f8d89cb7a2755adec92973e`. At the last check it had completed dependency installation and test-database migrations and was running `npm test`.
-2. [Run #48933797241](https://github.com/hh16commits/glowrush-app/actions/runs/48933797241) checks the current PR HEAD `31dde1baf24cbbf4e35baf1fa7e332df6c1c073a`, including the strengthened concurrent historical-refund test. At the last check it was pending because the workflow serializes access to its shared dedicated test database.
+1. [Run #48933707061](https://github.com/hh16commits/glowrush-app/actions/runs/48933707061), run #186, checks intermediate commit `9304cd2be36ecd044f8d89cb7a2755adec92973e`. Status: **in progress**. `npm ci` and migrations on the dedicated test database passed; `npm test` is running; customer-auth HTTP tests, TypeScript and Cloudflare build have not started yet.
+2. [Run #48933797241](https://github.com/hh16commits/glowrush-app/actions/runs/48933797241), run #187, checks the exact current PR HEAD `31dde1baf24cbbf4e35baf1fa7e332df6c1c073a`, including the strengthened concurrent historical-refund test. Status: **pending**, queued behind the shared test-database concurrency group.
 
-**Neither run was green at the last status check.** Re-fetch live PR HEAD and CI state before acting. Do not merge PR #17 until the run for the exact current HEAD passes:
+The previous Shop CI run #185 spent approximately **31.5 minutes inside `npm test`** before reporting its 16 failures (`# duration_ms 1889591`). Therefore, the current test step running for several minutes is not by itself evidence of a hang. Do not cancel or rerun it merely because it is slow.
+
+**Neither run is green.** Re-fetch live PR HEAD and CI state before acting. Do not merge PR #17 until the run for the exact current HEAD passes:
 - real PostgreSQL integration tests;
 - customer-auth HTTP tests;
 - TypeScript;
