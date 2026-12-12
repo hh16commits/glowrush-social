@@ -462,3 +462,38 @@ The owner explicitly chose to proceed without Staging and release the merged mai
 - Do not make Staging a required gate or deploy future changes to the Staging Worker.
 - The legacy Staging Worker/configuration was left untouched; no Staging credentials or Production secrets were copied.
 - Production changes remain limited to explicitly requested releases. Never publish Instagram content, launch ads, or modify Shop orders/catalog/prices/stock as part of a code deployment.
+
+
+---
+
+## 17. Production #59 — Instagram published-media deletion (2026-12-12)
+
+### Implemented and deployed
+- Main commit: `3f14879a803bde53fa7ccb5b0633f94824ae3fe5c02fc0272e4dff205ffcc08a`.
+- CI run #930 / ID `48990377724`: **success**, `npm run check` passed and **237/237 tests passed**.
+- Production Worker release: **#59**, version `fa26a982-f07f-45ce-933f-9adc9d4e883b`.
+- Production deployment: `e177aa0e-65bd-4413-af17-bdd5253a933a`, verified at **100% traffic**.
+- Production D1 schema was not changed. Existing AI, Production D1, R2 and secret bindings were preserved.
+- No secret values were read, printed, copied or rotated.
+
+### Delete workflow and safeguards
+- Replaced the stale “Meta does not support deletion” diagnostic with a real Worker route:
+  `DELETE /admin/instagram/media/{ig_media_id}`.
+- UI now has a per-publication `Удалить` action for connected owner/admin users and an explicit destructive confirmation.
+- Server independently verifies the media ID against the connected account's own recent media feed before issuing a Graph API DELETE request.
+- Supported feed types: `IMAGE`, `VIDEO`, and entire `CAROUSEL_ALBUM`. A carousel is deleted as a whole; individual children are not deleted separately. Stories are not shown in the existing Instagram Grid; this UI route does not expose Story selection. Ad posts are outside the supported deletion scope.
+- The action is audited in `social_activity_log`. The local uploaded media asset in R2 and historical GlowRush Social publishing records are retained. The UI removes a tile only after Meta confirms success.
+- Failures such as missing permission, invalid token or unsupported media return explicit messages; ambiguous outcomes are not automatically retried.
+- Added unit/integration coverage for role restrictions, confirmation, ownership verification, supported media types, permission failures, no-retry behavior and confirmed success.
+
+### Meta prerequisites and remaining live acceptance
+Meta's Instagram media delete capability was added on 2025-12-03 and is gated by `instagram_manage_contents` with Facebook Login. It does not apply to the Instagram Login-only flow. The Meta app must have the appropriate approved access and the system-user token used by GlowRush Social must carry the permission.
+
+**No real Instagram post was deleted during deployment or CI.** The actual account-level capability is not yet verified because it requires a user-approved delete attempt against a specifically selected publication. After opening the updated Instagram Grid:
+1. Confirm that a `Удалить` button appears on a current published tile.
+2. Choose a specific post that the owner explicitly approves for deletion and confirm the destructive prompt.
+3. Confirm success only if Meta returns `success: true`; otherwise use the returned permission/setup message. Do not retry an ambiguous result without first refreshing the Grid and checking Instagram.
+
+If Meta returns a permission error, review the Meta App Review / Facebook Login for Business grant for `instagram_manage_contents`, then issue a fresh system-user token with the approved permission. Never paste token values into chat or logs.
+
+A public browser-level Production smoke was not completed from the execution environment; Cloudflare's deployment API confirms version #59 at 100% traffic and all six Production bindings remain attached. The legacy Staging Worker and Staging resources were left untouched.
