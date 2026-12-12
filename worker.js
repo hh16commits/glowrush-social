@@ -1531,7 +1531,7 @@ function parseBrandProfileRow(row){
   return {...row,profile:profile&&typeof profile==="object"&&!Array.isArray(profile)?profile:null};
 }
 async function listBrandIntelligenceData(env){
-  const [active,draft,versions,facts]=await Promise.all([
+  const [active,draft,versions,facts,factHistory]=await Promise.all([
     env.DB.prepare("SELECT id,profile_key,version,revision,record_status,profile_json,created_by,updated_by,published_by,published_at,created_at,updated_at FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='active' LIMIT 1").first(),
     env.DB.prepare("SELECT id,profile_key,version,revision,record_status,profile_json,created_by,updated_by,published_at,created_at,updated_at FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='draft' LIMIT 1").first(),
     env.DB.prepare("SELECT id,version,revision,record_status,created_by,updated_by,published_by,published_at,created_at,updated_at FROM social_ai_brand_profiles WHERE profile_key='glowrush' ORDER BY version DESC LIMIT 12").all(),
