@@ -1,6 +1,7 @@
 import { isSupportedVideoHeader } from "./video-validation.js";
 import { normalizeMetaGraphError, formatMetaGraphError } from "./meta-api-error.js";
 import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId, isValidInstagramMediaId } from "./publishing-engine.js";
+import { inspectInstagramCleanupPermissions } from "./instagram-cleanup-auth.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
 import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct } from "./growth-workspace.js";
@@ -1527,9 +1528,6 @@ async function getInstagramCleanupStatus(request,env){
   }
   const accountId=resolveInstagramAccountId(env);
   if(!accountId)return json({ok:false,error:"instagram_account_not_configured",message:"Instagram Account ID не настроен для этой среды."},503);
-  if(!env.META_SYSTEM_USER_ACCESS_TOKEN){
-    return json({ok:false,error:"meta_token_missing",message:"Не настроен Meta system-user access token."},503);
-  }
   const channel=await env.DB.prepare(
     "SELECT external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' ORDER BY created_at ASC LIMIT 1"
   ).first();
@@ -1539,34 +1537,83 @@ async function getInstagramCleanupStatus(request,env){
   if(String(channel.external_account_id)!==accountId){
     return json({ok:false,error:"instagram_channel_account_mismatch"},409);
   }
-  try{
-    const result=await graphGet("/me/permissions",env.META_SYSTEM_USER_ACCESS_TOKEN);
-    const permissions=Array.isArray(result.data)?result.data:[];
-    const deletePermission=permissions.find(item=>item?.permission==="instagram_manage_contents");
-    const permissionStatus=deletePermission?.status==="granted"?"granted":
-      deletePermission?.status==="declined"?"declined":"missing";
+
+  const account={id:channel.external_account_id,username:channel.username||null};
+  const token=env.META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN;
+  const base={
+    account,
+    apiVersion:META_API_VERSION,
+    connectionMode:"facebook_login",
+    token:{type:"facebook_user_access_token",status:token?"configured":"not_configured"},
+    permission:{name:"instagram_manage_contents",status:token?"not_checked":"not_configured"},
+    permissions:{
+      instagram_basic:"not_checked",
+      instagram_manage_contents:"not_checked"
+    },
+    permissionReady:false,
+    accountVerified:null,
+    deletionEndpointStatus:"not_probed",
+    deleteEnabled:false
+  };
+
+  if(!token){
     return json({
       ok:true,
-      account:{id:channel.external_account_id,username:channel.username||null},
-      apiVersion:META_API_VERSION,
-      connectionMode:"facebook_login",
-      permission:{name:"instagram_manage_contents",status:permissionStatus},
-      permissionReady:permissionStatus==="granted",
-      deletionEndpointStatus:"not_probed",
-      note:permissionStatus==="granted"
-        ?"Разрешение выдано. Поддержку удаления конкретного типа медиа нужно подтвердить первым выбранным материалом."
-        :"Meta пока не выдала приложению instagram_manage_contents. Удаление через GlowRush Social отключено."
+      ...base,
+      note:"Для проверки удаления нужен отдельный Facebook User Access Token с Facebook Login. META_SYSTEM_USER_ACCESS_TOKEN продолжает использоваться для существующих функций публикации и аналитики и не меняется."
+    });
+  }
+
+  try{
+    const result=await graphGet("/me/permissions",token);
+    const permissionState=inspectInstagramCleanupPermissions(result.data);
+    const permissions={
+      instagram_basic:permissionState.instagramBasic,
+      instagram_manage_contents:permissionState.instagramManageContents
+    };
+    const permission={
+      name:"instagram_manage_contents",
+      status:permissionState.instagramManageContents
+    };
+
+    if(!permissionState.permissionReady){
+      return json({
+        ok:true,
+        ...base,
+        token:{type:"facebook_user_access_token",status:"configured"},
+        permission,
+        permissions,
+        note:"Отдельный Facebook User Access Token найден, но не содержит все необходимые разрешения instagram_basic и instagram_manage_contents. Удаление отключено."
+      });
+    }
+
+    const profile=await graphGet("/"+encodeURIComponent(accountId)+"?fields=id,username",token);
+    const accountVerified=String(profile.id)===accountId;
+    return json({
+      ok:true,
+      ...base,
+      token:{type:"facebook_user_access_token",status:"configured"},
+      accountVerified,
+      account:accountVerified
+        ?{id:channel.external_account_id,username:profile.username||channel.username||null}
+        :account,
+      permission,
+      permissions,
+      permissionReady:accountVerified,
+      note:accountVerified
+        ?"Facebook User Access Token имеет нужные разрешения и подтверждён для подключённого Instagram-аккаунта. Поддержка DELETE для выбранного media ID ещё не проверялась; удаление остаётся отключённым."
+        :"Facebook User Access Token имеет разрешения, но открывает другой Instagram-аккаунт. Удаление отключено."
     });
   }catch(error){
     return json({
       ok:false,
-      error:"instagram_permission_check_failed",
-      message:"Не удалось безопасно проверить разрешения Meta. Удаление отключено до успешной проверки.",
+      ...base,
+      error:"instagram_delete_authorization_check_failed",
+      message:"Не удалось проверить отдельный Facebook User Access Token. Убедитесь, что это User Access Token приложения с доступом к Facebook Page, связанной с нужным Instagram Professional Account.",
       metaError:error?.metaError||null
     },502);
   }
 }
-
 async function testTelegram(request,env){
   const identity=adminContext(request);
   if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return json({ok:false,error:"telegram_not_configured",message:"Добавьте TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID как Worker Secrets."},503);
