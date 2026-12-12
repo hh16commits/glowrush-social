@@ -8,9 +8,10 @@
 ## 1. Читать в таком порядке
 
 1. **Этот файл** — контекст, утверждённые решения и следующая задача.
-2. [Architecture v1.0](GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md) — целевая архитектура, модули, data flows, privacy, attribution, technical boundaries.
-3. [Implementation Plan](GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md) — этапы, приоритеты, workstreams, Definition of Done и PR sequence.
-4. [Discovery Plan](GLOWRUSH_AI_MARKETING_HUB_PLAN.md) — исторический discovery и исходный аудит. Его старые вопросы A/B/C и незакрытые формулировки заменены согласованными решениями ниже и в Architecture v1.0.
+2. [Stage 0 Audit](GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md) — фактический аудит Social и приватного Shop repo, order/refund API gaps, attribution gaps, CI blocker and PR sequence.
+3. [Architecture v1.0](GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md) — целевая архитектура, модули, data flows, privacy, attribution, technical boundaries.
+4. [Implementation Plan](GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md) — этапы, приоритеты, workstreams, Definition of Done и PR sequence.
+5. [Discovery Plan](GLOWRUSH_AI_MARKETING_HUB_PLAN.md) — исторический discovery и исходный аудит. Его старые вопросы A/B/C и незакрытые формулировки заменены согласованными решениями ниже и в Architecture v1.0.
 
 ## 2. Проектная цель — уже определена
 
