@@ -456,8 +456,12 @@ Do not restart product discovery and do not repeat confirmed owner decisions D1â
 - Latest PR HEAD at this update: `31dde1baf24cbbf4e35baf1fa7e332df6c1c073a`.
 - The Finance helper now returns a scalar result while retaining transaction-scoped advisory locks for both default sales and historical suspense accounts.
 - Integration tests cover simultaneous payment confirmations and concurrent historical-refund account creation plus idempotent replay.
-- CI run #48933707061 (intermediate commit `9304cd2be36ecd044f8d89cb7a2755adec92973e`) had completed dependency installation and test database migrations and was running tests.
-- CI run #48933797241 targets the latest HEAD and was queued behind the shared dedicated test database workflow.
+Last checked: **2026-12-12 05:07 UTC**.
+
+- CI run #48933707061 (run #186; intermediate commit `9304cd2be36ecd044f8d89cb7a2755adec92973e`) is **in progress**. Dependency installation and test-database migrations passed; `npm test` is still running; auth HTTP, TypeScript and Cloudflare build are pending.
+- CI run #48933797241 (run #187) is **pending** and targets the exact current PR HEAD `31dde1baf24cbbf4e35baf1fa7e332df6c1c073a`; it is queued behind the workflow's shared test-database concurrency group.
+- Historical baseline: Shop CI run #185 spent about 31.5 minutes in `npm test` before reporting the original advisory-lock failures. Several minutes in the current test step alone is not evidence of a hang; do not cancel or rerun solely for runtime.
+- Social documentation PR #34 remains open and unmerged. Its CI run #48934112079 passed for the then-current head `fc3302c23425033ebe653da0a0422e70d997fc51837ca522c0808c0fc51bf329`; any new docs commit must receive a fresh CI check.
 
 **Do not mark PR A complete or merge it until the CI run for the exact latest HEAD passes PostgreSQL integration tests, customer-auth HTTP tests, TypeScript and Cloudflare build.** Inspect logs and fix failures on the same branch.
 
