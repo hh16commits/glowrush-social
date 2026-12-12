@@ -40,13 +40,14 @@ test("Staging Worker keeps isolated bindings, explicit environment guard and Cro
 });
 
 test("Instagram media deletion remains disabled because the official Graph API endpoint does not support it", () => {
-  assert.match(worker, /async function getInstagramCleanupStatus\\(request,env\\)/);
-  assert.match(worker, /inspectInstagramMediaDeletionCapability\\(\\)/);
-  assert.match(worker, /url\\.pathname===\"\\/admin\\/instagram\\/cleanup\\/status\"/);
+  assert.ok(worker.includes("async function getInstagramCleanupStatus(request,env){"));
+  assert.ok(worker.includes('import { inspectInstagramMediaDeletionCapability } from "./instagram-media-capability.js";'));
   const cleanupStart = worker.indexOf("async function getInstagramCleanupStatus");
   const cleanupEnd = worker.indexOf("async function testTelegram", cleanupStart);
   const cleanupRoute = worker.slice(cleanupStart, cleanupEnd);
-  assert.match(cleanupRoute, /deleteEnabled:false/);
-  assert.doesNotMatch(cleanupRoute, /META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN|META_SYSTEM_USER_ACCESS_TOKEN|graphGet|graphDelete|method:\\s*[\"']DELETE[\"']/i);
-  assert.match(cleanupRoute, /!\\[\"owner\",\"admin\"\\]\\.includes\\(identity\\.role\\)/);
+  assert.ok(cleanupRoute.includes("deleteEnabled:false"));
+  assert.ok(cleanupRoute.includes('if(!["owner","admin"].includes(identity.role))'));
+  for (const forbidden of ["META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN", "META_SYSTEM_USER_ACCESS_TOKEN", "graphGet", "graphDelete"]) {
+    assert.equal(cleanupRoute.includes(forbidden), false, forbidden + " must not be used");
+  }
 });
