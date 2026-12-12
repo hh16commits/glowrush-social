@@ -505,15 +505,18 @@ This is a CI/test finding. It does not by itself establish whether Production ru
 
 ### PR A — Shop CI hardening (first)
 
-**Implementation status — 2026-12-12:** implemented in [Shop PR #17](https://github.com/hh16commits/glowrush-app/pull/17), branch `fix/finance-advisory-lock-prisma-void`. The PR changes only `src/server/services/finance.service.ts` and `tests/integration.test.ts`; no migration.
+**Implementation status — 2026-12-12:** merged via [Shop PR #17](https://github.com/hh16commits/glowrush-app/pull/17) into Shop `main` commit `e20d94645e096d581411aec4d738a60926415e3e`. It changes only `src/server/services/finance.service.ts` and `tests/integration.test.ts`; no migration.
 
 The current helper `lockFinanceKey()` preserves transaction-scoped advisory locking while projecting a scalar integer to Prisma. Both default-sales and historical-suspense locks use it. Regression tests cover concurrent default-account creation and concurrent historical refund fallback with idempotent replay.
 
-CI tracking:
-- Run #48933707061: intermediate commit `9304cd2be36ecd044f8d89cb7a2755adec92973e`; passed dependency install and test DB migration, was running tests at the last status check.
-- Run #48933797241: current PR HEAD `31dde1baf24cbbf4e35baf1fa7e332df6c1c073a`; pending behind the shared test database workflow concurrency group at the last status check.
+Final verification:
+- Shop CI run `48969937608` on exact main commit `e20d94645e096d581411aec4d738a60926415e3e`: success.
+- PostgreSQL integration tests: 86 passed, 0 failed, 1 skipped.
+- Customer-auth HTTP tests: 1 passed, 0 failed.
+- TypeScript and Cloudflare Workers build: passed.
+- Preview Deploy run `48969937561`: success.
 
-**Do not treat PR A as complete yet.** Verify that the run for current HEAD passes the PostgreSQL integration suite, auth HTTP tests, TypeScript and Cloudflare build. PR #17 remains open and unmerged until normal review/release decision.
+PR A is complete. This is not a Production deployment.
 
 Repository: `hh16commits/glowrush-app`.
 
