@@ -447,15 +447,28 @@ Confirmed:
 
 Do not restart product discovery and do not repeat confirmed owner decisions D1–D4.
 
-## 13. Next execution sequence after Stage 0
+## 13. Current execution state and next sequence
 
-1. **Shop CI hardening PR:** fix the Finance advisory-lock integration test failure in `hh16commits/glowrush-app`; rerun PostgreSQL integration tests, TypeScript and Cloudflare build. Keep this PR isolated from new marketing functionality.
-2. **Shop attribution PR:** design and persist first-touch and last non-direct attribution at first-party session/checkout level, including privacy/consent and attribution-window decisions.
-3. **Shop export API PR:** implement a dedicated authenticated GET-only machine-to-machine export/event endpoint. Whitelist fields; no customer PII, payment proofs, delivery address or staff identifiers. Cursor must reliably cover order, delivery, payment and refund events.
-4. **Social connector PR:** add a server-side Worker connector, dedicated Worker secret, idempotent event sync, source freshness and D1 storage of only redacted marketing facts.
-5. **Deterministic commercial analytics PR:** build fulfilled counts, cash receipt/refund totals, merchandise/delivery split, cancellation/refund funnel, coupon/UTM attribution and coverage with golden tests.
-6. **AI Analytics / Strategist PRs:** only after the deterministic data layer is accepted, add sourced explanations, hypotheses and marketing recommendations.
+### PR A — Shop Finance advisory-lock fix is implemented and under CI
+
+- Shop PR: [#17](https://github.com/hh16commits/glowrush-app/pull/17).
+- Branch: `fix/finance-advisory-lock-prisma-void`.
+- Latest PR HEAD at this update: `31dde1baf24cbbf4e35baf1fa7e332df6c1c073a`.
+- The Finance helper now returns a scalar result while retaining transaction-scoped advisory locks for both default sales and historical suspense accounts.
+- Integration tests cover simultaneous payment confirmations and concurrent historical-refund account creation plus idempotent replay.
+- CI run #48933707061 (intermediate commit `9304cd2be36ecd044f8d89cb7a2755adec92973e`) had completed dependency installation and test database migrations and was running tests.
+- CI run #48933797241 targets the latest HEAD and was queued behind the shared dedicated test database workflow.
+
+**Do not mark PR A complete or merge it until the CI run for the exact latest HEAD passes PostgreSQL integration tests, customer-auth HTTP tests, TypeScript and Cloudflare build.** Inspect logs and fix failures on the same branch.
+
+### Next PRs after PR A is green and reviewed
+
+1. **Shop attribution PR:** design and persist first-touch and last non-direct attribution at first-party session/checkout level, including privacy/consent, direct-visit behavior, retention and attribution-window decisions. Stage 0 found no cookie-consent manager; do not repurpose authentication cookies or add ad pixels. Legal pages remain draft and require review.
+2. **Shop export API PR:** implement a dedicated authenticated GET-only machine-to-machine export/event endpoint. Whitelist fields; no customer PII, payment proofs, delivery address or staff identifiers. Cursor must reliably cover order, delivery, payment and refund events.
+3. **Social connector PR:** add a server-side Worker connector, dedicated Worker secret, idempotent event sync, source freshness and D1 storage of only redacted marketing facts.
+4. **Deterministic commercial analytics PR:** build fulfilled counts, cash receipt/refund totals, merchandise/delivery split, cancellation/refund funnel, coupon/UTM attribution and coverage with golden tests.
+5. **AI Analytics / Strategist PRs:** only after the deterministic data layer is accepted, add sourced explanations, hypotheses and marketing recommendations.
 
 Before starting each PR, refresh both repositories' current main and CI; do not rely on commit hashes in this document as future HEADs.
 
-**Immediate next task:** review and fix the isolated Shop Finance advisory-lock CI blocker. No Production deployment, migration, live data extraction or Instagram publishing is authorized by the documentation work.
+No Production deployment, migration, live data extraction or Instagram publishing is authorized by this documentation update.
