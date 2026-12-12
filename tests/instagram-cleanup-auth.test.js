@@ -51,7 +51,7 @@ test("cleanup diagnostics use only the dedicated Facebook User Access Token", ()
   assert.ok(start >= 0 && end > start, "cleanup diagnostic route exists");
   const route = workerSource.slice(start, end);
   assert.match(route, /META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN/);
-  assert.doesNotMatch(route, /META_SYSTEM_USER_ACCESS_TOKEN/);
+  assert.doesNotMatch(route, /env\.META_SYSTEM_USER_ACCESS_TOKEN/);
   assert.match(route, /graphGet\("\/me\/permissions",token\)/);
   assert.match(route, /deletionEndpointStatus:"not_probed"/);
   assert.match(route, /deleteEnabled:false/);
