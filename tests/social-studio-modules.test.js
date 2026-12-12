@@ -370,7 +370,8 @@ test("Grid reorder is one guarded D1 update and is not granted to editors", () =
   assert.match(route,/SELECT COUNT\(\*\) FROM eligible/);
   assert.match(route,/publish_lock_token IS NULL/);
   assert.match(route,/datetime\(p\.scheduled_at\)>datetime\('now','\+1 minute'\)/);
-  assert.equal((route.match(/\.prepare\(/g)||[]).length,2);
+  assert.equal((route.match(/\.prepare\(/g)||[]).length,3);
+  assert.equal((route.match(/UPDATE social_posts SET/g)||[]).length,1);
   assert.match(route,/grid_reorder_conflict/);
 });
 
