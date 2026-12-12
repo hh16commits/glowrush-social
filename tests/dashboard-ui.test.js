@@ -220,3 +220,24 @@ test("compact layouts stack Instagram preview above its helper copy", () => {
   const compactPreviewCss = DASHBOARD_HTML.slice(compactPreviewStart);
   assert.match(compactPreviewCss, /@media\(max-width:1200px\)\{\.previewbody\{flex-direction:column;align-items:center\}\.insta\{width:100%;flex:0 1 auto\}\.previewhint\{width:100%;max-width:420px\}\}/);
 });
+
+test("tablet workspace uses full-width editor and preview with a deliberate two-row toolbar", () => {
+  const marker = "/* Tablet workspace composition: prioritize readable panels over side-by-side columns. */";
+  const start = DASHBOARD_HTML.lastIndexOf(marker);
+  assert.ok(start > DASHBOARD_HTML.lastIndexOf("@media(min-width:761px) and (max-width:1200px)"));
+  const css = DASHBOARD_HTML.slice(start);
+  assert.ok(css.includes("@media(min-width:761px) and (max-width:1100px)"));
+  for (const rule of [
+    ".layout{grid-template-columns:minmax(0,1fr)!important;align-items:stretch;gap:16px}",
+    ".preview{position:static;top:auto}",
+    ".layout>.card{width:100%;min-width:0}",
+    ".insta{width:100%;max-width:min(100%,420px)}",
+    ".top{display:grid;grid-template-columns:minmax(0,1fr) 44px max-content max-content 44px max-content;grid-template-rows:auto auto",
+    ".crumb{grid-column:1/-1;grid-row:1;white-space:nowrap}",
+    ".notification-wrap{grid-column:2;grid-row:2}",
+    ".top>.chip{grid-column:3;grid-row:2}",
+    ".top>#trialToggle{grid-column:4;grid-row:2}",
+    ".top>#themeToggle{grid-column:5;grid-row:2}"
+  ]) assert.ok(css.includes(rule), "tablet workspace rule missing: " + rule);
+  assert.match(css, /\.top>\.install-slot\{grid-column:6;grid-row:2\}/);
+});
