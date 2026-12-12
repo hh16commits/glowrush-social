@@ -176,4 +176,8 @@ test("wide desktop keeps activity history and media library readable", () => {
   assert.ok(wideDesktopCss.includes(".activity-meta,.activity-time{font-size:10px}"));
   assert.ok(wideDesktopCss.includes(".media-grid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;padding:20px}"));
   assert.ok(wideDesktopCss.includes(".media-card-actions button{min-height:40px;padding:8px 7px;font-size:10px}"));
+  assert.ok(wideDesktopCss.includes(".navtitle{font-size:11px;letter-spacing:1.4px}"));
+  assert.ok(wideDesktopCss.includes(".navgroup-label{font-size:10px;letter-spacing:1.35px}"));
+  assert.ok(wideDesktopCss.includes(".head .eyebrow{font-size:11px}"));
+  assert.ok(wideDesktopCss.includes(".sub,.hint,.counter,.online,.sidefoot{font-size:11px}"));
 });
