@@ -44,69 +44,108 @@ Reach, views, followers и engagement — вспомогательные пок�
 
 Переиспользовать текущий dashboard, Growth Hub, Worker, D1, R2, Workers AI, calendar, Media Library, approvals, existing campaign and analytics modules. Не строить дублирующее приложение.
 
-## 5. Что уже есть в коде (code-level snapshot)
+## 5. Что уже есть в коде — cross-repository snapshot
 
-Базовый `main` на момент создания discovery PR:
-`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e` (2026-12-12).
+### GlowRush Social
 
-Подтверждённые текущие возможности:
-- Caption Assistant с Feed/Reels/Story и RU/UZ Latin/EN, переводом, CTA/hashtags/story overlay, styles, variants/favorites.
-- Content Ideas с JSON normalization.
-- Growth Hub с campaign records, competitor notes, hashtag library, scheduling insights, content recycling, team roles and approvals.
-- Existing Instagram Insights/social analytics, snapshots and comparisons.
-- Dashboard, calendar/planner, media library and existing guarded publishing workflow.
-- Cloudflare Worker + D1 + R2 + Workers AI; isolated Staging config exists.
-- Main has migrations `0001`–`0012` under `db/migrations`; before further schema work inspect Staging counterparts and live migration state.
+Audited \`main\`:
+\`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e\` (2026-12-12).
 
-What is **not verified as implemented**:
-- GlowRush shop orders/revenue connector in Social.
-- Confirmed order API/auth contract/status mapping.
-- UTM first/last touch persisted for shop orders.
-- unified Brand Intelligence layer.
-- AI strategist on commercial data.
-- AI analytics joining real orders to social campaigns.
-- live quality acceptance of all AI flows in RU/UZ/EN.
+Already implemented:
+- Caption Assistant: Feed/Reels/Story; RU/UZ Latin/EN; styles, CTA, hashtags, Story overlay, translation, saved variants/favorites.
+- Content Ideas with structured JSON normalization.
+- Growth Hub campaign records, competitor notes, hashtag library, schedule insights, content recycling, roles and approvals.
+- Instagram Insights/social analytics and daily snapshots.
+- Dashboard, planner/calendar, Media Library and guarded publishing workflow.
+- Cloudflare Worker + D1 + R2 + Workers AI; isolated Staging configuration.
+- Main includes migrations \`0001\`–\`0012\` under \`db/migrations\`.
 
-Known catalog endpoints from prior code audit:
-- `GET https://glowrush.uz/api/products/by-ids?ids=...&locale=...`
-- `GET https://glowrush.uz/api/search/suggest?q=...&locale=...`
+Social already has **catalog-only** integration:
+- \`GET https://glowrush.uz/api/products/by-ids?ids=...&locale=...\`
+- \`GET https://glowrush.uz/api/search/suggest?q=...&locale=...\`
 
-These product routes do **not** prove that an order endpoint exists. Never invent order API URLs. Search the actual GlowRush shop repo/source and verify its contract.
+The existing catalog connector does not provide order, payment, refund, UTM or revenue data.
+
+### GlowRush e-commerce shop
+
+The actual shop repo has been found and inspected:
+- Repo: \`hh16commits/glowrush-app\` (private, accessible in the connected GitHub account).
+- Audited \`main\`: \`db28af996e962e917b7a947519856a2dd2b7b861\`.
+- Last commit date in the inspected snapshot: 2026-12-06.
+- Source architecture: Next.js 15 App Router, TypeScript, Prisma/PostgreSQL, server-side order/business services.
+
+Already present in shop source:
+- Orders, order items and status history.
+- Payments and delivery timestamps.
+- Partial refund / refund-item entities.
+- Finance ledger with idempotent \`SALE_RECEIPT\` / \`SALE_REFUND\` records.
+- Coupon code / coupon redemption data.
+- UZS/USD currency values stored as integer minor units.
+- Product catalogue API already consumed by Social.
+
+Not present in the audited shop API/schema:
+- a dedicated machine-to-machine read-only orders/refunds export endpoint;
+- UTM / first-touch / last non-direct / referrer persistence in checkout or Order schema.
+
+Important restrictions:
+- \`GET /api/orders/[number]\` requires a buyer order token and returns customer name/address and other sensitive order details. Do not reuse it.
+- Admin order-read services are staff-session/permission based and return PII. Do not expose them as-is.
+- CouponRedemption contains customerPhone; only safe promo dimensions may cross the integration boundary.
+- Historical orders with no stored attribution must remain unknown; do not reconstruct made-up UTM.
+
+### Current CI gate in Shop
+
+Latest inspected Shop main workflow:
+- Run #185 / ID \`47629887917\` on 2026-12-06.
+- 85 tests: 68 passed, 16 failed, 1 skipped.
+- Failure step: \`Run tests\`; TypeScript and Cloudflare build steps were skipped.
+- Repeated stack points to \`lockDefaultSalesCurrency()\` in \`src/server/services/finance.service.ts\`: PostgreSQL \`pg_advisory_xact_lock(...)\` returns \`void\`, but the current call uses Prisma \`$queryRaw\`, which cannot deserialize that result.
+- The failing integration scenarios include payment/finance and order/refund/concurrency flows.
+
+This is a CI/test finding, not proof that Production is currently failing. Fix it in a small isolated Shop PR before depending on the payment/refund lifecycle for Marketing Hub exports.
+
+For field-level evidence and details, read [Stage 0 Audit](GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md).
 
 ## 6. Current GitHub documentation state
 
 PR #34:
 - URL: https://github.com/hh16commits/glowrush-social/pull/34
-- Branch: `docs/ai-marketing-hub-discovery`
-- Base: `main`
-- Purpose: documentation-only planning and architecture.
-- The PR must remain separate from any application code change.
-- At the last verification `main` HEAD was `3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e`; verify again before the next commit/PR action.
+- Branch: \`docs/ai-marketing-hub-discovery\`
+- Base: \`main\`
+- Documentation-only planning, architecture and Stage 0 audit.
+- The PR must remain separate from application code and shop code changes.
+- At the last source verification Social \`main\` HEAD was \`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e\`; Shop \`main\` HEAD was \`db28af996e962e917b7a947519856a2dd2b7b861\`. Refresh both before the next code PR.
 
-This branch contains or is intended to contain:
-- `docs/GLOWRUSH_AI_MARKETING_HUB_PLAN.md`
-- `docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md`
-- `docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md`
-- `docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md`
+Documentation files in the branch:
+- \`docs/GLOWRUSH_AI_MARKETING_HUB_PLAN.md\`
+- \`docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md\`
+- \`docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md\`
+- \`docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md\`
+- \`docs/GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md\`
 
-Do not assume the documentation PR has been merged. Check its live state.
+Do not assume PR #34 has been merged. Check its live state.
 
-## 7. Exact next task — continue from Stage 0
+## 7. Exact next task — do not restart Stage 0
 
-**Do not ask the owner to reselect A/B/C. Do not repeat D1–D4. Do not start writing product features yet.**
+**Stage 0 audit is complete for the accessible source snapshots. Do not ask the owner to reselect A/B/C or repeat decisions D1–D4.**
 
-Perform Stage 0 from the Implementation Plan:
+Next execution sequence:
 
-1. Fetch current repository metadata and latest main commit/CI.
-2. Inspect current `worker.js`, `caption-assistant.js`, `growth-workspace.js`, `dashboard-ui.js`, tests, all D1 migrations, Staging config and README.
-3. Produce a factual matrix: implemented / partial / missing / unverified.
-4. Find the GlowRush e-commerce repository/API implementation and locate the actual read-only orders, order-items, status, refunds and UTM tracking contract.
-5. If a relevant shop repository is not connected/available, search the connected GitHub repositories and report exactly what access/source is missing. Do not guess endpoints.
-6. Define the minimal integration contract, data minimization plan, money/status mapping, pagination and incremental sync.
-7. Map existing Growth Hub/analytics entities and routes to the future modules; identify where reuse is possible.
-8. Return one concise but complete Stage 0 report with blockers and recommended next PR breakdown.
+1. Refresh current main + latest CI in both \`glowrush-app\` and \`glowrush-social\`.
+2. Start with an isolated Shop CI hardening PR: fix the void-returning Finance advisory-lock call safely, add focused regression coverage and rerun the full PostgreSQL integration suite, TypeScript and Cloudflare build.
+3. After Shop CI is green, design first-party attribution capture (first touch + last non-direct) in the shop. Inspect privacy/consent behavior and define the attribution window; old orders without evidence remain unknown.
+4. Design a dedicated GET-only read-only Shop export/event API with separate rotatable machine credentials and a strict PII-free field whitelist. Export must include Order/Delivery/Payment/Refund/Finance events and reliable cursor semantics.
+5. Then implement the Social Worker connector, idempotent sync and redacted D1 commerce facts.
+6. Then implement deterministic sales-first analytics; AI explanations/Strategist must sit on top of verified numbers, not calculate source-of-truth totals themselves.
 
-Only ask the owner a question if a genuine product decision cannot be resolved from existing files or by proposing a safe default. No long questionnaire.
+Before each PR:
+- inspect current source again;
+- verify the schema/migrations and test harness;
+- work in a dedicated feature branch;
+- run tests and CI;
+- do not combine unrelated Shop stabilization and Marketing API work.
+
+No question is needed to continue the Stage 0 findings. Ask the owner only if a new, unavoidable product decision remains after evidence and a recommended default have been presented.
 
 ## 8. Absolute safety boundaries
 
@@ -122,14 +161,24 @@ Only ask the owner a question if a genuine product decision cannot be resolved f
 
 ## 9. Ready-to-use message for the next chat
 
-```text
-Продолжаем GlowRush AI Marketing Hub в репозитории hh16commits/glowrush-social.
+\`\`\`text
+Продолжаем GlowRush AI Marketing Hub.
 
-Сначала прочитай целиком:
+Репозитории:
+- Social: hh16commits/glowrush-social
+- Shop: hh16commits/glowrush-app (private)
+
+Сначала прочитай:
 1) docs/GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md
-2) docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md
-3) docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md
-4) docs/GLOWRUSH_AI_MARKETING_HUB_PLAN.md
+2) docs/GLOWRUSH_AI_MARKETING_HUB_STAGE_0_AUDIT.md
+3) docs/GLOWRUSH_AI_MARKETING_HUB_ARCHITECTURE.md
+4) docs/GLOWRUSH_AI_MARKETING_HUB_IMPLEMENTATION_PLAN.md
+5) docs/GLOWRUSH_AI_MARKETING_HUB_PLAN.md
 
-Не начинай discovery заново и не задавай повторно согласованные вопросы D1–D4. Сначала проверь актуальный main и CI, затем выполни Stage 0: полный аудит текущего Social-кода и найди реальный read-only GlowRush shop orders/refunds/UTM API contract. Никаких выдуманных endpoints. Подготовь matrix implemented/partial/missing/unverified и следующий план PR. Пока не меняй Production, не запускай миграции и ничего не публикуй в Instagram.
-```
+Не начинай discovery заново и не переспрашивай решения D1–D4.
+Stage 0 уже выполнен: в Shop есть сущности заказов/оплат/частичных возвратов/Finance ledger, но нет M2M read-only export API и нет UTM/first/last touch capture. Social подключён только к публичному каталогу.
+
+Сначала проверь актуальные main и CI в обоих репозиториях. Затем начни отдельную техническую задачу в hh16commits/glowrush-app: исправить CI failure в lockDefaultSalesCurrency(), где pg_advisory_xact_lock() возвращает void, а код читает его через Prisma $queryRaw. Ничего не меняй в Production. После зелёных integration tests проектируй отдельные Shop PR для UTM attribution и read-only export API; только потом подключай Social.
+
+Не публикуй ничего в Instagram, не меняй расписания/медиа, заказы, цены, скидки или остатки.
+\`\`\`
