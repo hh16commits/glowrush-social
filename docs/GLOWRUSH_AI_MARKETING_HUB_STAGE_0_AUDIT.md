@@ -283,6 +283,20 @@ Before Social attribution reports are built:
 
 The exact cookie/session mechanism, attribution window and privacy text require code/legal review before implementation.
 
+### 5.4 Cookie, session and consent review
+
+A targeted source review was also performed before specifying the attribution implementation:
+
+- \`src/middleware.ts\` performs locale redirects only; it contains no campaign attribution or consent handling.
+- The shop layout composes the existing ShopProvider, Header, Footer and navigation/cart UI. No cookie-consent manager or marketing-consent banner was found in the inspected application components.
+- \`src/server/auth/session.ts\` defines two purpose-specific authentication cookies: \`gr_staff\` and \`gr_customer\`. They are HMAC-signed, \`HttpOnly\`, \`SameSite=Strict\`, \`Secure\` in production, and use separate purposes and lifetimes. These are authentication cookies, not marketing attribution storage.
+- The localized legal page at \`src/app/[locale]/(shop)/legal/[kind]/page.tsx\` explicitly displays the \`legal.draft\` warning. The Shop README states that legal pages are drafts and must be reviewed by a lawyer.
+- No existing persisted first-party marketing attribution/session record was found in the inspected source.
+
+**Implementation consequence:** do not repurpose staff/customer auth cookies for attribution, and do not add advertising pixels or third-party trackers as part of the UTM work. The next attribution PR must explicitly define the minimum first-party fields, retention period, direct-visit behavior, consent/choice requirements and how users can exercise those choices. Legal text must be reviewed/approved before representing the collection policy as final. No jurisdiction-specific consent conclusion is assumed by this source audit.
+
+
+
 ---
 
 ## 6. GlowRush Social current-state matrix
