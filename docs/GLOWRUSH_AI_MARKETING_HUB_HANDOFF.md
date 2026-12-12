@@ -94,6 +94,10 @@ Important restrictions:
 - CouponRedemption contains customerPhone; only safe promo dimensions may cross the integration boundary.
 - Historical orders with no stored attribution must remain unknown; do not reconstruct made-up UTM.
 
+### Attribution privacy prerequisite
+
+The shop currently has signed staff/customer authentication cookies, but no cookie-consent manager or marketing-consent banner was found in the inspected source. The legal page displays a draft warning and README says legal pages require lawyer review. Do not reuse auth cookies for attribution or introduce advertising pixels in the UTM PR. Read Stage 0 Audit section 5.4 before designing first-party attribution persistence, consent choices and retention.
+
 ### Current CI gate in Shop
 
 Latest inspected Shop main workflow:
