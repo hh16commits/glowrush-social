@@ -344,13 +344,18 @@ test("Brand Intelligence D1 schema executes in SQLite and enforces profile/fact 
 });
 
 test("Brand Intelligence migrations are additive and identical across Production and Staging", () => {
-  for (const name of ["0012_media_delete_recovery.sql", "0013_brand_intelligence.sql"]) {
-    const production = readFileSync(new URL("../db/migrations/" + name, import.meta.url), "utf8");
-    const staging = readFileSync(new URL("../db/staging-migrations/" + name, import.meta.url), "utf8");
-    assert.equal(staging, production, name + " must match between Production and Staging");
-    assert.doesNotMatch(production, /\bDROP\s+(TABLE|COLUMN|INDEX)\b/i);
-  }
-  const migration = readFileSync(new URL("../db/migrations/0013_brand_intelligence.sql", import.meta.url), "utf8");
+  const production0012 = readFileSync(new URL("../db/migrations/0012_media_delete_recovery.sql", import.meta.url), "utf8");
+  const staging0012 = readFileSync(new URL("../db/staging-migrations/0012_media_delete_recovery.sql", import.meta.url), "utf8");
+  assert.match(production0012,/ALTER TABLE social_media ADD COLUMN delete_started_at TEXT/);
+  assert.match(staging0012,/Reconciliation-only migration/);
+  assert.match(staging0012,/SELECT 1;/);
+  assert.doesNotMatch(staging0012,/ALTER TABLE/i);
+
+  const production0013 = readFileSync(new URL("../db/migrations/0013_brand_intelligence.sql", import.meta.url), "utf8");
+  const staging0013 = readFileSync(new URL("../db/staging-migrations/0013_brand_intelligence.sql", import.meta.url), "utf8");
+  assert.equal(staging0013,production0013,"0013_brand_intelligence.sql must match between Production and Staging");
+  assert.doesNotMatch(production0013, /\bDROP\s+(TABLE|COLUMN|INDEX)\b/i);
+  const migration = production0013;
   assert.match(migration, /CREATE TABLE IF NOT EXISTS social_ai_brand_profiles/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS social_ai_brand_facts/);
   assert.match(migration, /UNIQUE \(fact_key, version\)/);
