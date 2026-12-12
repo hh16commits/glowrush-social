@@ -2,8 +2,8 @@
 
 > **Версия:** 1.0-draft  
 > **Дата фиксации:** 2026-12-12 (UTC+5)  
-> **Репозиторий:** \`hh16commits/glowrush-social\`  
-> **Базовый commit main:** \`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e\`  
+> **Репозиторий:** `hh16commits/glowrush-social`  
+> **Базовый commit main:** `3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e`  
 > **Статус:** архитектурный проект для дальнейшего согласования и реализации. Документ фиксирует подтверждённые владельцем бизнес-правила и отделяет их от предлагаемых технических решений. Это НЕ описание уже реализованной функциональности.
 
 ## 1. Назначение и продуктовая цель
@@ -14,7 +14,7 @@ GlowRush AI Marketing Hub — единый маркетинговый центр
 
 Цикл работы системы:
 
-\`Данные магазина + данные каналов → контекст бренда → анализ → стратегия → контент/кампания → человеческое подтверждение → измерение заказов и выручки → новые рекомендации\`
+`Данные магазина + данные каналов → контекст бренда → анализ → стратегия → контент/кампания → человеческое подтверждение → измерение заказов и выручки → новые рекомендации`
 
 AI — помощник в анализе и подготовке решений. Он не является автономным оператором магазина или рекламного кабинета.
 
@@ -81,7 +81,7 @@ AI — помощник в анализе и подготовке решений
 - Основной каналовый отчёт использует последний непрямой источник (last non-direct), когда он достоверно сохранён.
 - Первый источник доступен как отдельный показатель пути клиента.
 - Промокод показывается как отдельный assisted/influence signal, а не как дополнительная продажа поверх уже атрибутированного заказа.
-- Неизвестный источник обозначается как \`unknown / unassigned\`; нельзя автоматически приписывать его Instagram.
+- Неизвестный источник обозначается как `unknown / unassigned`; нельзя автоматически приписывать его Instagram.
 - Каждый заказ и его выручка учитываются только один раз в итогах.
 - Окно атрибуции и точная логика direct/referral будут зафиксированы после изучения фактического механизма UTM/cookie/session в магазине.
 
@@ -89,7 +89,7 @@ AI — помощник в анализе и подготовке решений
 
 ### 3.1 Подтверждено в исходниках
 
-На базовом \`main\` зафиксирован commit \`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e\` (2026-12-12).
+На базовом `main` зафиксирован commit `3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e` (2026-12-12).
 
 В репозитории уже есть:
 - Cloudflare Worker как API и серверная бизнес-логика.
@@ -104,11 +104,11 @@ AI — помощник в анализе и подготовке решений
 - Growth Hub: команды/роли, согласования, кампании, ручные заметки о конкурентах, хештег-библиотека, schedule insights и content recycling.
 - Analytics snapshots и сравнения периодов.
 - Существующий schedule insight считает распределение опубликованных постов по времени. Это не равно статистически доказанным лучшим часам по конверсии или продажам.
-- Существующие миграции включают \`0001\`–\`0012\` в \`db/migrations\`; точную применённость к Production/Staging и parity нужно проверять на дату каждого релиза.
+- Существующие миграции включают `0001`–`0012` в `db/migrations`; точную применённость к Production/Staging и parity нужно проверять на дату каждого релиза.
 
 Основная ветка на момент фиксации:
-- \`main\`: \`3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e\`.
-- CI Run #750 на зафиксированном commit ранее сообщал об успешных \`verify\` и \`staging-smoke\`. Для каждого нового PR требуется заново проверять CI.
+- `main`: `3766173c94f85d46416b712e5ac88864800e14e7c0091a3f84a5238a62e7098e`.
+- CI Run #750 на зафиксированном commit ранее сообщал об успешных `verify` и `staging-smoke`. Для каждого нового PR требуется заново проверять CI.
 
 ### 3.2 Что не подтверждено как реализованное
 
@@ -124,14 +124,14 @@ AI — помощник в анализе и подготовке решений
 
 ### 3.3 Актуальная точка входа для технического аудита
 
-Перед кодированием перечитать на свежем \`main\`:
-- \`worker.js\`
-- \`caption-assistant.js\`
-- \`growth-workspace.js\`
-- \`dashboard-ui.js\`
-- \`db/migrations/\` и \`db/staging-migrations/\`
-- соответствующие тесты в \`tests/\`
-- \`README.md\`, \`wrangler.jsonc\`, \`wrangler.staging.jsonc\`
+Перед кодированием перечитать на свежем `main`:
+- `worker.js`
+- `caption-assistant.js`
+- `growth-workspace.js`
+- `dashboard-ui.js`
+- `db/migrations/` и `db/staging-migrations/`
+- соответствующие тесты в `tests/`
+- `README.md`, `wrangler.jsonc`, `wrangler.staging.jsonc`
 - e-commerce API и серверную реализацию order/checkout/UTM tracking в отдельном GlowRush shop repo, если он доступен.
 
 Документ не заменяет этот аудит. Не предполагать, что файлы, маршруты или схемы не менялись после базового commit.
@@ -219,7 +219,7 @@ Strategist не должен говорить, что кампания «уве�
 - KPI plan и контроль выполнения;
 - сводка результата после завершения.
 
-Использовать существующие Growth Hub сущности (\`social_campaigns\`, связи с постами, planner и approvals), если их текущая схема удовлетворяет задаче. Не создавать параллельные таблицы кампаний. Если потребуются дополнительные поля — отдельная additive migration после аудита и review.
+Использовать существующие Growth Hub сущности (`social_campaigns`, связи с постами, planner и approvals), если их текущая схема удовлетворяет задаче. Не создавать параллельные таблицы кампаний. Если потребуются дополнительные поля — отдельная additive migration после аудита и review.
 
 AI сначала создаёт campaign draft / plan. Сохранение, перенос в calendar, изменение существующего плана и дальнейшие действия выполняются по роли и через подтверждение человека.
 
@@ -273,7 +273,7 @@ ROAS, CPA и paid CAC разрешено показывать как точны�
 
 ### 5.1 Логические слои
 
-\`\`\`text
+```text
 GlowRush Social Dashboard
   └─ AI Marketing Hub UI
        ├─ Strategist workspace
@@ -305,7 +305,7 @@ Cloudflare Worker / API
 Persistence
   ├─ D1: brand metadata, campaigns, artifacts, aggregates, audit
   └─ R2: approved/generated media assets and files
-\`\`\`
+```
 
 ### 5.2 Текущая платформа и принцип переиспользования
 
@@ -323,18 +323,18 @@ Persistence
 
 Каждый AI use-case вызывается через общий orchestration interface, например логически:
 
-\`runAiTask({ taskType, actor, validatedInput, contextRefs, locale })\`
+`runAiTask({ taskType, actor, validatedInput, contextRefs, locale })`
 
 Ответ — типизированный объект:
-- \`task_type\`
-- \`status\`
-- \`data\`
-- \`warnings\`
-- \`sources\`
-- \`prompt_version\`
-- \`model_id\`
-- \`created_at\`
-- \`quality_checks\`
+- `task_type`
+- `status`
+- `data`
+- `warnings`
+- `sources`
+- `prompt_version`
+- `model_id`
+- `created_at`
+- `quality_checks`
 
 Это контракт концептуальный; финальные TS/JSDoc типы и совместимость с кодовым стилем определяются после изучения текущего Worker.
 
@@ -371,7 +371,7 @@ Context Builder собирает ограниченный пакет:
 
 Для каждого task type определить строгую схему. Pipeline:
 
-\`Validate input → Build context → Call model → Parse → Validate schema → Check factual constraints → Save draft/result → Return warnings\`
+`Validate input → Build context → Call model → Parse → Validate schema → Check factual constraints → Save draft/result → Return warnings`
 
 Обработка обязательна для:
 - malformed JSON;
@@ -404,8 +404,8 @@ GlowRush e-commerce остаётся источником истины для:
 - UTM/traffic attribution, если shop действительно сохраняет эти поля.
 
 Известные каталожные REST-вызовы, найденные в Social code audit:
-- \`GET https://glowrush.uz/api/products/by-ids?ids=...&locale=...\`
-- \`GET https://glowrush.uz/api/search/suggest?q=...&locale=...\`
+- `GET https://glowrush.uz/api/products/by-ids?ids=...&locale=...`
+- `GET https://glowrush.uz/api/search/suggest?q=...&locale=...`
 
 Эти endpoints относятся к каталогу и поиску. Они **не подтверждают наличие order API**. Endpoint заказов, auth contract и pagination/cursor пока не подтверждены; их нельзя придумывать.
 
@@ -466,14 +466,14 @@ AI получает только сводные/обезличенные дан�
 Если Social DB хранит money integer units, выбрать согласованный integer representation и документировать scale. Нельзя предполагать, что формат магазина совпадает с D1.
 
 Определения:
-- \`created_orders\` — все успешно созданные заказы за период.
-- \`confirmed_orders\` — статусы, признанные магазином подтверждёнными.
-- \`fulfilled_orders\` — заказы, фактически выполненные/доставленные согласно shop status mapping.
-- \`cancelled_orders\` — отменённые заказы.
-- \`returned_orders\` — заказы/позиции с зарегистрированным возвратом.
-- \`gross_order_value\` — сумма до вычета фактических возвратов, с точной договорённой трактовкой скидок/доставки.
-- \`net_revenue\` — сумма payable/settled для выполненных заказов минус фактически зарегистрированные refunds; не вычитать скидку повторно, если source total уже after-discount.
-- \`units_sold_net\` — проданные единицы с вычетом возвращённых единиц, если shop предоставляет line-level refunds.
+- `created_orders` — все успешно созданные заказы за период.
+- `confirmed_orders` — статусы, признанные магазином подтверждёнными.
+- `fulfilled_orders` — заказы, фактически выполненные/доставленные согласно shop status mapping.
+- `cancelled_orders` — отменённые заказы.
+- `returned_orders` — заказы/позиции с зарегистрированным возвратом.
+- `gross_order_value` — сумма до вычета фактических возвратов, с точной договорённой трактовкой скидок/доставки.
+- `net_revenue` — сумма payable/settled для выполненных заказов минус фактически зарегистрированные refunds; не вычитать скидку повторно, если source total уже after-discount.
+- `units_sold_net` — проданные единицы с вычетом возвращённых единиц, если shop предоставляет line-level refunds.
 
 Если система магазина не предоставляет реальные refunded amounts или частичные возвраты, показывать показатель с data quality warning, а не выдавать приблизительную сумму за точную чистую выручку.
 
@@ -485,7 +485,7 @@ AI получает только сводные/обезличенные дан�
 3. Затем sync в отдельную нормализованную схему или aggregate snapshots — после решения о минимально необходимом хранении.
 4. Incremental sync только по надежному cursor/updated_at contract.
 5. Periodic reconciliation сверяет агрегаты Social с авторитетным shop источником.
-6. On-demand refresh показывает \`last_synced_at\` и статус connector.
+6. On-demand refresh показывает `last_synced_at` и статус connector.
 
 Не запускать синхронизацию заказов каждую минуту только потому, что у Worker уже есть Cron для publishing. Частота должна соответствовать API limits, актуальности отчёта и стоимости.
 
@@ -541,14 +541,14 @@ Instagram Insights не равен Meta Ads spend. Paid spend должен бы�
 ### 8.1 Принцип
 
 Сначала изучить существующие схемы. Переиспользовать текущие таблицы:
-- \`social_campaigns\`;
-- \`social_campaign_posts\`;
-- \`social_competitors\`;
-- \`social_competitor_observations\`;
-- \`social_hashtag_sets\`;
-- \`social_post_recycling\`;
-- \`social_ai_caption_variants\`;
-- \`social_ai_request_limits\`;
+- `social_campaigns`;
+- `social_campaign_posts`;
+- `social_competitors`;
+- `social_competitor_observations`;
+- `social_hashtag_sets`;
+- `social_post_recycling`;
+- `social_ai_caption_variants`;
+- `social_ai_request_limits`;
 - существующие analytics snapshots;
 - текущие planner, media, roles, approvals, activity and notifications.
 
@@ -557,13 +557,13 @@ Instagram Insights не равен Meta Ads spend. Paid spend должен бы�
 ### 8.2 Кандидатные сущности (не существующие таблицы по умолчанию)
 
 Потребности, которые могут потребовать новых additive tables:
-- \`social_ai_brand_profiles\` — версия и настройки бренда;
-- \`social_ai_brand_facts\` — подтверждённые факты, источники, timestamps;
-- \`social_ai_artifacts\` — стратегии, campaign briefs, storyboard, analytics reports;
-- \`social_ai_generation_runs\` — модель, prompt version, status, timings, quality result;
-- \`social_commerce_sync_state\` — sync cursor, watermark, source freshness;
-- \`social_commerce_order_facts\` / \`social_commerce_order_lines\` — минимальные коммерческие факты, если агрегатов недостаточно;
-- \`social_commerce_daily_aggregates\` — агрегированные KPI по дням/источникам/товарам/кампаниям.
+- `social_ai_brand_profiles` — версия и настройки бренда;
+- `social_ai_brand_facts` — подтверждённые факты, источники, timestamps;
+- `social_ai_artifacts` — стратегии, campaign briefs, storyboard, analytics reports;
+- `social_ai_generation_runs` — модель, prompt version, status, timings, quality result;
+- `social_commerce_sync_state` — sync cursor, watermark, source freshness;
+- `social_commerce_order_facts` / `social_commerce_order_lines` — минимальные коммерческие факты, если агрегатов недостаточно;
+- `social_commerce_daily_aggregates` — агрегированные KPI по дням/источникам/товарам/кампаниям.
 
 Это варианты проектирования, а не команда создавать все перечисленные таблицы. На следующем этапе выбрать минимальную схему; избегать хранения raw order/customer payload.
 
@@ -571,7 +571,7 @@ Instagram Insights не равен Meta Ads spend. Paid spend должен бы�
 
 - additive migrations only;
 - foreign keys и индексы по реально используемым запросам;
-- explicit \`created_at\`, \`updated_at\`, source timestamp и sync timestamp;
+- explicit `created_at`, `updated_at`, source timestamp и sync timestamp;
 - integer money values в согласованной currency/scale;
 - uniqueness/idempotency для external identifiers;
 - soft-failure и retry state для connectors;
@@ -581,7 +581,7 @@ Instagram Insights не равен Meta Ads spend. Paid spend должен бы�
 
 ## 9. Предлагаемые API use-cases
 
-Точные URL, метод, input schema и response envelope нужно окончательно привязать к текущему \`worker.js\` routing conventions. Ниже — логические use-cases, не уже существующие endpoints:
+Точные URL, метод, input schema и response envelope нужно окончательно привязать к текущему `worker.js` routing conventions. Ниже — логические use-cases, не уже существующие endpoints:
 
 - Brand context: read/update approved brand profile and fact records.
 - AI strategy: generate strategy from approved context and selected period/goals.
@@ -619,7 +619,7 @@ Security:
 
 ### 10.2 Генерация результата
 
-\`User task → permission check → input validation → context snapshot → model task → parse/validate → factual checks → draft artifact → human review → accepted action\`
+`User task → permission check → input validation → context snapshot → model task → parse/validate → factual checks → draft artifact → human review → accepted action`
 
 Каждый экран должен показывать:
 - откуда взяты данные;
@@ -631,7 +631,7 @@ Security:
 
 ### 10.3 Роли
 
-Существующие роли в Growth Hub включают \`admin\`, \`editor\`, \`approver\`, \`viewer\`. Их фактическую матрицу нужно перечитать и расширять только при необходимости.
+Существующие роли в Growth Hub включают `admin`, `editor`, `approver`, `viewer`. Их фактическую матрицу нужно перечитать и расширять только при необходимости.
 
 Предлагаемая логика:
 - Owner/admin: управляет brand knowledge, настройками, интеграцией и доступом.
