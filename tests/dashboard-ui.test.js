@@ -298,18 +298,19 @@ test("compact typography never drops secondary labels and phone navigation below
   assert.ok(compact.includes(".nav button{min-height:34px!important;padding:6px 8px!important;font-size:10px!important}"));
 });
 
-test("Instagram Grid checks the dedicated Facebook User Access Token without enabling deletion", () => {
+test("Instagram Grid explains that published-media deletion is unsupported by the official API", () => {
   assert.ok(DASHBOARD_HTML.includes('id="gridCheckCleanup"'));
   assert.ok(DASHBOARD_HTML.includes('id="gridCleanupPermission"'));
-  assert.match(script, /async function checkInstagramCleanupPermission\(\)/);
-  assert.match(script, /api\("\/admin\/instagram\/cleanup\/status",\{headers:headers\(\)\}\)/);
-  assert.match(script, /Facebook User Access Token/);
-  assert.match(script, /System User Token/);
-  assert.match(script, /permissionReady/);
-  assert.match(script, /проверка DELETE для конкретного материала не выполнялась/);
-  assert.match(workerSource, /url\.pathname==="\/admin\/instagram\/cleanup\/status"/);
-  assert.doesNotMatch(script, /\/admin\/instagram\/cleanup\/delete/);
+  assert.match(script, /async function checkInstagramCleanupPermission\\(\\)/);
+  assert.match(script, /api\\(\"\\/admin\\/instagram\\/cleanup\\/status\",\\{headers:headers\\(\\)\\}\\)/);
+  assert.match(script, /Meta не предоставляет удаление опубликованных материалов через Instagram Graph API/);
+  assert.match(script, /Дополнительный токен или разрешение не помогут/);
+  assert.match(script, /Проверить возможность удаления/);
+  assert.doesNotMatch(script, /Facebook User Access Token|instagram_manage_contents|META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN/);
+  assert.doesNotMatch(script, /\\/admin\\/instagram\\/cleanup\\/delete/);
+  assert.doesNotMatch(workerSource, /META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN/);
 });
+
 
 test("Meta permission-check button is revealed only to connected owners and admins", () => {
   assert.match(script, /\$\("gridCheckCleanup"\)\.hidden=\!\["owner","admin"\]\.includes\(adminRole\)/);
