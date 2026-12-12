@@ -298,13 +298,15 @@ test("compact typography never drops secondary labels and phone navigation below
   assert.ok(compact.includes(".nav button{min-height:34px!important;padding:6px 8px!important;font-size:10px!important}"));
 });
 
-test("Instagram Grid exposes a read-only Meta deletion-permission check, not a delete action", () => {
+test("Instagram Grid checks the dedicated Facebook User Access Token without enabling deletion", () => {
   assert.ok(DASHBOARD_HTML.includes('id="gridCheckCleanup"'));
   assert.ok(DASHBOARD_HTML.includes('id="gridCleanupPermission"'));
   assert.match(script, /async function checkInstagramCleanupPermission\(\)/);
   assert.match(script, /api\("\/admin\/instagram\/cleanup\/status",\{headers:headers\(\)\}\)/);
-  assert.match(script, /Meta выдала instagram_manage_contents/);
-  assert.match(script, /Удаление пока не включено/);
+  assert.match(script, /Facebook User Access Token/);
+  assert.match(script, /System User Token/);
+  assert.match(script, /permissionReady/);
+  assert.match(script, /удаление остаётся отключённым/);
   assert.match(workerSource, /url\.pathname==="\/admin\/instagram\/cleanup\/status"/);
   assert.doesNotMatch(script, /\/admin\/instagram\/cleanup\/delete/);
 });
