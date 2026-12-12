@@ -22,7 +22,7 @@ function dashboardScript() {
 
 function fact(overrides = {}) {
   return {
-    id: "fact-" + Math.random().toString(16).slice(2),
+    id: "fact-id",
     fact_key: "fact-key",
     version: 1,
     category: "product",
