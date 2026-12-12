@@ -158,6 +158,15 @@ test("phone-specific dashboard grids remain independent from desktop module sizi
   assert.match(DASHBOARD_HTML, /@media\(max-width:420px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
   assert.match(DASHBOARD_HTML, /@media\(min-width:761px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(auto-fill,minmax\(240px,1fr\)\)/);
 });
+  
+test("small-phone KPI grid remains two columns after broad phone overrides", () => {
+  const broadPhoneBreakpoint = DASHBOARD_HTML.lastIndexOf("@media(max-width:760px){");
+  const finalSmallPhoneBreakpoint = DASHBOARD_HTML.lastIndexOf("@media(max-width:420px){");
+  assert.ok(broadPhoneBreakpoint >= 0 && finalSmallPhoneBreakpoint > broadPhoneBreakpoint);
+  const finalSmallPhoneCss = DASHBOARD_HTML.slice(finalSmallPhoneBreakpoint);
+  assert.ok(finalSmallPhoneCss.startsWith("@media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats .stat:last-child{grid-column:1/-1}}"));
+  assert.ok(DASHBOARD_HTML.lastIndexOf(".stats{grid-template-columns:repeat(2,minmax(0,1fr))}") > broadPhoneBreakpoint);
+});
 
 test("wide desktop keeps activity history and media library readable", () => {
   const wideDesktopStart = DASHBOARD_HTML.lastIndexOf("@media (min-width:901px){");
