@@ -154,7 +154,7 @@ test("desktop dashboard keeps readable controls and a properly sized Instagram p
 });
 
 test("phone-specific dashboard grids remain independent from desktop module sizing", () => {
-  assert.match(DASHBOARD_HTML, /@media\(max-width:760px\)[\s\S]*?\.layout\{grid-template-columns:minmax\(0,1fr\)!important\}/);
+  assert.match(DASHBOARD_HTML, /@media\(max-width:760px\)[\s\S]*?\.layout\{grid-template-columns:minmax\(0,1fr\)!important;gap:10px\}/);
   assert.match(DASHBOARD_HTML, /@media\(max-width:420px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
   assert.match(DASHBOARD_HTML, /@media\(min-width:761px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(auto-fill,minmax\(240px,1fr\)\)/);
 });
