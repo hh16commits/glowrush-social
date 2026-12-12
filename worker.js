@@ -5,6 +5,8 @@ import { inspectInstagramMediaDeletionCapability } from "./instagram-media-capab
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
 import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct } from "./growth-workspace.js";
+import { buildBrandContext, normalizeBrandProfile, normalizeBrandFact } from "./brand-intelligence.js";
+
 const PWA_MANIFEST = "{\"id\":\"/\",\"name\":\"GlowRush Social\",\"short_name\":\"GlowRush\",\"description\":\"Планирование и автопубликация контента GlowRush в Instagram\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"display_override\":[\"standalone\",\"minimal-ui\"],\"orientation\":\"portrait\",\"background_color\":\"#fff6fa\",\"theme_color\":\"#d94387\",\"categories\":[\"business\",\"productivity\",\"social\"],\"icons\":[{\"src\":\"/icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"},{\"src\":\"/icon.svg\",\"sizes\":\"192x192\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"},{\"src\":\"/icon.svg\",\"sizes\":\"512x512\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"}]}";
 const PWA_SERVICE_WORKER = "const CACHE=\"glowrush-social-shell-v3\";\nconst SHELL=[\"/\",\"/manifest.webmanifest\",\"/icon.svg\"];\nself.addEventListener(\"install\",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));\nself.addEventListener(\"activate\",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(\"glowrush-social-\")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\nself.addEventListener(\"fetch\",e=>{const r=e.request,u=new URL(r.url);if(r.method!==\"GET\"||u.origin!==self.location.origin)return;if(u.pathname.startsWith(\"/admin/\")||u.pathname.startsWith(\"/media/\")||u.pathname===\"/health\")return;if(SHELL.includes(u.pathname)){e.respondWith(fetch(r).then(async response=>{try{const cache=await caches.open(CACHE);await cache.put(r,response.clone())}catch{}return response}).catch(()=>caches.match(r).then(response=>response||caches.match(\"/\"))));}});";
 const PWA_ICON = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\"><defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop stop-color=\"#f78fbd\"/><stop offset=\"1\" stop-color=\"#cf287d\"/></linearGradient></defs><rect width=\"512\" height=\"512\" rx=\"116\" fill=\"url(#g)\"/><circle cx=\"256\" cy=\"256\" r=\"174\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".25\" stroke-width=\"12\"/><path d=\"M346 176c-24-25-55-38-92-38-76 0-132 54-132 130 0 77 57 131 134 131 39 0 70-11 96-35v-91H248v54h44v12c-10 8-23 12-39 12-43 0-72-33-72-83 0-49 29-82 72-82 23 0 42 8 58 24z\" fill=\"#fff\"/><path d=\"M366 110l10 30 30 10-30 10-10 30-10-30-30-10 30-10z\" fill=\"#fff\"/></svg>";
@@ -753,16 +755,17 @@ async function generateCaption(request,env){
   }
   const rate=await consumeAiRequestLimit(request,env,"caption");
   const rateResponse=aiRateLimitResponse(rate);if(rateResponse)return rateResponse;
+  const brandContext=await loadBrandContext(env);
   try{
     const result=await env.AI.run("@cf/zai-org/glm-4.7-flash",{
-      messages:buildCaptionMessages(normalized.value),
+      messages:buildCaptionMessages({...normalized.value,brandContext}),
       max_completion_tokens:1100,
       temperature:0.65,
       stream:false
     });
     const parsed=normalizeCaptionModelOutput(result,normalized.value);
     if(!parsed.ok)return json({ok:false,error:"ai_response_invalid",message:"Модель вернула пустой или некорректный текст. Попробуйте ещё раз."},502);
-    await recordActivity(env,{action:"ai.caption.generated",entityType:"ai_caption",summary:"Создана подпись с помощью AI",metadata:{language:normalized.value.language,format:normalized.value.format,style:normalized.value.style,length:normalized.value.length,model:"@cf/zai-org/glm-4.7-flash",productId:catalogProduct?.id||null}});
+    await recordActivity(env,{action:"ai.caption.generated",entityType:"ai_caption",summary:"Создана подпись с помощью AI",metadata:{language:normalized.value.language,format:normalized.value.format,style:normalized.value.style,length:normalized.value.length,model:"@cf/zai-org/glm-4.7-flash",productId:catalogProduct?.id||null,brandProfileVersion:brandContext.profileVersion,brandFacts:brandContext.factCount}});
     return json({
       ok:true,
       model:"@cf/zai-org/glm-4.7-flash",
@@ -776,7 +779,8 @@ async function generateCaption(request,env){
       hashtags:parsed.value.hashtags,
       cta:parsed.value.cta,
       storyOverlay:parsed.value.storyOverlay,
-      catalogProduct:catalogProduct?{id:catalogProduct.id,name:catalogProduct.name,brand:catalogProduct.brand,productUrl:catalogProduct.productUrl}:null
+      catalogProduct:catalogProduct?{id:catalogProduct.id,name:catalogProduct.name,brand:catalogProduct.brand,productUrl:catalogProduct.productUrl}:null,
+      brandContext:{available:brandContext.available,profileVersion:brandContext.profileVersion,factCount:brandContext.factCount,warnings:brandContext.warnings}
     });
   }catch(_error){
     return json({ok:false,error:"ai_generation_failed",message:"Не удалось создать подпись. Проверьте доступность Workers AI и повторите попытку."},502);
@@ -1509,14 +1513,158 @@ async function generateContentIdeas(request,env){
   if(!env.AI||typeof env.AI.run!=="function")return json({ok:false,error:"ai_binding_missing"},503);
   const rate=await consumeAiRequestLimit(request,env,"ideas");
   const rateResponse=aiRateLimitResponse(rate);if(rateResponse)return rateResponse;
+  const brandContext=await loadBrandContext(env);
   try{
-    const output=await env.AI.run("@cf/zai-org/glm-4.7-flash",{messages:buildContentIdeasMessages({productName,productFacts,audience,campaignGoal,seasonalContext,language}),max_completion_tokens:1200,temperature:0.7,stream:false});
+    const output=await env.AI.run("@cf/zai-org/glm-4.7-flash",{messages:buildContentIdeasMessages({productName,productFacts,audience,campaignGoal,seasonalContext,language,brandContext}),max_completion_tokens:1200,temperature:0.7,stream:false});
     const parsed=normalizeContentIdeas(output);if(!parsed.ok)return json({ok:false,error:parsed.error},502);
     const identity=adminContext(request);
     await recordActivity(env,{actor:identity.name||identity.actor,action:"ai.content_ideas.generated",entityType:"ai_ideas",summary:"Созданы идеи контента с AI",metadata:{language,productId:product?.id||null,count:parsed.value.length}});
-    return json({ok:true,ideas:parsed.value,product:product?{id:product.id,name:product.name,brand:product.brand,productUrl:product.productUrl}:null,generatedAt:new Date().toISOString()});
+    return json({ok:true,ideas:parsed.value,product:product?{id:product.id,name:product.name,brand:product.brand,productUrl:product.productUrl}:null,brandContext:{available:brandContext.available,profileVersion:brandContext.profileVersion,factCount:brandContext.factCount,warnings:brandContext.warnings},generatedAt:new Date().toISOString()});
   }catch(_error){return json({ok:false,error:"ai_generation_failed",message:"Не удалось создать идеи. Проверьте Workers AI и повторите попытку."},502);}
 }
+
+
+function parseBrandProfileRow(row){
+  if(!row)return null;
+  let profile=null;
+  try{profile=JSON.parse(row.profile_json)}catch{}
+  return {...row,profile:profile&&typeof profile==="object"&&!Array.isArray(profile)?profile:null};
+}
+async function listBrandIntelligenceData(env){
+  const [active,draft,versions,facts,factHistory]=await Promise.all([
+    env.DB.prepare("SELECT id,profile_key,version,revision,record_status,profile_json,created_by,updated_by,published_by,published_at,created_at,updated_at FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='active' LIMIT 1").first(),
+    env.DB.prepare("SELECT id,profile_key,version,revision,record_status,profile_json,created_by,updated_by,published_at,created_at,updated_at FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='draft' LIMIT 1").first(),
+    env.DB.prepare("SELECT id,version,revision,record_status,created_by,updated_by,published_by,published_at,created_at,updated_at FROM social_ai_brand_profiles WHERE profile_key='glowrush' ORDER BY version DESC LIMIT 12").all(),
+    env.DB.prepare("SELECT id,fact_key,version,category,title,fact_value,evidence_status,claim_policy,source_type,source_ref,verified_at,expires_at,created_by,created_at,updated_at FROM social_ai_brand_facts WHERE record_status='active' ORDER BY category,title LIMIT 100").all(),
+    env.DB.prepare("SELECT id,fact_key,version,category,title,fact_value,evidence_status,claim_policy,source_type,source_ref,verified_at,expires_at,record_status,created_by,created_at,updated_at FROM social_ai_brand_facts ORDER BY updated_at DESC LIMIT 100").all()
+  ]);
+  return {
+    active:parseBrandProfileRow(active),
+    draft:parseBrandProfileRow(draft),
+    versions:versions.results||[],
+    facts:facts.results||[],
+    factHistory:factHistory.results||[]
+  };
+}
+async function getBrandIntelligence(env){
+  if(!env?.DB)return json({ok:false,error:"database_not_ready"},503);
+  try{
+    const data=await listBrandIntelligenceData(env);
+    return json({ok:true,...data});
+  }catch(_error){
+    return json({ok:false,error:"brand_intelligence_not_initialized",message:"Схема Brand Intelligence ещё не применена в этой среде."},503);
+  }
+}
+async function readBrandJson(request,maxBytes=24000){
+  const declared=Number(request.headers.get("Content-Length")||0);
+  if(Number.isFinite(declared)&&declared>maxBytes)return {ok:false,status:413,error:"brand_payload_too_large"};
+  let raw;try{raw=await request.text()}catch{return {ok:false,status:400,error:"invalid_json"}}
+  if(new TextEncoder().encode(raw).byteLength>maxBytes)return {ok:false,status:413,error:"brand_payload_too_large"};
+  try{return {ok:true,value:JSON.parse(raw)}}catch{return {ok:false,status:400,error:"invalid_json"}}
+}
+async function saveBrandProfileDraft(request,env){
+  const body=await readBrandJson(request);
+  if(!body.ok)return json({ok:false,error:body.error},body.status);
+  const normalized=normalizeBrandProfile(body.value);
+  if(!normalized.ok)return json({ok:false,error:normalized.error},400);
+  const identity=adminContext(request),profileJson=JSON.stringify(normalized.value);
+  try{
+    const draft=await env.DB.prepare("SELECT id,version,revision FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='draft' LIMIT 1").first();
+    let id,version,revision;
+    if(draft){
+      id=draft.id;version=Number(draft.version);revision=Number(draft.revision||1)+1;
+      await env.DB.prepare("UPDATE social_ai_brand_profiles SET profile_json=?,revision=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND record_status='draft'")
+        .bind(profileJson,revision,identity.name||identity.actor,id).run();
+    }else{
+      const next=await env.DB.prepare("SELECT COALESCE(MAX(version),0)+1 AS next_version FROM social_ai_brand_profiles WHERE profile_key='glowrush'").first();
+      id=uuid();version=Number(next?.next_version)||1;revision=1;
+      await env.DB.prepare("INSERT INTO social_ai_brand_profiles(id,profile_key,version,revision,record_status,profile_json,created_by,updated_by) VALUES(?,'glowrush',?,1,'draft',?,?,?)")
+        .bind(id,version,profileJson,identity.name||identity.actor,identity.name||identity.actor).run();
+    }
+    await recordActivity(env,{actor:identity.name||identity.actor,action:"brand.profile.draft_saved",entityType:"brand_profile",entityId:id,summary:"Сохранён черновик профиля GlowRush",metadata:{version,revision}});
+    const data=await listBrandIntelligenceData(env);
+    return json({ok:true,...data});
+  }catch(_error){
+    return json({ok:false,error:"brand_profile_save_conflict",message:"Не удалось сохранить черновик. Обновите Brand Intelligence и повторите попытку."},409);
+  }
+}
+async function publishBrandProfile(request,env){
+  const identity=adminContext(request);
+  try{
+    const draft=await env.DB.prepare("SELECT id,version FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='draft' LIMIT 1").first();
+    if(!draft)return json({ok:false,error:"brand_profile_draft_missing",message:"Сначала сохраните черновик профиля."},409);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE social_ai_brand_profiles SET record_status='archived',updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE profile_key='glowrush' AND record_status='active'").bind(identity.name||identity.actor),
+      env.DB.prepare("UPDATE social_ai_brand_profiles SET record_status='active',published_by=?,published_at=CURRENT_TIMESTAMP,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND record_status='draft'").bind(identity.name||identity.actor,identity.name||identity.actor,draft.id)
+    ]);
+    if(Number(results?.[1]?.meta?.changes||0)!==1)return json({ok:false,error:"brand_profile_publish_conflict"},409);
+    await recordActivity(env,{actor:identity.name||identity.actor,action:"brand.profile.published",entityType:"brand_profile",entityId:draft.id,summary:"Опубликована версия Brand Profile",metadata:{version:Number(draft.version)}});
+    return await getBrandIntelligence(env);
+  }catch(_error){
+    return json({ok:false,error:"brand_profile_publish_failed"},500);
+  }
+}
+async function createBrandFact(request,env){
+  const body=await readBrandJson(request);
+  if(!body.ok)return json({ok:false,error:body.error},body.status);
+  const normalized=normalizeBrandFact(body.value);
+  if(!normalized.ok)return json({ok:false,error:normalized.error},400);
+  const identity=adminContext(request),id=uuid(),factKey=uuid(),v=normalized.value;
+  try{
+    await env.DB.prepare(
+      "INSERT INTO social_ai_brand_facts(id,fact_key,version,category,title,fact_value,evidence_status,claim_policy,source_type,source_ref,verified_at,expires_at,record_status,created_by,updated_by) "+
+      "VALUES(?,?,1,?,?,?,?,?,?,?,?,?,'active',?,?)"
+    ).bind(id,factKey,v.category,v.title,v.factValue,v.evidenceStatus,v.claimPolicy,v.sourceType,v.sourceRef,v.verifiedAt,v.expiresAt,identity.name||identity.actor,identity.name||identity.actor).run();
+    await recordActivity(env,{actor:identity.name||identity.actor,action:"brand.fact.created",entityType:"brand_fact",entityId:id,summary:"Добавлен факт в Brand Intelligence",metadata:{category:v.category,evidenceStatus:v.evidenceStatus,claimPolicy:v.claimPolicy}});
+    return json({ok:true,fact:{id,factKey,version:1,...v,recordStatus:"active"}},201);
+  }catch(_error){
+    return json({ok:false,error:"brand_fact_create_conflict",message:"Не удалось сохранить факт. Проверьте данные и повторите попытку."},409);
+  }
+}
+async function updateBrandFact(request,factId,env){
+  const body=await readBrandJson(request);
+  if(!body.ok)return json({ok:false,error:body.error},body.status);
+  const normalized=normalizeBrandFact(body.value);
+  if(!normalized.ok)return json({ok:false,error:normalized.error},400);
+  const current=await env.DB.prepare("SELECT fact_key,version FROM social_ai_brand_facts WHERE id=? AND record_status='active'").bind(factId).first();
+  if(!current)return json({ok:false,error:"brand_fact_not_found"},404);
+  const identity=adminContext(request),id=uuid(),v=normalized.value,version=Number(current.version)+1;
+  try{
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE social_ai_brand_facts SET record_status='superseded',updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND record_status='active'").bind(identity.name||identity.actor,factId),
+      env.DB.prepare(
+        "INSERT INTO social_ai_brand_facts(id,fact_key,version,category,title,fact_value,evidence_status,claim_policy,source_type,source_ref,verified_at,expires_at,record_status,created_by,updated_by) "+
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'active',?,?)"
+      ).bind(id,current.fact_key,version,v.category,v.title,v.factValue,v.evidenceStatus,v.claimPolicy,v.sourceType,v.sourceRef,v.verifiedAt,v.expiresAt,identity.name||identity.actor,identity.name||identity.actor)
+    ]);
+    if(Number(results?.[0]?.meta?.changes||0)!==1)return json({ok:false,error:"brand_fact_update_conflict"},409);
+    await recordActivity(env,{actor:identity.name||identity.actor,action:"brand.fact.updated",entityType:"brand_fact",entityId:id,summary:"Обновлена версия факта Brand Intelligence",metadata:{category:v.category,version,evidenceStatus:v.evidenceStatus}});
+    return json({ok:true,fact:{id,factKey:current.fact_key,version,...v,recordStatus:"active"}});
+  }catch(_error){
+    return json({ok:false,error:"brand_fact_update_conflict"},409);
+  }
+}
+async function archiveBrandFact(factId,request,env){
+  const identity=adminContext(request);
+  const result=await env.DB.prepare("UPDATE social_ai_brand_facts SET record_status='archived',updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND record_status='active'")
+    .bind(identity.name||identity.actor,factId).run();
+  if(Number(result.meta?.changes||0)!==1)return json({ok:false,error:"brand_fact_not_found"},404);
+  await recordActivity(env,{actor:identity.name||identity.actor,action:"brand.fact.archived",entityType:"brand_fact",entityId:factId,summary:"Факт архивирован в Brand Intelligence"});
+  return json({ok:true,archived:true});
+}
+async function loadBrandContext(env){
+  if(!env?.DB)return buildBrandContext(null,[]);
+  try{
+    const [profile,facts]=await Promise.all([
+      env.DB.prepare("SELECT version,profile_json FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='active' LIMIT 1").first(),
+      env.DB.prepare("SELECT id,fact_key,version,category,title,fact_value,evidence_status,claim_policy,source_type,source_ref,verified_at,expires_at,record_status FROM social_ai_brand_facts WHERE record_status='active' ORDER BY category,title LIMIT 100").all()
+    ]);
+    return buildBrandContext(profile,facts.results||[]);
+  }catch(_error){
+    return {available:false,profileVersion:null,profile:null,facts:[],hypotheses:[],claims:{approved:[],prohibited:[],pendingReview:[]},sources:[],factCount:0,warnings:["brand_intelligence_not_initialized"]};
+  }
+}
+
 async function integrationStatus(env){
   const result=await env.DB.prepare("SELECT id,platform,username,page_name,status,updated_at FROM social_channels ORDER BY platform,created_at").all();
   return json({ok:true,telegram:{configured:Boolean(env.TELEGRAM_BOT_TOKEN&&env.TELEGRAM_CHAT_ID)},
@@ -3009,6 +3157,13 @@ export default {
             }, 502);
           }
         }
+        if(request.method==="GET"&&url.pathname==="/admin/brand-intelligence")return await getBrandIntelligence(env);
+        if(request.method==="PUT"&&url.pathname==="/admin/brand-intelligence/profile")return await saveBrandProfileDraft(request,env);
+        if(request.method==="POST"&&url.pathname==="/admin/brand-intelligence/profile/publish")return await publishBrandProfile(request,env);
+        if(request.method==="POST"&&url.pathname==="/admin/brand-intelligence/facts")return await createBrandFact(request,env);
+        const brandFactMatch=url.pathname.match(/^\/admin\/brand-intelligence\/facts\/([0-9a-f-]{36})$/i);
+        if(brandFactMatch&&request.method==="PUT")return await updateBrandFact(request,brandFactMatch[1],env);
+        if(brandFactMatch&&request.method==="DELETE")return await archiveBrandFact(brandFactMatch[1],request,env);
         if(request.method==="GET"&&url.pathname==="/admin/session")return json({ok:true,user:adminContext(request)});
         if(request.method==="GET"&&url.pathname==="/admin/team")return await listTeamMembers(env);
         if(request.method==="POST"&&url.pathname==="/admin/team")return await createTeamMember(request,env);
