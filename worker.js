@@ -1551,7 +1551,7 @@ async function getInstagramCleanupStatus(request,env){
       instagram_manage_contents:"not_checked"
     },
     permissionReady:false,
-    accountVerified:false,
+    accountVerified:null,
     deletionEndpointStatus:"not_probed",
     deleteEnabled:false
   };
