@@ -38,3 +38,14 @@ test("Staging Worker keeps isolated bindings, explicit environment guard and Cro
   assert.equal(stagingConfig.d1_databases?.[0]?.database_id, "b6287652-51d2-45e5-a5a4-b6dc5d330d00");
   assert.equal(stagingConfig.r2_buckets?.[0]?.bucket_name, "glowrush-social-staging-media");
 });
+
+test("Instagram cleanup capability is read-only and requires the Facebook Login delete permission", () => {
+  assert.match(worker, /async function getInstagramCleanupStatus\(request,env\)/);
+  assert.match(worker, /graphGet\("\/me\/permissions",env\.META_SYSTEM_USER_ACCESS_TOKEN\)/);
+  assert.match(worker, /permission:"instagram_manage_contents"/);
+  assert.match(worker, /permissionReady:permissionStatus==="granted"/);
+  assert.match(worker, /connectionMode:"facebook_login"/);
+  assert.match(worker, /url\.pathname==="\/admin\/instagram\/cleanup\/status"/);
+  assert.match(worker, /!\["owner","admin"\]\.includes\(identity\.role\)/);
+  assert.doesNotMatch(worker.slice(worker.indexOf("async function getInstagramCleanupStatus"), worker.indexOf("async function testTelegram")), /access_token\s*:/i);
+});
