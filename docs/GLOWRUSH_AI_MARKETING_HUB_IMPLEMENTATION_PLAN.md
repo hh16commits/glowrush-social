@@ -438,18 +438,18 @@ The cross-repository Stage 0 audit is complete for the currently accessible sour
 - [New-chat handoff](GLOWRUSH_AI_MARKETING_HUB_HANDOFF.md)
 
 Confirmed:
-- Shop source repository identified: \`hh16commits/glowrush-app\` (private).
+- Shop source repository identified: `hh16commits/glowrush-app` (private).
 - Its current audited main has real Order, OrderItem, Payment, Delivery, Refund, RefundItem, CouponRedemption and FinanceTransaction entities.
 - Social has catalog-only integration, not an order/revenue connector.
 - Shop has no machine-to-machine read-only marketing export endpoint in the audited main snapshot.
 - Shop checkout/order schema does not currently persist UTM, first-touch, last non-direct or referrer attribution.
-- Shop Finance/order integration test CI is failing on the void-returning PostgreSQL advisory lock query through Prisma \`$queryRaw\`.
+- Shop Finance/order integration test CI is failing on the void-returning PostgreSQL advisory lock query through Prisma `$queryRaw`.
 
 Do not restart product discovery and do not repeat confirmed owner decisions D1–D4.
 
 ## 13. Next execution sequence after Stage 0
 
-1. **Shop CI hardening PR:** fix the Finance advisory-lock integration test failure in \`hh16commits/glowrush-app\`; rerun PostgreSQL integration tests, TypeScript and Cloudflare build. Keep this PR isolated from new marketing functionality.
+1. **Shop CI hardening PR:** fix the Finance advisory-lock integration test failure in `hh16commits/glowrush-app`; rerun PostgreSQL integration tests, TypeScript and Cloudflare build. Keep this PR isolated from new marketing functionality.
 2. **Shop attribution PR:** design and persist first-touch and last non-direct attribution at first-party session/checkout level, including privacy/consent and attribution-window decisions.
 3. **Shop export API PR:** implement a dedicated authenticated GET-only machine-to-machine export/event endpoint. Whitelist fields; no customer PII, payment proofs, delivery address or staff identifiers. Cursor must reliably cover order, delivery, payment and refund events.
 4. **Social connector PR:** add a server-side Worker connector, dedicated Worker secret, idempotent event sync, source freshness and D1 storage of only redacted marketing facts.
