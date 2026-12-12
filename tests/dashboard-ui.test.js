@@ -306,7 +306,7 @@ test("Instagram Grid checks the dedicated Facebook User Access Token without ena
   assert.match(script, /Facebook User Access Token/);
   assert.match(script, /System User Token/);
   assert.match(script, /permissionReady/);
-  assert.match(script, /удаление остаётся отключённым/);
+  assert.match(script, /Удаление всё ещё отключено/);
   assert.match(workerSource, /url\.pathname==="\/admin\/instagram\/cleanup\/status"/);
   assert.doesNotMatch(script, /\/admin\/instagram\/cleanup\/delete/);
 });
