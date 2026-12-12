@@ -160,8 +160,8 @@ test("phone-specific dashboard grids remain independent from desktop module sizi
 });
   
 test("small-phone KPI grid remains two columns after broad phone overrides", () => {
-  const broadPhoneBreakpoint = DASHBOARD_HTML.lastIndexOf("@media(max-width:760px){");
   const finalSmallPhoneBreakpoint = DASHBOARD_HTML.lastIndexOf("@media(max-width:420px){");
+  const broadPhoneBreakpoint = DASHBOARD_HTML.lastIndexOf("@media(max-width:760px){", finalSmallPhoneBreakpoint);
   assert.ok(broadPhoneBreakpoint >= 0 && finalSmallPhoneBreakpoint > broadPhoneBreakpoint);
   const finalSmallPhoneCss = DASHBOARD_HTML.slice(finalSmallPhoneBreakpoint);
   assert.ok(finalSmallPhoneCss.startsWith("@media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats .stat:last-child{grid-column:1/-1}}"));
@@ -240,4 +240,25 @@ test("tablet workspace uses full-width editor and preview with a deliberate two-
     ".top>#themeToggle{grid-column:5;grid-row:2}"
   ]) assert.ok(css.includes(rule), "tablet workspace rule missing: " + rule);
   assert.match(css, /\.top>\.install-slot\{grid-column:6;grid-row:2\}/);
+});
+
+test("responsive audit keeps tablet Growth Hub and AI Caption in readable single columns", () => {
+  const marker = "/* Responsive audit fixes: keep navigation and section grids usable. */";
+  const start = DASHBOARD_HTML.lastIndexOf(marker);
+  assert.ok(start > DASHBOARD_HTML.lastIndexOf("/* Tablet workspace composition:"));
+  const css = DASHBOARD_HTML.slice(start);
+  assert.match(css, /@media\(min-width:761px\) and \(max-width:1100px\)\{\.growth-grid\{grid-template-columns:minmax\(0,1fr\)!important;gap:16px\}\.caption-ai-layout\{grid-template-columns:minmax\(0,1fr\)!important\}\}/);
+});
+
+test("desktop sidebar stays viewport-bound and independently scrollable", () => {
+  const marker = "/* Responsive audit fixes: keep navigation and section grids usable. */";
+  const css = DASHBOARD_HTML.slice(DASHBOARD_HTML.lastIndexOf(marker));
+  assert.match(css, /@media\(min-width:761px\)\{\.side\{position:sticky;top:0;height:100vh;max-height:100vh;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;align-self:start/);
+  assert.match(css, /\.side>\.brand,\.side>div:nth-child\(2\),\.side>\.keycard,\.side>\.sidefoot\{flex:0 0 auto\}/);
+});
+
+test("mobile navigation flattens grouped links into one horizontal scroll row", () => {
+  const marker = "/* Responsive audit fixes: keep navigation and section grids usable. */";
+  const css = DASHBOARD_HTML.slice(DASHBOARD_HTML.lastIndexOf(marker));
+  assert.match(css, /@media\(max-width:760px\)\{\.navgroup\{display:contents\}\.navgroup-label\{display:none\}\}/);
 });
