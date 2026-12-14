@@ -220,6 +220,32 @@ async function graphGet(path, token) {
   return body;
 }
 
+function buildInstagramMediaEdge(accountId, includeChildren, limit) {
+  const fields = includeChildren
+    ? "id,caption,media_type,media_product_type,timestamp,permalink,media_url,thumbnail_url,children{media_type,media_url,thumbnail_url}"
+    : "id,caption,media_type,media_product_type,timestamp,permalink,media_url,thumbnail_url";
+  return "/" + encodeURIComponent(accountId) + "/media?fields=" + fields + "&limit=" + String(Math.max(1, Math.min(60, Number(limit) || 1)));
+}
+
+async function fetchInstagramMediaFeed(accountId, token, limit = 60) {
+  try {
+    const response = await graphGet(buildInstagramMediaEdge(accountId, true, limit), token);
+    return { response, mode: "full", nestedMediaError: null };
+  } catch (fullError) {
+    try {
+      const response = await graphGet(buildInstagramMediaEdge(accountId, false, limit), token);
+      return { response, mode: "fallback", nestedMediaError: fullError?.metaError || null };
+    } catch (fallbackError) {
+      fallbackError.instagramMediaRead = {
+        full: fullError?.metaError || null,
+        fallback: fallbackError?.metaError || null
+      };
+      throw fallbackError;
+    }
+  }
+}
+
+
 async function graphDelete(path, token) {
   const url = new URL("https://graph.facebook.com/" + META_API_VERSION + path);
   url.searchParams.set("access_token", token);
@@ -1083,22 +1109,11 @@ async function getInstagramGrid(env){
   let liveError=null;
   let partialNote=null;
   try{
-    const edge="/"+encodeURIComponent(channel.external_account_id)+
-      "/media?fields=id,caption,media_type,media_product_type,timestamp,permalink,media_url,thumbnail_url,children{media_type,media_url,thumbnail_url}&limit=60";
-    let response;
-    try{
-      response=await graphGet(edge,token);
-    }catch(firstError){
-      // Some account/media combinations do not expose nested children on the edge.
-      // Keep the main feed usable and resolve album thumbnails individually below.
-      response=await graphGet(
-        "/"+encodeURIComponent(channel.external_account_id)+
-        "/media?fields=id,caption,media_type,media_product_type,timestamp,permalink,media_url,thumbnail_url&limit=60",
-        token
-      );
+    const feed=await fetchInstagramMediaFeed(channel.external_account_id,token,60);
+    if(feed.mode==="fallback"){
       partialNote="Meta не вернула вложенные миниатюры каруселей; элементы альбомов запрашиваются отдельно.";
     }
-    const raw=Array.isArray(response.data)?response.data:[];
+    const response=feed.response;
     const carouselItems=raw.filter(item=>item?.media_type==="CAROUSEL_ALBUM"&&(!Array.isArray(item.children?.data)||!item.children.data.length));
     for(let offset=0;offset<carouselItems.length;offset+=4){
       const batch=carouselItems.slice(offset,offset+4);
@@ -3235,74 +3250,105 @@ export default {
           };
           if(!accountId)return json({ok:false,...base,instagram:{verified:false,error:"staging_test_account_id_missing"}},503);
           if(!env.META_SYSTEM_USER_ACCESS_TOKEN)return json({ok:false,...base,instagram:{verified:false,error:"meta_token_missing"}},503);
-          try{
-            const profile=await graphGet("/"+accountId+"?fields=id,username",env.META_SYSTEM_USER_ACCESS_TOKEN);
-            const limit=await graphGet("/"+accountId+"/content_publishing_limit",env.META_SYSTEM_USER_ACCESS_TOKEN);
-            let deletion={
-              tokenConfigured:Boolean(deleteToken),
-              verified:false,
-              error:deleteToken?null:"instagram_delete_user_token_missing",
-              permissions:{instagram_basic:false,instagram_manage_contents:false},
-              linkedFacebookPage:null
-            };
-            if(deleteToken){
-              try{
-                const [permissionResult,pageResult]=await Promise.all([
-                  graphGet("/me/permissions",deleteToken),
-                  graphGet("/me/accounts?fields=id,name,instagram_business_account,tasks",deleteToken)
-                ]);
-                const granted=new Set((Array.isArray(permissionResult.data)?permissionResult.data:[])
-                  .filter(item=>item?.status==="granted")
-                  .map(item=>String(item.permission||"")));
-                const matchingPage=(Array.isArray(pageResult.data)?pageResult.data:[])
-                  .find(page=>String(page?.instagram_business_account?.id||"")===accountId);
-                deletion={
-                  tokenConfigured:true,
-                  verified:granted.has("instagram_basic")&&granted.has("instagram_manage_contents")&&Boolean(matchingPage),
-                  permissions:{
-                    instagram_basic:granted.has("instagram_basic"),
-                    instagram_manage_contents:granted.has("instagram_manage_contents")
-                  },
-                  linkedFacebookPage:matchingPage?{
-                    id:String(matchingPage.id),
-                    name:matchingPage.name||null,
-                    tasks:Array.isArray(matchingPage.tasks)?matchingPage.tasks:[]
-                  }:null,
-                  error:!granted.has("instagram_manage_contents")?"instagram_manage_contents_not_granted":
-                    !granted.has("instagram_basic")?"instagram_basic_not_granted":
-                    !matchingPage?"instagram_page_link_not_found":null
-                };
-              }catch(deleteError){
-                deletion={
-                  tokenConfigured:true,
-                  verified:false,
-                  permissions:{instagram_basic:false,instagram_manage_contents:false},
-                  linkedFacebookPage:null,
-                  error:deleteError instanceof Error?deleteError.message:"Instagram delete-token verification failed",
-                  ...(deleteError&&typeof deleteError==="object"&&deleteError.metaError?{metaError:deleteError.metaError}:{})
-                };
-              }
+
+          const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
+          const [profileResult,limitResult,mediaResult]=await Promise.allSettled([
+            graphGet("/"+accountId+"?fields=id,username",token),
+            graphGet("/"+accountId+"/content_publishing_limit",token),
+            fetchInstagramMediaFeed(accountId,token,1)
+          ]);
+          const profile=profileResult.status==="fulfilled"?(profileResult.value||{}):null;
+          const identityVerified=Boolean(profile&&String(profile.id)===accountId);
+          const identityError=identityVerified?null:
+            profileResult.status==="rejected"
+              ?(profileResult.reason instanceof Error?profileResult.reason.message:"Instagram identity verification failed")
+              :"instagram_account_identity_mismatch";
+          const mediaRead=mediaResult.status==="fulfilled"
+            ?{
+              verified:true,
+              itemCount:Array.isArray(mediaResult.value?.response?.data)?mediaResult.value.response.data.length:0,
+              requestMode:mediaResult.value?.mode||"unknown",
+              partial:mediaResult.value?.mode==="fallback",
+              nestedMediaError:mediaResult.value?.nestedMediaError||null
             }
-            return json({
-              ok:true,
-              ...base,
-              instagram:{
-                verified:String(profile.id)===accountId,
-                account:{id:String(profile.id),username:profile.username||null},
-                publishing:{endpointAccessible:true,data:Array.isArray(limit.data)?limit.data:[]},
-                deletion
-              }
-            });
-          }catch(error){
-            return json({
-              ok:false,...base,
-              instagram:{
+            :{
+              verified:false,
+              itemCount:0,
+              error:mediaResult.reason instanceof Error?mediaResult.reason.message:"Instagram media read failed",
+              metaError:mediaResult.reason?.metaError||null,
+              attempts:mediaResult.reason?.instagramMediaRead||null
+            };
+          const publishing=limitResult.status==="fulfilled"
+            ?{endpointAccessible:true,data:Array.isArray(limitResult.value?.data)?limitResult.value.data:[],error:null}
+            :{
+              endpointAccessible:false,
+              data:[],
+              error:limitResult.reason instanceof Error?limitResult.reason.message:"Instagram publishing-limit check failed",
+              metaError:limitResult.reason?.metaError||null
+            };
+
+          let deletion={
+            tokenConfigured:Boolean(deleteToken),
+            verified:false,
+            error:deleteToken?null:"instagram_delete_user_token_missing",
+            permissions:{instagram_basic:false,instagram_manage_contents:false},
+            linkedFacebookPage:null
+          };
+          if(deleteToken){
+            try{
+              const [permissionResult,pageResult]=await Promise.all([
+                graphGet("/me/permissions",deleteToken),
+                graphGet("/me/accounts?fields=id,name,instagram_business_account,tasks",deleteToken)
+              ]);
+              const granted=new Set((Array.isArray(permissionResult.data)?permissionResult.data:[])
+                .filter(item=>item?.status==="granted")
+                .map(item=>String(item.permission||"")));
+              const matchingPage=(Array.isArray(pageResult.data)?pageResult.data:[])
+                .find(page=>String(page?.instagram_business_account?.id||"")===accountId);
+              deletion={
+                tokenConfigured:true,
+                verified:granted.has("instagram_basic")&&granted.has("instagram_manage_contents")&&Boolean(matchingPage),
+                permissions:{
+                  instagram_basic:granted.has("instagram_basic"),
+                  instagram_manage_contents:granted.has("instagram_manage_contents")
+                },
+                linkedFacebookPage:matchingPage?{
+                  id:String(matchingPage.id),
+                  name:matchingPage.name||null,
+                  tasks:Array.isArray(matchingPage.tasks)?matchingPage.tasks:[]
+                }:null,
+                error:!granted.has("instagram_manage_contents")?"instagram_manage_contents_not_granted":
+                  !granted.has("instagram_basic")?"instagram_basic_not_granted":
+                  !matchingPage?"instagram_page_link_not_found":null
+              };
+            }catch(deleteError){
+              deletion={
+                tokenConfigured:true,
                 verified:false,
-                error:error instanceof Error?error.message:"Meta verification failed",
-                ...(error&&typeof error==="object"&&error.metaError?{metaError:error.metaError}:{})
-              }
-            },502);
+                permissions:{instagram_basic:false,instagram_manage_contents:false},
+                linkedFacebookPage:null,
+                error:deleteError instanceof Error?deleteError.message:"Instagram delete-token verification failed",
+                ...(deleteError&&typeof deleteError==="object"&&deleteError.metaError?{metaError:deleteError.metaError}:{})
+              };
+            }
           }
+          return json({
+            ok:true,
+            ...base,
+            instagram:{
+              verified:identityVerified,
+              identity:{
+                verified:identityVerified,
+                account:profile?{id:String(profile.id||""),username:profile.username||null}:null,
+                error:identityError,
+                metaError:profileResult.status==="rejected"?profileResult.reason?.metaError||null:null
+              },
+              gridReady:identityVerified&&mediaRead.verified,
+              gridRead:mediaRead,
+              publishing,
+              deletion
+            }
+          });
         }
         if(request.method==="GET"&&url.pathname==="/admin/brand-intelligence")return await getBrandIntelligence(env);
         if(request.method==="PUT"&&url.pathname==="/admin/brand-intelligence/profile")return await saveBrandProfileDraft(request,env);
