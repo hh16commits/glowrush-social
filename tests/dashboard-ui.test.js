@@ -326,7 +326,7 @@ test("Instagram Grid provides a rich delete preview, display settings and video 
   for(const obsolete of ["getInstagramCleanupStatus","instagram/cleanup/status","Дополнительный токен или разрешение не помогут"]){
     assert.equal(script.includes(obsolete),false,obsolete+" must not remain");
   }
-  assert.equal(workerSource.includes("META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN"),false);
+  assert.ok(workerSource.includes("META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN"));
 });
 
 

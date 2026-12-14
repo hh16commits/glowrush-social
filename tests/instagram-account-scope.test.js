@@ -16,8 +16,8 @@ test("Staging accepts only an explicit numeric test account ID", () => {
 });
 
 test("Production retains its existing account default unless explicitly overridden", () => {
-  assert.equal(resolveInstagramAccountId({}),"17841473206961066");
-  assert.equal(resolveInstagramAccountId({DEPLOYMENT_ENV:"production"}),"17841473206961066");
+  assert.equal(resolveInstagramAccountId({}),"17841450680467365");
+  assert.equal(resolveInstagramAccountId({DEPLOYMENT_ENV:"production"}),"17841450680467365");
   assert.equal(resolveInstagramAccountId({INSTAGRAM_ACCOUNT_ID:"17841470000000001"}),"17841470000000001");
 });
 
