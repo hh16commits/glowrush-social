@@ -108,6 +108,13 @@ test("Grid Preview chooses a safe image URL for image, video and carousel media"
   assert.equal(carousel.childCount, 2);
 });
 
+test("admin session UI does not claim Instagram Graph API is connected", () => {
+  assert.match(DASHBOARD_HTML, /Администратор подключён · Worker API/);
+  assert.match(DASHBOARD_HTML, /Meta API проверяется отдельно/);
+  assert.match(DASHBOARD_HTML, /Instagram Graph API: чтение ленты не удалось/);
+  assert.doesNotMatch(DASHBOARD_HTML, /Подключено · @glowrush\\.uz/);
+});
+
 test("Instagram Grid loads only local posts targeted to the connected Instagram channel", async () => {
   const fn=functionSource(worker,"async function getInstagramGrid(env)");
   const calls=[];
