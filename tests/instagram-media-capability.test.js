@@ -129,6 +129,7 @@ test("admin health verifies the Facebook User Token permission and Page link wit
     assert.equal(body.instagram.gridRead.requestMode,"fallback");
     assert.equal(body.instagram.gridRead.partial,true);
     assert.equal(body.instagram.gridRead.itemCount,1);
+    assert.equal(body.instagram.channel.verified,true);
     assert.equal(body.instagram.publishing.endpointAccessible,true);
     assert.equal(body.instagram.deletion.verified,true);
     assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,true);
@@ -182,6 +183,7 @@ test("admin health isolates an Instagram media-read denial from valid identity a
     assert.equal(response.status,200);
     assert.equal(body.instagram.verified,true,"account identity should remain independently verified");
     assert.equal(body.instagram.gridReady,false);
+    assert.equal(body.instagram.channel.verified,true);
     assert.equal(body.instagram.gridRead.verified,false);
     assert.equal(body.instagram.gridRead.metaError.code,100);
     assert.equal(body.instagram.gridRead.metaError.subcode,33);
@@ -193,6 +195,42 @@ test("admin health isolates an Instagram media-read denial from valid identity a
     assert.ok(mediaCalls.every(call=>call.token===TOKEN),"Grid-read diagnostics must use the system-user token");
     assert.equal(JSON.stringify(body).includes(TOKEN),false);
     assert.equal(JSON.stringify(body).includes(DELETE_TOKEN),false);
+  }finally{
+    globalThis.fetch=previousFetch;
+  }
+});
+
+
+
+test("admin health does not report Grid ready when the connected D1 Instagram channel is missing", async () => {
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID){
+      return new Response(JSON.stringify({id:ACCOUNT_ID,username:"glowrush.uz"}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/content_publishing_limit"){
+      return new Response(JSON.stringify({data:[]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"){
+      return new Response(JSON.stringify({data:[{id:MEDIA_ID,media_type:"IMAGE",media_product_type:"FEED"}]}),{
+        status:200,headers:{"Content-Type":"application/json"}
+      });
+    }
+    throw new Error("Unexpected Graph API request "+url.pathname);
+  };
+  try{
+    const response=await worker.fetch(
+      new Request("https://glowrush.test/admin/health",{headers:{Authorization:"Bearer owner-delete-key"}}),
+      environment(createDatabase({channel:false}),{META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN:""})
+    );
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.instagram.verified,true,"Meta identity is independent from the local channel record");
+    assert.equal(body.instagram.gridRead.verified,true,"Meta media access is independently verified");
+    assert.equal(body.instagram.channel.verified,false);
+    assert.equal(body.instagram.channel.error,"instagram_channel_not_connected");
+    assert.equal(body.instagram.gridReady,false,"Grid readiness must include the D1 channel used by /admin/grid");
   }finally{
     globalThis.fetch=previousFetch;
   }
