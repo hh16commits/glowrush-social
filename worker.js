@@ -986,6 +986,62 @@ async function deleteAiCaptionVariant(id,request,env){
   }
 }
 
+async function getInstagramGridInsights(url,env){
+  const requested=(url.searchParams.get("ids")||"").split(",").map(value=>value.trim()).filter(Boolean);
+  const ids=[...new Set(requested)];
+  if(!ids.length||ids.length>12||ids.some(id=>!/^\d{5,30}$/.test(id))){
+    return json({ok:false,error:"invalid_grid_insights_ids",message:"Запрашивайте от 1 до 12 корректных ID видео за один пакет."},400);
+  }
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"instagram_account_not_configured"},503);
+  const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
+  if(!token)return json({ok:false,error:"meta_token_missing"},503);
+  const channel=await env.DB.prepare(
+    "SELECT id FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
+  ).bind(accountId).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
+
+  let mediaResponse;
+  try{
+    mediaResponse=await graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type&limit=100",token);
+  }catch(error){
+    return json({ok:false,error:"instagram_media_lookup_failed",message:insightsErrorMessage(error)},502);
+  }
+  const ownedVideos=new Set((Array.isArray(mediaResponse.data)?mediaResponse.data:[])
+    .filter(item=>item&&item.id&&(item.media_type==="VIDEO"||item.media_type==="REELS"||item.media_product_type==="REELS"))
+    .map(item=>String(item.id)));
+  const results=[];
+  const accepted=ids.filter(id=>ownedVideos.has(id));
+  for(let offset=0;offset<accepted.length;offset+=4){
+    const batch=accepted.slice(offset,offset+4);
+    const settled=await Promise.all(batch.map(async id=>{
+      try{
+        const response=await graphGet("/"+encodeURIComponent(id)+"/insights?metric="+encodeURIComponent("views,likes,reposts"),token);
+        const totals=mapInsightTotals(response.data);
+        return {id,views:Number.isFinite(totals.views)?Math.round(totals.views):null,likes:Number.isFinite(totals.likes)?Math.round(totals.likes):null,reposts:Number.isFinite(totals.reposts)?Math.round(totals.reposts):null,error:null};
+      }catch(error){
+        if(error?.metaError?.code===100){
+          const individual=await Promise.all(["views","likes","reposts"].map(async metric=>{
+            try{
+              const response=await graphGet("/"+encodeURIComponent(id)+"/insights?metric="+encodeURIComponent(metric),token);
+              const totals=mapInsightTotals(response.data);
+              return Number.isFinite(totals[metric])?Math.round(totals[metric]):null;
+            }catch{return null}
+          }));
+          const [views,likes,reposts]=individual;
+          return {id,views,likes,reposts,error:views===null&&likes===null&&reposts===null?insightsErrorMessage(error):null};
+        }
+        return {id,views:null,likes:null,reposts:null,error:insightsErrorMessage(error)};
+      }
+    }));
+    results.push(...settled);
+  }
+  for(const id of ids){
+    if(!ownedVideos.has(id))results.push({id,views:null,likes:null,reposts:null,error:"Показатели доступны только для видео и Reels подключённого Instagram-аккаунта."});
+  }
+  return json({ok:true,generatedAt:new Date().toISOString(),items:results});
+}
+
 async function getInstagramGrid(env){
   const accountId=resolveInstagramAccountId(env);
   if(!accountId)return json({ok:false,error:"staging_test_account_id_missing"},503);
@@ -3309,6 +3365,9 @@ export default {
         if(notificationMatch&&request.method==="PUT")return await markNotificationRead(notificationMatch[1],env);
         if (request.method === "GET" && url.pathname === "/admin/analytics") {
           return await getInstagramAnalytics(url, env);
+        }
+        if (request.method === "GET" && url.pathname === "/admin/grid/insights") {
+          return await getInstagramGridInsights(url,env);
         }
         if (request.method === "GET" && url.pathname === "/admin/grid") {
           return await getInstagramGrid(env);

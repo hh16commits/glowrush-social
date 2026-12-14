@@ -298,20 +298,42 @@ test("compact typography never drops secondary labels and phone navigation below
   assert.ok(compact.includes(".nav button{min-height:34px!important;padding:6px 8px!important;font-size:10px!important}"));
 });
 
-test("Instagram Grid exposes explicit, role-gated published-media deletion", () => {
+test("Instagram Grid provides a rich delete preview, display settings and video Insights overlays", () => {
   assert.equal(DASHBOARD_HTML.includes('id="gridCheckCleanup"'), false);
   assert.equal(DASHBOARD_HTML.includes('id="gridCleanupPermission"'), false);
+  assert.ok(DASHBOARD_HTML.includes('id="gridDisplaySettings"'));
+  assert.ok(DASHBOARD_HTML.includes('id="instagramGrid"'));
+  assert.ok(script.includes("function openInstagramGridSettings()"));
+  assert.ok(script.includes("glowrush-social-grid-display-v1"));
+  assert.ok(script.includes("layout-list"));
+  assert.ok(script.includes("density-compact"));
+  assert.ok(script.includes("showCaptions"));
+  assert.ok(script.includes("showVideoMetrics"));
+  assert.ok(script.includes("instagram-grid-metrics"));
+  assert.ok(script.includes("/admin/grid/insights?ids="));
+  assert.ok(script.includes("data-grid-video-metrics"));
+  assert.ok(workerSource.includes('encodeURIComponent("views,likes,reposts")'));
   assert.ok(script.includes("async function deleteInstagramMedia(item,button)"));
   assert.ok(script.includes("/admin/instagram/media/"));
   assert.ok(script.includes('method:"DELETE"'));
   assert.ok(script.includes("JSON.stringify({confirmed:true})"));
-  assert.ok(script.includes("instagram-grid-delete"));
   assert.ok(script.includes("uiConfirm(description"));
-  assert.ok(script.includes('description+"\\n\\nДействие выполняется в Instagram через Meta API. Продолжить?'), "confirmation message uses real line breaks");
+  assert.ok(script.includes("app-dialog-preview"));
+  assert.ok(script.includes("imageUrl:mediaUrl"));
   assert.ok(script.includes('["owner","admin"].includes(adminRole)'));
   assert.ok(workerSource.includes("instagramMediaDeleteMatch"));
-  for (const obsolete of ["getInstagramCleanupStatus", "instagram/cleanup/status", "Дополнительный токен или разрешение не помогут"]) {
-    assert.equal(script.includes(obsolete), false, obsolete + " must not remain");
+  assert.ok(workerSource.includes("/admin/grid/insights"));
+  for(const obsolete of ["getInstagramCleanupStatus","instagram/cleanup/status","Дополнительный токен или разрешение не помогут"]){
+    assert.equal(script.includes(obsolete),false,obsolete+" must not remain");
   }
-  assert.equal(workerSource.includes("META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN"), false);
+  assert.equal(workerSource.includes("META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN"),false);
+});
+
+
+test("shared dialog renders delete previews as safe DOM text and multiline descriptions", () => {
+  assert.ok(script.includes('previewCard.className="app-dialog-preview"'));
+  assert.ok(script.includes("previewImage.src=mediaUrl"));
+  assert.ok(script.includes("previewCaption.textContent=preview.caption"));
+  assert.ok(DASHBOARD_HTML.includes("white-space:pre-line"));
+  assert.ok(script.includes('preview,fields:[],submitLabel:preview?"Удалить публикацию":"Подтвердить"'));
 });

@@ -32,6 +32,13 @@ npx wrangler secret put META_SYSTEM_USER_ACCESS_TOKEN
 npx wrangler secret put SOCIAL_ADMIN_API_KEY
 ```
 
+
+## Instagram Grid display and video insights
+
+Instagram Grid offers browser-local display settings: square grid or list layout, compact/standard/large density, caption visibility, media-type badges and a video-metrics switch. Preferences do not change Instagram content.
+
+For visible video/Reels cards, the Worker lazily requests `GET /{ig-media-id}/insights?metric=views,likes,reposts`. Values appear along the bottom of the video tile. A metric that is unavailable remains a dash, never a fabricated zero. The endpoint accepts up to 12 IDs per request, verifies that each ID belongs to the connected Instagram account and is a video/Reel, and fetches metric batches with bounded concurrency. Meta may omit metrics because of account access, app review, media type or API availability; the UI reports that instead of inventing values.
+
 ## Deleting published Instagram media
 
 Meta added the Instagram Media deletion operation on December 3, 2025. The operation is `DELETE /{ig_media_id}` on the Instagram Graph API with Facebook Login and the `instagram_manage_contents` permission. It is not available through the Instagram Login flow. Meta's permission review requires a demonstrated Facebook Login for Business grant and an example deletion from the business user's feed.

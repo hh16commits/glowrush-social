@@ -208,3 +208,108 @@ test("Instagram delete rejects unsupported media types before calling DELETE", a
     globalThis.fetch = previousFetch;
   }
 });
+
+
+test("Instagram Grid Insights are authenticated, account-scoped and return real views/likes/reposts", async () => {
+  const calls=[];
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    calls.push({path:url.pathname,metric:url.searchParams.get("metric")});
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"){
+      return new Response(JSON.stringify({data:[
+        {id:MEDIA_ID,media_type:"VIDEO",media_product_type:"REELS"},
+        {id:"18012345678901235",media_type:"IMAGE",media_product_type:"FEED"}
+      ]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/"+MEDIA_ID+"/insights"){
+      return new Response(JSON.stringify({data:[
+        {name:"views",total_value:{value:12500}},
+        {name:"likes",total_value:{value:325}},
+        {name:"reposts",total_value:{value:18}}
+      ]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    throw new Error("Unexpected Meta URL "+url.pathname);
+  };
+  try{
+    const response=await worker.fetch(
+      new Request("https://glowrush.test/admin/grid/insights?ids="+MEDIA_ID,{headers:{Authorization:"Bearer owner-delete-key"}}),
+      environment(createDatabase())
+    );
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.ok,true);
+    assert.deepEqual(body.items,[{id:MEDIA_ID,views:12500,likes:325,reposts:18,error:null}]);
+    assert.equal(calls.length,2);
+    assert.equal(calls[1].metric,"views,likes,reposts");
+  }finally{globalThis.fetch=previousFetch}
+});
+
+test("Instagram Grid Insights reject anonymous, malformed and oversized requests before Meta calls", async () => {
+  let calls=0;
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async()=>{calls++;throw new Error("Meta must not be called")};
+  try{
+    const anonymous=await worker.fetch(new Request("https://glowrush.test/admin/grid/insights?ids="+MEDIA_ID),environment(createDatabase()));
+    assert.equal(anonymous.status,401);
+    const invalid=await worker.fetch(
+      new Request("https://glowrush.test/admin/grid/insights?ids=not-an-id",{headers:{Authorization:"Bearer owner-delete-key"}}),
+      environment(createDatabase())
+    );
+    assert.equal(invalid.status,400);
+    const oversized=Array.from({length:13},(_,index)=>String(18012345678901000+index)).join(",");
+    const tooMany=await worker.fetch(
+      new Request("https://glowrush.test/admin/grid/insights?ids="+oversized,{headers:{Authorization:"Bearer owner-delete-key"}}),
+      environment(createDatabase())
+    );
+    assert.equal(tooMany.status,400);
+    assert.equal(calls,0);
+  }finally{globalThis.fetch=previousFetch}
+});
+
+test("Instagram Grid Insights do not fetch metrics for media outside the connected account or not video", async () => {
+  const calls=[];
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));calls.push(url.pathname);
+    return new Response(JSON.stringify({data:[{id:"18012345678901235",media_type:"IMAGE",media_product_type:"FEED"}]}),{
+      status:200,headers:{"Content-Type":"application/json"}
+    });
+  };
+  try{
+    const response=await worker.fetch(
+      new Request("https://glowrush.test/admin/grid/insights?ids="+MEDIA_ID,{headers:{Authorization:"Bearer owner-delete-key"}}),
+      environment(createDatabase())
+    );
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.items[0].views,null);
+    assert.match(body.items[0].error,/только для видео и Reels/);
+    assert.equal(calls.length,1);
+  }finally{globalThis.fetch=previousFetch}
+});
+
+test("Instagram Grid Insights preserve missing metrics as null and explain permission errors", async () => {
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media")return new Response(JSON.stringify({data:[{id:MEDIA_ID,media_type:"VIDEO",media_product_type:"REELS"}]}),{
+      status:200,headers:{"Content-Type":"application/json"}
+    });
+    return new Response(JSON.stringify({error:{type:"OAuthException",code:200,message:"Permission denied"}}),{
+      status:400,headers:{"Content-Type":"application/json"}
+    });
+  };
+  try{
+    const response=await worker.fetch(
+      new Request("https://glowrush.test/admin/grid/insights?ids="+MEDIA_ID,{headers:{Authorization:"Bearer owner-delete-key"}}),
+      environment(createDatabase())
+    );
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.items[0].views,null);
+    assert.equal(body.items[0].likes,null);
+    assert.equal(body.items[0].reposts,null);
+    assert.match(body.items[0].error,/Meta не разрешила читать Insights/);
+  }finally{globalThis.fetch=previousFetch}
+});
