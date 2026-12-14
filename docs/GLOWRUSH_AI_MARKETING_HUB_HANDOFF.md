@@ -566,3 +566,33 @@ Meta added the Instagram media deletion operation on 2025-12-03: `DELETE /{ig_me
 - Cloudflare Production remains Worker version **#62**, source commit `5df82fed27881ea03f0393baa6f4f892ba2828e7ca946ce348efb7fb0990b6ee`, at 100% traffic. The updated readiness endpoint is therefore not yet live on the public dashboard.
 - No Production secrets were read, printed, rotated or changed. No bindings, D1 rows, R2 objects, migrations, Instagram posts, Reels, or media were changed. Staging was not deployed or modified.
 - After an explicitly requested Production release, verify `GET /admin/health` with an authorized admin session and compare `instagram.identity`, `instagram.gridRead`, `instagram.publishing`, and `instagram.deletion`. If `gridRead` fails with code 100/subcode 33, treat the message as an unresolved object/token/operation-access failure; do not replace the already Explorer-verified account ID without new evidence.
+
+## 20. Production #63–#64 — Instagram Grid readiness diagnostics (2026-12-14)
+
+### Production #63 — backend diagnostic contract
+- Source code commit: `c47c1e407b9c1e2a8cf14cd920270b7b597a637481616f33cb16e971c4d7be3a`.
+- CI run #952 passed `npm run check` and **249/249 tests**.
+- Worker version #63: `fb42ce76-3702-4b9a-8620-a0ef02689aab`.
+- Production deployment: `d6647740-d0a1-4563-a97e-5d4b7914c176`; Cloudflare read-back confirms 100% traffic.
+- The readiness contract now checks Meta identity, the actual Instagram `/{account_id}/media` read using the System User token and Grid's primary/fallback fields, and the connected D1 channel row matching the same account ID. Publishing-limit and separate delete-token diagnostics remain independent.
+- `gridReady` is true only when identity, media read and connected D1 channel are all verified.
+
+### Production #64 — visible dashboard diagnostic
+- Source code commit: `feafc1ff0a803bd076a9417d400a842b9736793f24285a42ccc2c118868196de`.
+- CI run #955 passed `npm run check` and **250/250 tests**.
+- Worker version #64: `a09e1d0f-de7b-4c19-b628-f154904a66a6`.
+- Production deployment: `93af5ef4-e79e-4cff-b76d-0d46a5b37892`; Cloudflare read-back confirms 100% traffic.
+- Growth Hub → Integrations and platforms now exposes an owner/admin-only **Проверить Instagram Grid** control. It calls authenticated `GET /admin/health` and reports the account, D1 channel, media-read result (including Meta code/subcode), and publishing endpoint independently. It does not publish or delete content.
+- The diagnostics are rendered as text; no Graph API token or secret is returned to the browser.
+
+### Preserved Production configuration
+- Confirmed after #64: AI, D1 (`glowrush-social-db`), R2 (`glowrush-social-media`), `INSTAGRAM_ACCOUNT_ID=17841450680467365`, and the four existing Secret bindings are present.
+- Cron remains `* * * * *`; no schedule change.
+- No D1 migration, D1 data write, R2 operation, secret read/rotation, Instagram post, Reel, Story, or deletion was performed by these releases.
+- Staging was not changed.
+
+### Remaining live acceptance
+- Cloudflare confirms the deployed version and bindings. A public HTTP smoke could not be completed from the execution environment; external Worker URLs are not reachable through the Cloudflare API execution sandbox, and the web fetch for this workers.dev URL was unavailable.
+- The open browser tab observed during this pass was still in demo mode and retained the pre-release page snapshot. This is not evidence of the new page being loaded or of a successful authenticated Meta check.
+- Owner/admin must open the Production dashboard, hard-refresh with `Ctrl+F5`, disable demo mode, authenticate with the Production admin key in the dashboard (never share it in chat), then open Growth Hub → Integrations and platforms → **Проверить Instagram Grid**.
+- Use the displayed `identity`, `channel`, `gridRead`, and `publishing` outcomes as the next diagnostic. If media read still returns Graph API code 100/subcode 33 on both primary and fallback edges, retain the verified account ID and inspect the Production System User token's app/user ownership, grant set and object access; do not substitute the Explorer User Access Token or change IDs without verified evidence.
