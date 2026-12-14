@@ -497,3 +497,54 @@ Meta's Instagram media delete capability was added on 2025-12-03 and is gated by
 If Meta returns a permission error, review the Meta App Review / Facebook Login for Business grant for `instagram_manage_contents`, then issue a fresh system-user token with the approved permission. Never paste token values into chat or logs.
 
 A public browser-level Production smoke was not completed from the execution environment; Cloudflare's deployment API confirms version #59 at 100% traffic and all six Production bindings remain attached. The legacy Staging Worker and Staging resources were left untouched.
+
+
+---
+
+## 18. Production #60 — verified Instagram identity and deletion-token split (2026-12-14)
+
+### Production release
+- Source branch: `main`.
+- Source commit: `60eea63bcd723c50b682982ef045e01df9c74abb4a43cba2d695f50c82784d9c`.
+- GitHub Actions run: `49271514236`; `npm run check` passed and **245/245 tests passed**.
+- Cloudflare Production Worker: `glowrush-social`.
+- Production release: **#60**, version `52757a3c-71e6-40a8-a75e-25117c0a003d`.
+- Deployment: `9d85c319-a8df-4384-904c-f88248b4adb0`; verified at **100% traffic**.
+- No database migration or Instagram content operation was performed during this release.
+
+### Verified Instagram identity from Graph API Explorer
+The owner supplied successful Graph API Explorer results for Meta app `1889561982040260`:
+- Facebook Page: `Glowrush.uz`, ID `1267430826461289`.
+- Linked Instagram Business Account: ID `17841450680467365`.
+- Page tasks returned: `MANAGE`, `CREATE_CONTENT`, `MODERATE`, `MESSAGING`, `ADVERTISE`, `ANALYZE`, `MANAGE_LEADS`.
+- `me/permissions` returned `instagram_basic`, `instagram_manage_contents`, `pages_show_list`, `pages_read_engagement` and the other displayed scopes as `granted`. The token response's app ID matched GlowRush Publisher.
+- These results prove the Explorer User Access Token can see the Page/account and has the displayed grants. They do **not** prove the Production token has the same grants or that the Explorer token is long-lived.
+
+### Production identity correction
+Before #60, Production had no `INSTAGRAM_ACCOUNT_ID` binding and the deployed #59 source defaulted to `17841473206961066`, which did not match the Page-linked account ID returned by Meta Explorer.
+- #60 adds the explicit Production plain-text binding `INSTAGRAM_ACCOUNT_ID=17841450680467365`.
+- The verified ID is now used explicitly by the Worker instead of relying on the old default.
+- Preserved existing bindings: AI, Production D1 (`glowrush-social-db`), R2 (`glowrush-social-media`), and existing secret bindings.
+
+### Deletion token architecture
+- The current Worker deletion handler intentionally reads a dedicated secret named `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN`.
+- It does **not** reuse `META_SYSTEM_USER_ACCESS_TOKEN` for destructive Instagram media deletion. The existing System User token remains in place for the other server operations.
+- At the time of the #60 deployment, Production secret bindings are still only: `MEDIA_SIGNING_KEY`, `META_SYSTEM_USER_ACCESS_TOKEN`, `SOCIAL_ADMIN_API_KEY`. `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN` has **not** been added yet.
+- Until the dedicated token secret is configured, the delete handler fails closed with `instagram_delete_user_token_missing` (HTTP 503) before making any Meta delete request. This is expected configuration state, not a new Meta API rejection.
+- The owner must inspect the candidate Explorer token in Meta's first-party Access Token Debugger before storing it. Verify `type`, `app_id`, `is_valid`, `expires_at`, `data_access_expires_at` and required scopes; redact `user_id`, profile IDs, and never share the raw token.
+- If the token is suitable for server-side use, add it in Cloudflare Worker Settings → Variables and Secrets as secret text under the exact name `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN`. Do not paste it into chat, GitHub, source files, screenshots, or logs. If it is short-lived, exchange/re-authorize using Meta's supported flow before storing it.
+- After the secret is configured, re-read the binding *name* only (never the value), verify the Worker sees it, and test a deliberately selected, owner-approved post only after explicit confirmation. No Instagram post has been deleted by #60 or during CI.
+
+### Corrected Meta API understanding
+Meta added the Instagram media deletion operation on 2025-12-03: `DELETE /{ig_media_id}` for supported media using Facebook Login and `instagram_manage_contents`. It is not available through Instagram Login. The previous historical #59 note that implied a System User token should carry the deletion permission is superseded by the current separate User Access Token design. The earlier conversation statement that Instagram Graph API had no delete operation was incorrect; do not restore that obsolete restriction.
+
+### Grid and insights
+- #60 includes the enhanced Instagram Grid UI from main: selected-publication preview for destructive confirmation, saved display settings (Grid/List layout, density, captions, media-type badges), and lazy video metrics.
+- Video metrics are fetched from the account-scoped Worker Insights route in small batches. Missing Meta values remain null/dashes rather than being fabricated.
+- Metrics depend on Meta's actual response and the relevant insights access. No real account-level deletion or real Meta Insights result was performed during release verification.
+
+### Release verification limits
+- Cloudflare API confirms Worker #60 at 100% traffic and confirms the Production ID binding and existing AI/D1/R2/secret bindings.
+- GitHub CI passed 245/245 tests.
+- A browser-level public HTTP smoke was not completed from this execution environment.
+- Staging was not deployed or modified. Continue direct-to-main/Production only, subject to green CI.
