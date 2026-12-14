@@ -75,6 +75,22 @@ test("Media Library and Instagram Grid navigation, views and API handlers are wi
   }
 });
 
+test("Growth Hub exposes a separate live Instagram Grid readiness diagnostic", () => {
+  const { html, script } = dashboard();
+  assert.ok(html.includes('id="growthGridReadiness"'));
+  assert.ok(html.includes('id="growthCheckGridAccess"'));
+  for (const expected of [
+    "function growthVerifyInstagramGridAccess()",
+    "api('/admin/health'",
+    "instagram.gridReady===true",
+    "instagram.gridRead",
+    "instagram.channel",
+    '$(\"growthCheckGridAccess\").onclick=growthVerifyInstagramGridAccess'
+  ]) {
+    assert.ok(script.includes(expected), "Instagram Grid diagnostic handler missing: " + expected);
+  }
+});
+
 test("Grid Preview chooses a safe image URL for image, video and carousel media", () => {
   const fn = functionSource(worker, "function gridMediaPreview(item)");
   const context = {};
