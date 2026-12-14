@@ -317,7 +317,7 @@ test("Instagram Grid provides a rich delete preview, display settings and video 
   assert.ok(script.includes("/admin/instagram/media/"));
   assert.ok(script.includes('method:"DELETE"'));
   assert.ok(script.includes("JSON.stringify({confirmed:true})"));
-  assert.ok(script.includes("uiConfirm(description"));
+  assert.ok(script.includes("const confirmed=await uiConfirm("));
   assert.ok(script.includes("app-dialog-preview"));
   assert.ok(script.includes("imageUrl:mediaUrl"));
   assert.ok(script.includes('["owner","admin"].includes(adminRole)'));
