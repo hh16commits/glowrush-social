@@ -3253,10 +3253,13 @@ export default {
           if(!env.META_SYSTEM_USER_ACCESS_TOKEN)return json({ok:false,...base,instagram:{verified:false,error:"meta_token_missing"}},503);
 
           const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
-          const [profileResult,limitResult,mediaResult]=await Promise.allSettled([
+          const [profileResult,limitResult,mediaResult,channelResult]=await Promise.allSettled([
             graphGet("/"+accountId+"?fields=id,username",token),
             graphGet("/"+accountId+"/content_publishing_limit",token),
-            fetchInstagramMediaFeed(accountId,token,1)
+            fetchInstagramMediaFeed(accountId,token,1),
+            env.DB
+              ?env.DB.prepare("SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1").bind(accountId).first()
+              :Promise.reject(new Error("database_binding_missing"))
           ]);
           const profile=profileResult.status==="fulfilled"?(profileResult.value||{}):null;
           const identityVerified=Boolean(profile&&String(profile.id)===accountId);
@@ -3278,6 +3281,16 @@ export default {
               error:mediaResult.reason instanceof Error?mediaResult.reason.message:"Instagram media read failed",
               metaError:mediaResult.reason?.metaError||null,
               attempts:mediaResult.reason?.instagramMediaRead||null
+            };
+          const connectedChannel=channelResult.status==="fulfilled"?channelResult.value:null;
+          const channelRead=connectedChannel?.id&&String(connectedChannel.external_account_id)===accountId
+            ?{verified:true,username:connectedChannel.username||null,error:null}
+            :{
+              verified:false,
+              username:null,
+              error:channelResult.status==="rejected"
+                ?(channelResult.reason instanceof Error?channelResult.reason.message:"Instagram channel lookup failed")
+                :"instagram_channel_not_connected"
             };
           const publishing=limitResult.status==="fulfilled"
             ?{endpointAccessible:true,data:Array.isArray(limitResult.value?.data)?limitResult.value.data:[],error:null}
@@ -3344,8 +3357,9 @@ export default {
                 error:identityError,
                 metaError:profileResult.status==="rejected"?profileResult.reason?.metaError||null:null
               },
-              gridReady:identityVerified&&mediaRead.verified,
+              gridReady:identityVerified&&mediaRead.verified&&channelRead.verified,
               gridRead:mediaRead,
+              channel:channelRead,
               publishing,
               deletion
             }
