@@ -548,3 +548,20 @@ Meta added the Instagram media deletion operation on 2025-12-03: `DELETE /{ig_me
 - GitHub CI passed 245/245 tests.
 - A browser-level public HTTP smoke was not completed from this execution environment.
 - Staging was not deployed or modified. Continue direct-to-main/Production only, subject to green CI.
+
+## 19. Instagram Grid media-read diagnostics — 2026-12-14
+
+### Main branch implementation
+- Main commit: `10d8dafd9e080c047ca53d89fa91fa48fe739a356cf478f130629e220d2615bb`.
+- The Grid and `/admin/health` now share `fetchInstagramMediaFeed()`. It probes the same media fields and the same fallback used by the live Grid; health limits the probe to one item and does not publish, edit or delete Instagram content.
+- `/admin/health` reports separate capabilities: `instagram.identity`, `instagram.gridRead`, `instagram.publishing`, and `instagram.deletion`. `instagram.gridReady` is true only when the configured Instagram identity matches and the media-read edge succeeds.
+- `instagram.verified` remains the identity check for backward compatibility. Do not interpret it alone as proof that Grid/media reads work.
+- A successful fallback is reported as a verified media read with `partial=true`; a failed primary and fallback include normalized Meta error details (including code/subcode and fbtrace ID when supplied), never access-token values.
+- The dashboard's green connection label now explicitly means **Worker administrator access**, not Instagram Graph API readiness. Grid failures are labelled as Instagram Graph API media-read failures.
+- CI run #948 passed `npm run check` and `npm test`: **248/248 tests passed**.
+
+### Production state and next verification
+- This change is committed to `main`, but was **not deployed to Production** in this pass.
+- Cloudflare Production remains Worker version **#62**, source commit `5df82fed27881ea03f0393baa6f4f892ba2828e7ca946ce348efb7fb0990b6ee`, at 100% traffic. The updated readiness endpoint is therefore not yet live on the public dashboard.
+- No Production secrets were read, printed, rotated or changed. No bindings, D1 rows, R2 objects, migrations, Instagram posts, Reels, or media were changed. Staging was not deployed or modified.
+- After an explicitly requested Production release, verify `GET /admin/health` with an authorized admin session and compare `instagram.identity`, `instagram.gridRead`, `instagram.publishing`, and `instagram.deletion`. If `gridRead` fails with code 100/subcode 33, treat the message as an unresolved object/token/operation-access failure; do not replace the already Explorer-verified account ID without new evidence.
