@@ -111,11 +111,16 @@ test("Grid Preview chooses a safe image URL for image, video and carousel media"
 test("Instagram Grid loads only local posts targeted to the connected Instagram channel", async () => {
   const fn=functionSource(worker,"async function getInstagramGrid(env)");
   const calls=[];
+  const feedRequests=[];
   const channelId="7c642dc0-0914-408d-bd91-c215b962d689";
   const context={
     resolveInstagramAccountId:env=>env.INSTAGRAM_ACCOUNT_ID,
     json:(body,status=200)=>({body,status}),
     graphGet:async()=>({data:[]}),
+    fetchInstagramMediaFeed:async(accountId,token,limit)=>{
+      feedRequests.push({accountId,token,limit});
+      return {response:{data:[]},mode:"full",nestedMediaError:null};
+    },
     gridMediaPreview:item=>item,
     Date
   };
@@ -136,6 +141,11 @@ test("Instagram Grid loads only local posts targeted to the connected Instagram 
   };
   const result=await context.getInstagramGrid(env);
   assert.equal(result.status,200);
+  assert.deepEqual(feedRequests,[{
+    accountId:"17841473206961066",
+    token:"test-meta-token",
+    limit:60
+  }],"Grid and health diagnostics must share the same Instagram media feed helper");
   const channelQuery=calls.find(call=>call.sql.includes("FROM social_channels"));
   assert.ok(channelQuery,"connected channel query should execute");
   assert.ok(channelQuery.sql.includes("external_account_id=?"));
