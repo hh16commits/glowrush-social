@@ -554,11 +554,12 @@ Meta added the Instagram media deletion operation on 2025-12-03: `DELETE /{ig_me
 ### Main branch implementation
 - Main commit: `10d8dafd9e080c047ca53d89fa91fa48fe739a356cf478f130629e220d2615bb`.
 - The Grid and `/admin/health` now share `fetchInstagramMediaFeed()`. It probes the same media fields and the same fallback used by the live Grid; health limits the probe to one item and does not publish, edit or delete Instagram content.
-- `/admin/health` reports separate capabilities: `instagram.identity`, `instagram.gridRead`, `instagram.publishing`, and `instagram.deletion`. `instagram.gridReady` is true only when the configured Instagram identity matches and the media-read edge succeeds.
+- `/admin/health` reports separate capabilities: `instagram.identity`, `instagram.gridRead`, `instagram.publishing`, and `instagram.deletion`. `instagram.gridReady` is true only when the configured Instagram identity matches, the media-read edge succeeds, and Production D1 contains a connected Instagram channel for the same account ID.
 - `instagram.verified` remains the identity check for backward compatibility. Do not interpret it alone as proof that Grid/media reads work.
 - A successful fallback is reported as a verified media read with `partial=true`; a failed primary and fallback include normalized Meta error details (including code/subcode and fbtrace ID when supplied), never access-token values.
 - The dashboard's green connection label now explicitly means **Worker administrator access**, not Instagram Graph API readiness. Grid failures are labelled as Instagram Graph API media-read failures.
-- CI run #948 passed `npm run check` and `npm test`: **248/248 tests passed**.
+- The additional D1 channel gate is covered by a regression test: a valid Meta identity and working media-read edge are not considered Grid-ready when the connected Production D1 channel is missing.
+- CI run #949 passed the prior media-read/UI change: `npm run check` and **248/248 tests passed**. CI for the final D1 readiness gate is recorded on the latest code commit.
 
 ### Production state and next verification
 - This change is committed to `main`, but was **not deployed to Production** in this pass.
