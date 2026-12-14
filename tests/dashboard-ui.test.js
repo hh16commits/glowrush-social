@@ -330,6 +330,17 @@ test("Instagram Grid provides a rich delete preview, display settings and video 
 });
 
 
+test("Instagram delete readiness is exposed as a read-only owner/admin check", () => {
+  assert.ok(DASHBOARD_HTML.includes('id="growthDeleteReadiness"'));
+  assert.ok(DASHBOARD_HTML.includes('id="growthCheckDeleteAccess"'));
+  assert.ok(script.includes("async function growthVerifyInstagramDeleteAccess()"));
+  assert.ok(script.includes("api('/admin/health'"));
+  assert.ok(script.includes('$("growthCheckDeleteAccess").hidden=!(owner||admin)'));
+  assert.ok(script.includes("instagram_manage_contents"));
+  assert.ok(script.includes("Публикации не удалялись."));
+  assert.ok(workerSource.includes('url.pathname==="/admin/health"'));
+});
+
 test("shared dialog renders delete previews as safe DOM text and multiline descriptions", () => {
   assert.ok(script.includes('previewCard.className="app-dialog-preview"'));
   assert.ok(script.includes("previewImage.src=mediaUrl"));
