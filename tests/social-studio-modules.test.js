@@ -252,6 +252,11 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
     document: { createElement: tag => new Element(tag) },
     gridMode: "scheduled",
     gridIncludeDrafts: true,
+    gridDisplaySettings:{layout:"grid",density:"standard",showCaptions:true,showVideoMetrics:false,showTypeBadges:true},
+    gridVideoMetricsObserver:null,
+    gridIsVideo:()=>false,
+    renderGridVideoMetrics:()=>{},
+    observeGridVideoMetrics:()=>{},
     gridOrderIds:["scheduled-late","scheduled-soon"],
     gridOrderOriginalIds:["scheduled-late","scheduled-soon"],
     gridOrderDirty:false,
@@ -270,7 +275,7 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
   new vm.Script(helpers + "\n" + type + "\n" + render + "\nrenderInstagramGrid();").runInNewContext(context);
   const grid = elements.get("instagramGrid");
   assert.equal(grid.children.length, 2);
-  assert.deepEqual(grid.children.map(tile => tile.attributes["aria-label"]), [
+  assert.deepEqual(grid.children.map(card => card.children[0].attributes["aria-label"]), [
     "scheduled-late · image", "scheduled-soon · image"
   ]);
   assert.equal(elements.get("gridPreviewTitle").textContent, "Только запланированное");
@@ -278,7 +283,8 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
   assert.equal(elements.get("gridDraftToggleWrap").style.display, "none");
   assert.equal(elements.get("gridOrderHint").hidden, false);
 
-  const orderControls=grid.children[0].children.find(child=>child.className==="instagram-grid-order-controls");
+  const firstTile=grid.children[0].children[0];
+  const orderControls=firstTile.children.find(child=>child.className==="instagram-grid-order-controls");
   assert.ok(orderControls);
   const down=orderControls.children.find(child=>child.textContent==="↓");
   down.onclick({preventDefault(){},stopPropagation(){}});

@@ -305,8 +305,8 @@ test("Instagram Grid provides a rich delete preview, display settings and video 
   assert.ok(DASHBOARD_HTML.includes('id="instagramGrid"'));
   assert.ok(script.includes("function openInstagramGridSettings()"));
   assert.ok(script.includes("glowrush-social-grid-display-v1"));
-  assert.ok(script.includes("layout-list"));
-  assert.ok(script.includes("density-compact"));
+  assert.ok(DASHBOARD_HTML.includes("layout-list"));
+  assert.ok(DASHBOARD_HTML.includes("density-compact"));
   assert.ok(script.includes("showCaptions"));
   assert.ok(script.includes("showVideoMetrics"));
   assert.ok(script.includes("instagram-grid-metrics"));

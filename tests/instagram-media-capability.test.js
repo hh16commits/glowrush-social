@@ -257,7 +257,7 @@ test("Instagram Grid Insights reject anonymous, malformed and oversized requests
       environment(createDatabase())
     );
     assert.equal(invalid.status,400);
-    const oversized=Array.from({length:13},(_,index)=>String(18012345678901000+index)).join(",");
+    const oversized=Array.from({length:13},(_,index)=>"18012345678901"+String(index).padStart(2,"0")).join(",");
     const tooMany=await worker.fetch(
       new Request("https://glowrush.test/admin/grid/insights?ids="+oversized,{headers:{Authorization:"Bearer owner-delete-key"}}),
       environment(createDatabase())
