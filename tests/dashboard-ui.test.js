@@ -307,6 +307,7 @@ test("Instagram Grid exposes explicit, role-gated published-media deletion", () 
   assert.ok(script.includes("JSON.stringify({confirmed:true})"));
   assert.ok(script.includes("instagram-grid-delete"));
   assert.ok(script.includes("uiConfirm(description"));
+  assert.ok(script.includes('description+"\\n\\nДействие выполняется в Instagram через Meta API. Продолжить?'), "confirmation message uses real line breaks");
   assert.ok(script.includes('["owner","admin"].includes(adminRole)'));
   assert.ok(workerSource.includes("instagramMediaDeleteMatch"));
   for (const obsolete of ["getInstagramCleanupStatus", "instagram/cleanup/status", "Дополнительный токен или разрешение не помогут"]) {
