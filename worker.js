@@ -1114,6 +1114,7 @@ async function getInstagramGrid(env){
       partialNote="Meta не вернула вложенные миниатюры каруселей; элементы альбомов запрашиваются отдельно.";
     }
     const response=feed.response;
+    const raw=Array.isArray(response.data)?response.data:[];
     const carouselItems=raw.filter(item=>item?.media_type==="CAROUSEL_ALBUM"&&(!Array.isArray(item.children?.data)||!item.children.data.length));
     for(let offset=0;offset<carouselItems.length;offset+=4){
       const batch=carouselItems.slice(offset,offset+4);
