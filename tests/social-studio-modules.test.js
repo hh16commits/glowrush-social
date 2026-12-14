@@ -290,7 +290,7 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
   down.onclick({preventDefault(){},stopPropagation(){}});
   assert.equal(context.gridOrderDirty,true);
   assert.deepEqual(context.gridOrderIds,["scheduled-soon","scheduled-late"]);
-  assert.deepEqual(grid.children.map(tile=>tile.attributes["aria-label"]),[
+  assert.deepEqual(grid.children.map(card=>card.children[0].attributes["aria-label"]),[
     "scheduled-soon · image","scheduled-late · image"
   ]);
   assert.equal(elements.get("gridOrderActions").hidden,false);
