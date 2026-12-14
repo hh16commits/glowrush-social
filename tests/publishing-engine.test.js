@@ -9,7 +9,8 @@ import {
   buildStoryContainerPayload,
   expectedInstagramMediaType,
   normalizeCarouselContainerState,
-  isValidInstagramMediaId
+  isValidInstagramMediaId,
+  resolveInstagramAccountId
 } from "../publishing-engine.js";
 
 const id = n => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
@@ -214,3 +215,9 @@ test("scheduled publishing skips ambiguous outcomes and processes at most one du
   assert.match(cron,/return result/);
 });
 
+
+test("default Instagram account ID matches the verified Glowrush.uz Business account", () => {
+  assert.equal(resolveInstagramAccountId({}), "17841450680467365");
+  assert.equal(resolveInstagramAccountId({DEPLOYMENT_ENV:"staging"}), null);
+  assert.equal(resolveInstagramAccountId({INSTAGRAM_ACCOUNT_ID:"17841499999999999"}), "17841499999999999");
+});

@@ -1753,8 +1753,12 @@ async function deleteInstagramMedia(request,mediaId,env) {
   if(!env.DB)return json({ok:false,error:"database_not_ready"},503);
   const accountId=resolveInstagramAccountId(env);
   if(!accountId)return json({ok:false,error:"instagram_account_not_configured"},503);
-  const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
-  if(!token)return json({ok:false,error:"meta_token_missing",message:"Не настроен META_SYSTEM_USER_ACCESS_TOKEN."},503);
+  const token=env.META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN;
+  if(!token)return json({
+    ok:false,
+    error:"instagram_delete_user_token_missing",
+    message:"Для удаления нужен отдельный Facebook User Access Token с instagram_basic и instagram_manage_contents. META_SYSTEM_USER_ACCESS_TOKEN предназначен для других серверных операций и не заменяет этот токен."
+  },503);
   const channel=await env.DB.prepare(
     "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
   ).bind(accountId).first();
@@ -3217,40 +3221,87 @@ export default {
 
         if(request.method==="GET"&&url.pathname==="/admin/health") {
           const accountId=resolveInstagramAccountId(env);
+          const deleteToken=env.META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN||"";
           const base = {
-            service: "glowrush-social",
-            stage: env.DEPLOYMENT_ENV || "production",
-            database: Boolean(env.DB),
-            mediaStorage: Boolean(env.MEDIA),
+            service:"glowrush-social",
+            stage:env.DEPLOYMENT_ENV||"production",
+            database:Boolean(env.DB),
+            mediaStorage:Boolean(env.MEDIA),
             instagramAccountConfigured:Boolean(accountId),
-            metaSystemUserTokenConfigured: Boolean(env.META_SYSTEM_USER_ACCESS_TOKEN),
-            metaApiVersion: META_API_VERSION
+            instagramAccountId:accountId||null,
+            metaSystemUserTokenConfigured:Boolean(env.META_SYSTEM_USER_ACCESS_TOKEN),
+            metaInstagramDeleteUserTokenConfigured:Boolean(deleteToken),
+            metaApiVersion:META_API_VERSION
           };
           if(!accountId)return json({ok:false,...base,instagram:{verified:false,error:"staging_test_account_id_missing"}},503);
-          if (!env.META_SYSTEM_USER_ACCESS_TOKEN) {
-            return json({ ok:false, ...base, instagram:{verified:false,error:"meta_token_missing"} }, 503);
-          }
-          try {
-            const profile = await graphGet("/" + accountId + "?fields=id,username", env.META_SYSTEM_USER_ACCESS_TOKEN);
-            const limit = await graphGet("/" + accountId + "/content_publishing_limit", env.META_SYSTEM_USER_ACCESS_TOKEN);
+          if(!env.META_SYSTEM_USER_ACCESS_TOKEN)return json({ok:false,...base,instagram:{verified:false,error:"meta_token_missing"}},503);
+          try{
+            const profile=await graphGet("/"+accountId+"?fields=id,username",env.META_SYSTEM_USER_ACCESS_TOKEN);
+            const limit=await graphGet("/"+accountId+"/content_publishing_limit",env.META_SYSTEM_USER_ACCESS_TOKEN);
+            let deletion={
+              tokenConfigured:Boolean(deleteToken),
+              verified:false,
+              error:deleteToken?null:"instagram_delete_user_token_missing",
+              permissions:{instagram_basic:false,instagram_manage_contents:false},
+              linkedFacebookPage:null
+            };
+            if(deleteToken){
+              try{
+                const [permissionResult,pageResult]=await Promise.all([
+                  graphGet("/me/permissions",deleteToken),
+                  graphGet("/me/accounts?fields=id,name,instagram_business_account,tasks",deleteToken)
+                ]);
+                const granted=new Set((Array.isArray(permissionResult.data)?permissionResult.data:[])
+                  .filter(item=>item?.status==="granted")
+                  .map(item=>String(item.permission||"")));
+                const matchingPage=(Array.isArray(pageResult.data)?pageResult.data:[])
+                  .find(page=>String(page?.instagram_business_account?.id||"")===accountId);
+                deletion={
+                  tokenConfigured:true,
+                  verified:granted.has("instagram_basic")&&granted.has("instagram_manage_contents")&&Boolean(matchingPage),
+                  permissions:{
+                    instagram_basic:granted.has("instagram_basic"),
+                    instagram_manage_contents:granted.has("instagram_manage_contents")
+                  },
+                  linkedFacebookPage:matchingPage?{
+                    id:String(matchingPage.id),
+                    name:matchingPage.name||null,
+                    tasks:Array.isArray(matchingPage.tasks)?matchingPage.tasks:[]
+                  }:null,
+                  error:!granted.has("instagram_manage_contents")?"instagram_manage_contents_not_granted":
+                    !granted.has("instagram_basic")?"instagram_basic_not_granted":
+                    !matchingPage?"instagram_page_link_not_found":null
+                };
+              }catch(deleteError){
+                deletion={
+                  tokenConfigured:true,
+                  verified:false,
+                  permissions:{instagram_basic:false,instagram_manage_contents:false},
+                  linkedFacebookPage:null,
+                  error:deleteError instanceof Error?deleteError.message:"Instagram delete-token verification failed",
+                  ...(deleteError&&typeof deleteError==="object"&&deleteError.metaError?{metaError:deleteError.metaError}:{})
+                };
+              }
+            }
             return json({
-              ok: true,
+              ok:true,
               ...base,
-              instagram: {
-                verified: String(profile.id) === accountId,
-                account: { id: String(profile.id), username: profile.username || null },
-                publishing: { endpointAccessible: true, data: Array.isArray(limit.data) ? limit.data : [] }
+              instagram:{
+                verified:String(profile.id)===accountId,
+                account:{id:String(profile.id),username:profile.username||null},
+                publishing:{endpointAccessible:true,data:Array.isArray(limit.data)?limit.data:[]},
+                deletion
               }
             });
-          } catch (error) {
+          }catch(error){
             return json({
-              ok:false, ...base,
+              ok:false,...base,
               instagram:{
                 verified:false,
-                error:error instanceof Error ? error.message : "Meta verification failed",
-                ...(error && typeof error==="object" && error.metaError ? {metaError:error.metaError} : {})
+                error:error instanceof Error?error.message:"Meta verification failed",
+                ...(error&&typeof error==="object"&&error.metaError?{metaError:error.metaError}:{})
               }
-            }, 502);
+            },502);
           }
         }
         if(request.method==="GET"&&url.pathname==="/admin/brand-intelligence")return await getBrandIntelligence(env);

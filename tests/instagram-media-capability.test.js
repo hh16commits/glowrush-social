@@ -6,9 +6,10 @@ import { webcrypto } from "node:crypto";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
-const ACCOUNT_ID = "17841473206961066";
+const ACCOUNT_ID = "17841450680467365";
 const MEDIA_ID = "18012345678901234";
 const TOKEN = "test-system-user-token";
+const DELETE_TOKEN = "test-facebook-user-token";
 
 async function sha256(value) {
   const digest = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -51,10 +52,76 @@ function environment(DB, extra = {}) {
     INSTAGRAM_ACCOUNT_ID: ACCOUNT_ID,
     SOCIAL_ADMIN_API_KEY: "owner-delete-key",
     META_SYSTEM_USER_ACCESS_TOKEN: TOKEN,
+    META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN: DELETE_TOKEN,
     DB,
     ...extra
   };
 }
+
+test("Instagram deletion fails closed when the Facebook User Token is not configured", async () => {
+  let calls=0;
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async()=>{calls++;throw new Error("Meta must not be called");};
+  try {
+    const response=await worker.fetch(
+      deletionRequest(),
+      environment(createDatabase(),{META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN:""})
+    );
+    const body=await response.json();
+    assert.equal(response.status,503);
+    assert.equal(body.error,"instagram_delete_user_token_missing");
+    assert.equal(calls,0);
+  } finally {
+    globalThis.fetch=previousFetch;
+  }
+});
+
+test("admin health verifies the Facebook User Token permission and Page link without exposing the token", async () => {
+  const previousFetch=globalThis.fetch;
+  const calls=[];
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    calls.push({path:url.pathname,token:url.searchParams.get("access_token")});
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID){
+      return new Response(JSON.stringify({id:ACCOUNT_ID,username:"glowrush.uz"}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/content_publishing_limit"){
+      return new Response(JSON.stringify({data:[]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/me/permissions"){
+      return new Response(JSON.stringify({data:[
+        {permission:"instagram_basic",status:"granted"},
+        {permission:"instagram_manage_contents",status:"granted"}
+      ]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/me/accounts"){
+      return new Response(JSON.stringify({data:[{
+        id:"1267430826461289",name:"Glowrush.uz",
+        instagram_business_account:{id:ACCOUNT_ID},
+        tasks:["MANAGE","CREATE_CONTENT","MODERATE","ANALYZE"]
+      }]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    throw new Error("Unexpected Graph API request "+url.pathname);
+  };
+  try{
+    const response=await worker.fetch(
+      new Request("https://glowrush.test/admin/health",{headers:{Authorization:"Bearer owner-delete-key"}}),
+      environment(createDatabase())
+    );
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.instagramAccountId,ACCOUNT_ID);
+    assert.equal(body.metaInstagramDeleteUserTokenConfigured,true);
+    assert.equal(body.instagram.deletion.verified,true);
+    assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,true);
+    assert.deepEqual(body.instagram.deletion.linkedFacebookPage.tasks,["MANAGE","CREATE_CONTENT","MODERATE","ANALYZE"]);
+    assert.equal(JSON.stringify(body).includes(DELETE_TOKEN),false);
+    assert.ok(calls.some(call=>call.path==="/v27.0/me/permissions"&&call.token===DELETE_TOKEN));
+  }finally{
+    globalThis.fetch=previousFetch;
+  }
+});
+
 
 test("Instagram delete capability accepts supported owned-media types only", () => {
   assert.equal(isSupportedInstagramMediaType("IMAGE"), true);
@@ -139,7 +206,7 @@ test("Instagram delete verifies account ownership and records only confirmed Met
     assert.equal(body.deleted, true);
     assert.equal(body.mediaId, MEDIA_ID);
     assert.deepEqual(calls.map(call => call.method), ["GET", "DELETE"]);
-    assert.ok(calls.every(call => call.token === TOKEN));
+    assert.ok(calls.every(call => call.token === DELETE_TOKEN));
     assert.ok(db.statements.some(sql => sql.includes("social_activity_log")));
   } finally {
     globalThis.fetch = previousFetch;

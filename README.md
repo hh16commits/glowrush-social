@@ -22,13 +22,15 @@ Cloudflare Worker powering the GlowRush Instagram publishing studio and PWA.
 ## Secrets
 Never commit secret values. Configure these in Cloudflare or with Wrangler:
 - `MEDIA_SIGNING_KEY`
-- `META_SYSTEM_USER_ACCESS_TOKEN`
+- `META_SYSTEM_USER_ACCESS_TOKEN` (publishing, reads and Insights)
+- `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN` (Facebook User Access Token with `instagram_basic` + `instagram_manage_contents`; delete only)
 - `SOCIAL_ADMIN_API_KEY`
 
 PowerShell examples (run separately):
 ```powershell
 npx wrangler secret put MEDIA_SIGNING_KEY
 npx wrangler secret put META_SYSTEM_USER_ACCESS_TOKEN
+npx wrangler secret put META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN
 npx wrangler secret put SOCIAL_ADMIN_API_KEY
 ```
 
@@ -43,11 +45,11 @@ For visible video/Reels cards, the Worker lazily requests `GET /{ig-media-id}/in
 
 Meta added the Instagram Media deletion operation on December 3, 2025. The operation is `DELETE /{ig_media_id}` on the Instagram Graph API with Facebook Login and the `instagram_manage_contents` permission. It is not available through the Instagram Login flow. Meta's permission review requires a demonstrated Facebook Login for Business grant and an example deletion from the business user's feed.
 
-GlowRush Social uses `graph.facebook.com` with the existing `META_SYSTEM_USER_ACCESS_TOKEN`. The protected Worker route `DELETE /admin/instagram/media/{ig_media_id}` is available only to owner/admin roles and requires an explicit `confirmed: true` request. Before calling Meta, it verifies that the media ID is present in the connected account's own recent media feed and that the media type is a supported feed item (`IMAGE`, `VIDEO`, or an entire `CAROUSEL_ALBUM`). Individual carousel children are not separately deletable. Stories are not exposed in the current Instagram Grid. Meta does not support deleting ad posts through this operation.
+GlowRush Social uses `graph.facebook.com` with a dedicated `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN` (Facebook User Access Token) for the media ownership check and DELETE call. The existing `META_SYSTEM_USER_ACCESS_TOKEN` remains responsible for server publishing, media reads and Insights; Meta's documented System User Token scope list does not include `instagram_manage_contents`. The protected Worker route `DELETE /admin/instagram/media/{ig_media_id}` is available only to owner/admin roles and requires an explicit `confirmed: true` request. Before calling Meta, it verifies that the media ID is present in the connected account's own recent media feed and that the media type is a supported feed item (`IMAGE`, `VIDEO`, or an entire `CAROUSEL_ALBUM`). Individual carousel children are not separately deletable. Stories are not exposed in the current Instagram Grid. Meta does not support deleting ad posts through this operation.
 
-The Meta app must have App Review/appropriate access for `instagram_manage_contents`, and the system-user token must include the approved permission. A missing permission or incompatible login flow is reported without retrying. The UI asks for confirmation and removes a tile only after Meta returns a confirmed success. A successful Instagram deletion does not delete the original uploaded asset from the GlowRush Social R2 media library; historical publishing records are retained and the action is written to the activity log.
+The Facebook User Access Token must have `instagram_basic` and `instagram_manage_contents` granted and must belong to the Facebook Login flow for the Page linked to the target Instagram account. Meta's documented System User Token scopes do not list `instagram_manage_contents`; do not try to add it to `META_SYSTEM_USER_ACCESS_TOKEN`. The authenticated `/admin/health` route now reports whether the dedicated token is configured, whether both permissions are granted, and whether it sees the Page/Instagram link, without returning any token value. The UI asks for confirmation and removes a tile only after Meta returns a confirmed success. A successful Instagram deletion does not delete the original uploaded asset from the GlowRush Social R2 media library; historical publishing records are retained and the action is written to the activity log.
 
-If Meta refuses deletion, check the app's Facebook Login for Business configuration and App Review for `instagram_manage_contents`, then issue a fresh system-user token carrying that permission. Do not paste tokens into chat or logs.
+Configure the dedicated `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN` Worker Secret with a long-lived Facebook User Access Token obtained through the app's approved Facebook Login flow. Never paste token values into chat, GitHub or logs. If Meta refuses deletion, inspect the actual error code/subcode and the token diagnostics before changing scopes.
 
 References:
 - [Meta Graph API — IG User Media v27.0](https://developers.facebook.com/docs/graph-api/reference/shadow-ig-user/media/)
