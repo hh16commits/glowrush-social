@@ -88,6 +88,17 @@ test("admin health verifies the Facebook User Token permission and Page link wit
     if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/content_publishing_limit"){
       return new Response(JSON.stringify({data:[]}),{status:200,headers:{"Content-Type":"application/json"}});
     }
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"){
+      assert.equal(url.searchParams.get("access_token"),TOKEN);
+      if(url.searchParams.get("fields").includes("children{")){
+        return new Response(JSON.stringify({error:{
+          type:"GraphMethodException",code:100,error_subcode:33,message:"Nested media fields unsupported in this test"
+        }}),{status:400,headers:{"Content-Type":"application/json"}});
+      }
+      return new Response(JSON.stringify({data:[{id:MEDIA_ID,media_type:"IMAGE",media_product_type:"FEED"}]}),{
+        status:200,headers:{"Content-Type":"application/json"}
+      });
+    }
     if(url.pathname==="/v27.0/me/permissions"){
       return new Response(JSON.stringify({data:[
         {permission:"instagram_basic",status:"granted"},
@@ -112,11 +123,76 @@ test("admin health verifies the Facebook User Token permission and Page link wit
     assert.equal(response.status,200);
     assert.equal(body.instagramAccountId,ACCOUNT_ID);
     assert.equal(body.metaInstagramDeleteUserTokenConfigured,true);
+    assert.equal(body.instagram.verified,true);
+    assert.equal(body.instagram.gridReady,true);
+    assert.equal(body.instagram.gridRead.verified,true);
+    assert.equal(body.instagram.gridRead.requestMode,"fallback");
+    assert.equal(body.instagram.gridRead.partial,true);
+    assert.equal(body.instagram.gridRead.itemCount,1);
+    assert.equal(body.instagram.publishing.endpointAccessible,true);
     assert.equal(body.instagram.deletion.verified,true);
     assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,true);
     assert.deepEqual(body.instagram.deletion.linkedFacebookPage.tasks,["MANAGE","CREATE_CONTENT","MODERATE","ANALYZE"]);
     assert.equal(JSON.stringify(body).includes(DELETE_TOKEN),false);
     assert.ok(calls.some(call=>call.path==="/v27.0/me/permissions"&&call.token===DELETE_TOKEN));
+  }finally{
+    globalThis.fetch=previousFetch;
+  }
+});
+
+
+
+test("admin health isolates an Instagram media-read denial from valid identity and delete access", async () => {
+  const previousFetch=globalThis.fetch;
+  const calls=[];
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    calls.push({path:url.pathname,fields:url.searchParams.get("fields"),token:url.searchParams.get("access_token")});
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID){
+      return new Response(JSON.stringify({id:ACCOUNT_ID,username:"glowrush.uz"}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/content_publishing_limit"){
+      return new Response(JSON.stringify({data:[]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"){
+      return new Response(JSON.stringify({error:{
+        type:"GraphMethodException",code:100,error_subcode:33,
+        message:"Unsupported get request. Object cannot be loaded due to missing permissions."
+      }}),{status:400,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/me/permissions"){
+      return new Response(JSON.stringify({data:[
+        {permission:"instagram_basic",status:"granted"},
+        {permission:"instagram_manage_contents",status:"granted"}
+      ]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/me/accounts"){
+      return new Response(JSON.stringify({data:[{
+        id:"1267430826461289",name:"Glowrush.uz",instagram_business_account:{id:ACCOUNT_ID}
+      }]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    throw new Error("Unexpected Graph API request "+url.pathname);
+  };
+  try{
+    const response=await worker.fetch(
+      new Request("https://glowrush.test/admin/health",{headers:{Authorization:"Bearer owner-delete-key"}}),
+      environment(createDatabase())
+    );
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.instagram.verified,true,"account identity should remain independently verified");
+    assert.equal(body.instagram.gridReady,false);
+    assert.equal(body.instagram.gridRead.verified,false);
+    assert.equal(body.instagram.gridRead.metaError.code,100);
+    assert.equal(body.instagram.gridRead.metaError.subcode,33);
+    assert.equal(body.instagram.gridRead.attempts.full.subcode,33);
+    assert.equal(body.instagram.gridRead.attempts.fallback.subcode,33);
+    assert.equal(body.instagram.deletion.verified,true,"delete-token readiness must remain a separate capability");
+    const mediaCalls=calls.filter(call=>call.path==="/v27.0/"+ACCOUNT_ID+"/media");
+    assert.equal(mediaCalls.length,2,"health must test the same primary and fallback media edges used by Grid");
+    assert.ok(mediaCalls.every(call=>call.token===TOKEN),"Grid-read diagnostics must use the system-user token");
+    assert.equal(JSON.stringify(body).includes(TOKEN),false);
+    assert.equal(JSON.stringify(body).includes(DELETE_TOKEN),false);
   }finally{
     globalThis.fetch=previousFetch;
   }
