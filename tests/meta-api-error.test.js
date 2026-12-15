@@ -13,7 +13,7 @@ test("normalizes Meta Graph API access errors without exposing unapproved fields
     is_transient:false,
     fbtrace_id:"A1B2C3",
     access_token:"must-not-be-copied",
-    error_user_msg:"Sensitive or localized detail"
+    error_user_msg:"Complete required developer account actions."
   });
   assert.deepEqual(normalized,{
     type:"OAuthException",
@@ -57,7 +57,7 @@ test("normalizes numeric-string codes and rejects invalid or oversized values", 
 test("formats Meta errors with code and subcode for operators", () => {
   assert.equal(
     formatMetaGraphError({code:200,subcode:5258005,message:"API access blocked."}),
-    "Meta Graph API request failed (code 200) / subcode 5258005 — Check app access: Complete required developer account actions."
+    "Meta Graph API request failed (code 200) / subcode 5258005: API access blocked."
   );
   assert.equal(formatMetaGraphError({}),"Meta Graph API request failed");
 });
