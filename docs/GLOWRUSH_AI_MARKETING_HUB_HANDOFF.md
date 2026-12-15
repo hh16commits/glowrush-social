@@ -596,3 +596,26 @@ Meta added the Instagram media deletion operation on 2025-12-03: `DELETE /{ig_me
 - The open browser tab observed during this pass was still in demo mode and retained the pre-release page snapshot. This is not evidence of the new page being loaded or of a successful authenticated Meta check.
 - Owner/admin must open the Production dashboard, hard-refresh with `Ctrl+F5`, disable demo mode, authenticate with the Production admin key in the dashboard (never share it in chat), then open Growth Hub → Integrations and platforms → **Проверить Instagram Grid**.
 - Use the displayed `identity`, `channel`, `gridRead`, and `publishing` outcomes as the next diagnostic. If media read still returns Graph API code 100/subcode 33 on both primary and fallback edges, retain the verified account ID and inspect the Production System User token's app/user ownership, grant set and object access; do not substitute the Explorer User Access Token or change IDs without verified evidence.
+
+
+## 21. Production #65 — Meta System User and Page diagnostics (2026-12-15)
+
+### Added to the authenticated Grid readiness check
+- CI run #958 passed `npm run check` and **250/250 tests**.
+- Main source commit: `f60bda37945d908e12715608d625e20aad496308215f3e16d650865924d176f8`.
+- Worker version #65: `8dc2e4b3-0d68-431a-8094-90d08dcfdde1`.
+- Production deployment: `3911b58c-f9bc-40c2-953d-0cce927de09b`; Cloudflare read-back confirms **100% traffic**.
+- Authenticated `GET /admin/health` now independently probes the actual `META_SYSTEM_USER_ACCESS_TOKEN` principal (`/me`), its granted scopes (`/me/permissions`), and access to the verified Facebook Page ID `1267430826461289` including its linked Instagram Business Account ID.
+- The response identifies missing Grid, publishing and Insights scopes, System User identity, Page access/link status, and gives specific next-action guidance when Meta returns an API-level block (including code 200 / subcode 5258005).
+- Meta error normalization now preserves `error_user_title`, `error_user_msg`, `is_transient`, and `fbtrace_id` in addition to type/code/subcode/message. The dashboard renders these details as text; no token values are returned to the browser.
+- All diagnostic Graph API calls are read-only. No publishing, deletion, D1 migration/write, R2 operation, token read/rotation or secret update was performed.
+
+### Preserved configuration
+- Confirmed on #65: AI, Production D1, R2, `INSTAGRAM_ACCOUNT_ID=17841450680467365`, and all four Secret bindings remain present by name. Secret values were not read.
+- Production Cron remains `* * * * *`.
+- No Staging configuration was changed.
+
+### Live acceptance boundary
+- Cloudflare confirms #65 at 100% traffic and CI #958 green. The connected browser session is not available for automated authenticated acceptance, and public workers.dev HTTP smoke was inaccessible from the tool environment.
+- Owner/admin manual acceptance: open the Production dashboard, press `Ctrl+F5`, authenticate as usual, then Growth Hub → Integrations and platforms → **Проверить Instagram Grid**.
+- The expanded result now distinguishes System User principal, token scopes, Page access/link, D1 channel, Instagram `/media` and publishing endpoint. If Meta still reports code 200 / subcode 5258005, the site will show Meta's exact user-facing error fields and fbtrace ID where supplied. This remains a Meta-side access restriction; do not rotate the token blindly.
