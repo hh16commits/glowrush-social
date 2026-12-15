@@ -20,6 +20,9 @@ export function normalizeMetaGraphError(error) {
     code: toIntegerOrNull(source.code),
     subcode: toIntegerOrNull(source.error_subcode),
     message: safeString(source.message, 500),
+    errorUserTitle: safeString(source.error_user_title, 240),
+    errorUserMessage: safeString(source.error_user_msg, 500),
+    isTransient: typeof source.is_transient === "boolean" ? source.is_transient : null,
     fbtraceId: safeString(source.fbtrace_id, 120)
   };
 }
@@ -29,5 +32,6 @@ export function formatMetaGraphError(error) {
   return "Meta Graph API request failed" +
     (details.code !== null && details.code !== undefined ? " (code " + details.code + ")" : "") +
     (details.subcode !== null && details.subcode !== undefined ? " / subcode " + details.subcode : "") +
-    (details.message ? ": " + details.message : "");
+    (details.errorUserTitle ? " — " + details.errorUserTitle : "") +
+    (details.errorUserMessage ? ": " + details.errorUserMessage : (details.message ? ": " + details.message : ""));
 }

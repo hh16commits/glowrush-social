@@ -82,6 +82,21 @@ test("admin health verifies the Facebook User Token permission and Page link wit
   globalThis.fetch=async input=>{
     const url=new URL(String(input));
     calls.push({path:url.pathname,token:url.searchParams.get("access_token")});
+    if(url.pathname==="/v27.0/me"){
+      return new Response(JSON.stringify({id:"61586998025480",name:"Conversions API System User"}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/me/permissions"&&url.searchParams.get("access_token")===TOKEN){
+      return new Response(JSON.stringify({data:[
+        {permission:"instagram_basic",status:"granted"},
+        {permission:"pages_show_list",status:"granted"},
+        {permission:"pages_read_engagement",status:"granted"},
+        {permission:"instagram_content_publish",status:"granted"},
+        {permission:"instagram_manage_insights",status:"granted"}
+      ]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/1267430826461289"){
+      return new Response(JSON.stringify({id:"1267430826461289",name:"Glowrush.uz",instagram_business_account:{id:ACCOUNT_ID}}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
     if(url.pathname==="/v27.0/"+ACCOUNT_ID){
       return new Response(JSON.stringify({id:ACCOUNT_ID,username:"glowrush.uz"}),{status:200,headers:{"Content-Type":"application/json"}});
     }
@@ -99,7 +114,7 @@ test("admin health verifies the Facebook User Token permission and Page link wit
         status:200,headers:{"Content-Type":"application/json"}
       });
     }
-    if(url.pathname==="/v27.0/me/permissions"){
+    if(url.pathname==="/v27.0/me/permissions"&&url.searchParams.get("access_token")===DELETE_TOKEN){
       return new Response(JSON.stringify({data:[
         {permission:"instagram_basic",status:"granted"},
         {permission:"instagram_manage_contents",status:"granted"}
@@ -133,6 +148,10 @@ test("admin health verifies the Facebook User Token permission and Page link wit
     assert.equal(body.instagram.publishing.endpointAccessible,true);
     assert.equal(body.instagram.deletion.verified,true);
     assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,true);
+    assert.equal(body.instagram.tokenDiagnostics.systemUser.verified,true);
+    assert.equal(body.instagram.tokenDiagnostics.systemUser.id,"61586998025480");
+    assert.equal(body.instagram.tokenDiagnostics.permissions.capabilities.grid.ready,true);
+    assert.equal(body.instagram.tokenDiagnostics.facebookPage.verified,true);
     assert.deepEqual(body.instagram.deletion.linkedFacebookPage.tasks,["MANAGE","CREATE_CONTENT","MODERATE","ANALYZE"]);
     assert.equal(JSON.stringify(body).includes(DELETE_TOKEN),false);
     assert.ok(calls.some(call=>call.path==="/v27.0/me/permissions"&&call.token===DELETE_TOKEN));
@@ -149,6 +168,21 @@ test("admin health isolates an Instagram media-read denial from valid identity a
   globalThis.fetch=async input=>{
     const url=new URL(String(input));
     calls.push({path:url.pathname,fields:url.searchParams.get("fields"),token:url.searchParams.get("access_token")});
+    if(url.pathname==="/v27.0/me"){
+      return new Response(JSON.stringify({id:"61586998025480",name:"Conversions API System User"}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/me/permissions"&&url.searchParams.get("access_token")===TOKEN){
+      return new Response(JSON.stringify({data:[
+        {permission:"instagram_basic",status:"granted"},
+        {permission:"pages_show_list",status:"granted"},
+        {permission:"pages_read_engagement",status:"granted"},
+        {permission:"instagram_content_publish",status:"granted"},
+        {permission:"instagram_manage_insights",status:"granted"}
+      ]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/1267430826461289"){
+      return new Response(JSON.stringify({id:"1267430826461289",name:"Glowrush.uz",instagram_business_account:{id:ACCOUNT_ID}}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
     if(url.pathname==="/v27.0/"+ACCOUNT_ID){
       return new Response(JSON.stringify({id:ACCOUNT_ID,username:"glowrush.uz"}),{status:200,headers:{"Content-Type":"application/json"}});
     }
@@ -206,6 +240,21 @@ test("admin health does not report Grid ready when the connected D1 Instagram ch
   const previousFetch=globalThis.fetch;
   globalThis.fetch=async input=>{
     const url=new URL(String(input));
+    if(url.pathname==="/v27.0/me"){
+      return new Response(JSON.stringify({id:"61586998025480",name:"Conversions API System User"}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/me/permissions"&&url.searchParams.get("access_token")===TOKEN){
+      return new Response(JSON.stringify({data:[
+        {permission:"instagram_basic",status:"granted"},
+        {permission:"pages_show_list",status:"granted"},
+        {permission:"pages_read_engagement",status:"granted"},
+        {permission:"instagram_content_publish",status:"granted"},
+        {permission:"instagram_manage_insights",status:"granted"}
+      ]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    if(url.pathname==="/v27.0/1267430826461289"){
+      return new Response(JSON.stringify({id:"1267430826461289",name:"Glowrush.uz",instagram_business_account:{id:ACCOUNT_ID}}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
     if(url.pathname==="/v27.0/"+ACCOUNT_ID){
       return new Response(JSON.stringify({id:ACCOUNT_ID,username:"glowrush.uz"}),{status:200,headers:{"Content-Type":"application/json"}});
     }

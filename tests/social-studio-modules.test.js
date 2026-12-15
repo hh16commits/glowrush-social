@@ -85,6 +85,9 @@ test("Growth Hub exposes a separate live Instagram Grid readiness diagnostic", (
     "instagram.gridReady===true",
     "instagram.gridRead",
     "instagram.channel",
+    "instagram.tokenDiagnostics",
+    "permissions.capabilities",
+    "tokenDiagnostics.facebookPage",
     '$(\"growthCheckGridAccess\").onclick=growthVerifyInstagramGridAccess'
   ]) {
     assert.ok(script.includes(expected), "Instagram Grid diagnostic handler missing: " + expected);

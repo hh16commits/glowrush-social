@@ -12,6 +12,12 @@ const PWA_SERVICE_WORKER = "const CACHE=\"glowrush-social-shell-v3\";\nconst SHE
 const PWA_ICON = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\"><defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop stop-color=\"#f78fbd\"/><stop offset=\"1\" stop-color=\"#cf287d\"/></linearGradient></defs><rect width=\"512\" height=\"512\" rx=\"116\" fill=\"url(#g)\"/><circle cx=\"256\" cy=\"256\" r=\"174\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".25\" stroke-width=\"12\"/><path d=\"M346 176c-24-25-55-38-92-38-76 0-132 54-132 130 0 77 57 131 134 131 39 0 70-11 96-35v-91H248v54h44v12c-10 8-23 12-39 12-43 0-72-33-72-83 0-49 29-82 72-82 23 0 42 8 58 24z\" fill=\"#fff\"/><path d=\"M366 110l10 30 30 10-30 10-10 30-10-30-30-10 30-10z\" fill=\"#fff\"/></svg>";
 
 const META_API_VERSION = "v27.0";
+const VERIFIED_FACEBOOK_PAGE_ID = "1267430826461289";
+const META_SYSTEM_USER_REQUIRED_SCOPES = Object.freeze({
+  grid: ["instagram_basic", "pages_show_list", "pages_read_engagement"],
+  publishing: ["instagram_content_publish"],
+  insights: ["instagram_manage_insights"]
+});
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_REEL_BYTES = 1024 * 1024 * 1024;
 const VIDEO_CHUNK_SIZE = 16 * 1024 * 1024;
@@ -3253,13 +3259,19 @@ export default {
           if(!env.META_SYSTEM_USER_ACCESS_TOKEN)return json({ok:false,...base,instagram:{verified:false,error:"meta_token_missing"}},503);
 
           const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
-          const [profileResult,limitResult,mediaResult,channelResult]=await Promise.allSettled([
+          const pageId=typeof env.META_FACEBOOK_PAGE_ID==="string"&&/^\d{5,30}$/.test(env.META_FACEBOOK_PAGE_ID.trim())
+            ?env.META_FACEBOOK_PAGE_ID.trim()
+            :VERIFIED_FACEBOOK_PAGE_ID;
+          const [profileResult,limitResult,mediaResult,channelResult,systemUserResult,systemPermissionsResult,pageAssetResult]=await Promise.allSettled([
             graphGet("/"+accountId+"?fields=id,username",token),
             graphGet("/"+accountId+"/content_publishing_limit",token),
             fetchInstagramMediaFeed(accountId,token,1),
             env.DB
               ?env.DB.prepare("SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1").bind(accountId).first()
-              :Promise.reject(new Error("database_binding_missing"))
+              :Promise.reject(new Error("database_binding_missing")),
+            graphGet("/me?fields=id,name",token),
+            graphGet("/me/permissions",token),
+            graphGet("/"+encodeURIComponent(pageId)+"?fields=id,name,instagram_business_account",token)
           ]);
           const profile=profileResult.status==="fulfilled"?(profileResult.value||{}):null;
           const identityVerified=Boolean(profile&&String(profile.id)===accountId);
@@ -3282,6 +3294,73 @@ export default {
               metaError:mediaResult.reason?.metaError||null,
               attempts:mediaResult.reason?.instagramMediaRead||null
             };
+          const systemUserProfile=systemUserResult.status==="fulfilled"?(systemUserResult.value||{}):null;
+          const systemUser={
+            verified:Boolean(systemUserProfile?.id),
+            id:systemUserProfile?.id?String(systemUserProfile.id):null,
+            name:systemUserProfile?.name||null,
+            error:systemUserResult.status==="rejected"
+              ?(systemUserResult.reason instanceof Error?systemUserResult.reason.message:"System User token identity could not be read")
+              :(!systemUserProfile?.id?"meta_system_user_identity_missing":null),
+            metaError:systemUserResult.status==="rejected"?systemUserResult.reason?.metaError||null:null
+          };
+          const permissionRows=systemPermissionsResult.status==="fulfilled"&&Array.isArray(systemPermissionsResult.value?.data)
+            ?systemPermissionsResult.value.data:[];
+          const grantedScopes=[...new Set(permissionRows
+            .filter(item=>item?.status==="granted"&&typeof item.permission==="string")
+            .map(item=>item.permission))].sort();
+          const scopeChecks=Object.fromEntries(Object.entries(META_SYSTEM_USER_REQUIRED_SCOPES).map(([capability,required])=>[
+            capability,{
+              required,
+              granted:required.filter(scope=>grantedScopes.includes(scope)),
+              missing:required.filter(scope=>!grantedScopes.includes(scope)),
+              ready:required.every(scope=>grantedScopes.includes(scope))
+            }
+          ]));
+          const tokenPermissions={
+            verified:systemPermissionsResult.status==="fulfilled"&&Array.isArray(systemPermissionsResult.value?.data),
+            granted:grantedScopes,
+            capabilities:scopeChecks,
+            error:systemPermissionsResult.status==="rejected"
+              ?(systemPermissionsResult.reason instanceof Error?systemPermissionsResult.reason.message:"System User token permissions could not be read")
+              :(!Array.isArray(systemPermissionsResult.value?.data)?"meta_permissions_response_invalid":null),
+            metaError:systemPermissionsResult.status==="rejected"?systemPermissionsResult.reason?.metaError||null:null
+          };
+          const pageObject=pageAssetResult.status==="fulfilled"?(pageAssetResult.value||{}):null;
+          const linkedInstagramId=pageObject?.instagram_business_account?.id
+            ?String(pageObject.instagram_business_account.id):null;
+          const facebookPage={
+            accessible:Boolean(pageObject?.id&&String(pageObject.id)===pageId),
+            verified:Boolean(pageObject?.id&&String(pageObject.id)===pageId&&linkedInstagramId===accountId),
+            id:pageObject?.id?String(pageObject.id):null,
+            name:pageObject?.name||null,
+            linkedInstagramAccountId:linkedInstagramId,
+            instagramLinkMatches:linkedInstagramId===accountId,
+            error:pageAssetResult.status==="rejected"
+              ?(pageAssetResult.reason instanceof Error?pageAssetResult.reason.message:"Facebook Page access could not be checked")
+              :(!pageObject?.id?"facebook_page_not_accessible":
+                (!linkedInstagramId?"facebook_page_has_no_linked_instagram":
+                  (linkedInstagramId!==accountId?"facebook_page_linked_instagram_mismatch":null))),
+            metaError:pageAssetResult.status==="rejected"?pageAssetResult.reason?.metaError||null:null
+          };
+          const diagnosticMetaErrors=[
+            mediaRead.metaError,
+            profileResult.status==="rejected"?profileResult.reason?.metaError||null:null,
+            systemUser.metaError,
+            tokenPermissions.metaError,
+            facebookPage.metaError
+          ].filter(Boolean);
+          const accessBlockError=diagnosticMetaErrors.find(error=>Number(error.code)===200&&(
+            Number(error.subcode)===5258005||
+            /api access blocked/i.test(String(error.message||""))
+          ))||null;
+          const metaAccessGuidance=accessBlockError
+            ?"Meta блокирует API-доступ на уровне приложения, разработчика или бизнес-безопасности. Проверьте Meta for Developers → Требуются действия, подтверждение аккаунта разработчика и ограничения Business Portfolio. Не перевыпускайте токены до снятия ограничения."
+            :(!tokenPermissions.capabilities.grid.ready
+              ?"В System User Token отсутствуют или не подтверждены права для чтения Instagram/Page. Для Grid нужны: "+META_SYSTEM_USER_REQUIRED_SCOPES.grid.join(", ")+"."
+              :(!facebookPage.verified
+                ?"System User Token не подтвердил доступ к Facebook Page и её связь с ожидаемым Instagram Business Account. Проверьте назначение Page и Instagram как активов этому System User."
+                :null));
           const connectedChannel=channelResult.status==="fulfilled"?channelResult.value:null;
           const channelRead=connectedChannel?.id&&String(connectedChannel.external_account_id)===accountId
             ?{verified:true,username:connectedChannel.username||null,error:null}
@@ -3361,7 +3440,14 @@ export default {
               gridRead:mediaRead,
               channel:channelRead,
               publishing,
-              deletion
+              deletion,
+              tokenDiagnostics:{
+                systemUser,
+                permissions:tokenPermissions,
+                facebookPage,
+                expectedPageId:pageId,
+                metaAccessGuidance
+              }
             }
           });
         }
