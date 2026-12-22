@@ -646,3 +646,39 @@ This section supersedes earlier workflow instructions in this file that require 
 ### Product execution priority
 Continue the existing GlowRush AI Marketing Hub plan; do not restart discovery or create a parallel application. Preserve the confirmed sales-first goal, read-only shop integration, PII minimization and human approval boundaries. First complete a fresh source/test audit, then select the highest-impact verified defect or incomplete user workflow and implement it directly on `main`.
 
+## 23. Branch inventory audit — 2026-12-22
+
+A read-only comparison of all 54 non-main branch heads against current `main` was completed.
+
+- **20 branches are fully behind main** (`ahead_by=0`): they contain no commits absent from current main and are cleanup candidates.
+- **34 branches are divergent and contain unique commits** (`ahead_by>0`): do not delete them blindly. Their unique changes need review or explicit archival before cleanup.
+- All 54 non-main branches and `main` report `protected=false`. No branch-protection ruleset was returned.
+- `.github/workflows` contains only `ci.yml`; it runs static checks and tests, not Preview or Production deployments.
+- No branch was deleted. The connected GitHub actions available in this session expose branch listing/comparison but no branch-delete operation; cleanup must use an explicitly authorized deletion path.
+
+### Safe cleanup candidates (20 branches with zero unique commits)
+```text
+docs/ai-marketing-hub-handoff
+docs/production-meta-health-recovered
+docs/production-social2-rollout
+docs/social-2-release-state
+docs/update-production-release-status-2026-12-10
+feature/glowrush-social-2.0-polish
+feature/instagram-cleanup-capability
+feature/instagram-cleanup-ui-diagnostics
+feature/staging-smoke
+fix/compact-instagram-preview-layout
+fix/dark-theme-calendar-activity-2026-12-10
+fix/growth-hub-team-autofill
+fix/instagram-insights-metric-type
+fix/instagram-insights-period-day
+fix/meta-health-trace-and-admin-key-hint
+fix/reconcile-instagram-media-id
+fix/responsive-navigation-and-tablet-layout
+fix/tablet-sidebar-grid-overflow
+fix/tablet-workspace-composition
+style/compact-workspace-ui
+```
+
+These are candidates, not deleted branches. Before deleting, refresh the comparison against the then-current `main` and verify that no open deployment or external automation still references a branch.
+
