@@ -1,4 +1,5 @@
 const FETCHLAYER_MCP_ENDPOINT = "https://mcp.fetchlayer.dev";
+const FETCHLAYER_TRIAL_REELS_REST_ENDPOINT = "https://api.fetchlayer.dev/instagram/trial-reels";
 const FETCHLAYER_TRIAL_REELS_TOOL = "instagram_trial_reels";
 const MCP_PROTOCOL_VERSION = "2025-03-26";
 const FETCHLAYER_TOOL_TIMEOUT_MS = 90_000;
@@ -219,6 +220,58 @@ export async function callFetchLayerTrialReels(apiKey, username) {
       },
     },
   }, sessionId, FETCHLAYER_REQUEST_TIMEOUT_MS);
-  if (!result.ok) return result;
-  return decodeMcpResponse(result.responseText, result.contentType, MCP_REQUEST_ID);
+  if (result.ok) {
+    const decoded = decodeMcpResponse(result.responseText, result.contentType, MCP_REQUEST_ID);
+    if (decoded.ok) return decoded;
+  } else if (result.error !== "fetchlayer_request_failed") {
+    return result;
+  }
+
+  // Some MCP gateways return a non-conforming envelope for long-running
+  // Instagram calls. FetchLayer exposes the same operation over REST, so use
+  // that documented endpoint as a transport fallback with the same secret.
+  let response;
+  try {
+    response = await fetch(FETCHLAYER_TRIAL_REELS_REST_ENDPOINT, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + apiKey,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        username,
+        days: 180,
+        format: "json",
+        timeoutMs: FETCHLAYER_TOOL_TIMEOUT_MS,
+      }),
+      signal: AbortSignal.timeout(FETCHLAYER_REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      error: "fetchlayer_unavailable",
+      timedOut: error?.name === "TimeoutError",
+    };
+  }
+  if (!response.ok) {
+    try {
+      await response.body?.cancel();
+    } catch {
+      // The response body is not needed for safe status mapping.
+    }
+    return {
+      ok: false,
+      error: classifyHttpFailure(response.status),
+      providerStatus: response.status,
+    };
+  }
+  try {
+    const payload = parseJson(await readBoundedResponseText(response));
+    return payload && Array.isArray(payload.trialReels)
+      ? { ok: true, payload }
+      : { ok: false, error: "fetchlayer_request_failed" };
+  } catch {
+    return { ok: false, error: "fetchlayer_request_failed" };
+  }
 }

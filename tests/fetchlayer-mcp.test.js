@@ -157,6 +157,39 @@ test("FetchLayer MCP maps rate limits and rejects oversized responses",async()=>
   }finally{globalThis.fetch=originalFetch;}
 });
 
+test("FetchLayer falls back to the documented REST endpoint for a malformed MCP response",async()=>{
+  const originalFetch=globalThis.fetch;
+  const calls=[];
+  globalThis.fetch=async(url,options)=>{
+    const target=String(url);
+    calls.push({target,options,body:options.body?JSON.parse(options.body):null});
+    if(target==="https://mcp.fetchlayer.dev"){
+      const message=calls.length===1
+        ? {jsonrpc:"2.0",id:0,result:{protocolVersion:"2025-03-26",capabilities:{},serverInfo:{name:"FetchLayer",version:"1"}}}
+        : calls.length===2
+          ? null
+          : {jsonrpc:"2.0",id:1,result:{content:[{type:"text",text:"not-json"}]}};
+      return new Response(message?JSON.stringify(message):null,{
+        status:calls.length===2?202:200,
+        headers:{"Content-Type":"application/json"}
+      });
+    }
+    return new Response(JSON.stringify(payload),{
+      status:200,headers:{"Content-Type":"application/json"}
+    });
+  };
+  try{
+    const result=await callFetchLayerTrialReels("fetchlayer-secret","glowrush.uz");
+    assert.deepEqual(result,{ok:true,payload});
+    assert.equal(calls.length,4);
+    assert.equal(calls[3].target,"https://api.fetchlayer.dev/instagram/trial-reels");
+    assert.equal(calls[3].options.headers.Authorization,"Bearer fetchlayer-secret");
+    assert.deepEqual(calls[3].body,{
+      username:"glowrush.uz",days:180,format:"json",timeoutMs:90000
+    });
+  }finally{globalThis.fetch=originalFetch;}
+});
+
 test("FetchLayer MCP does not call the provider without a configured secret",async()=>{
   const originalFetch=globalThis.fetch;
   let calls=0;
