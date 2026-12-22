@@ -19,12 +19,17 @@ function normalizeDate(value){
   return new Date(value).toISOString();
 }
 
-export function normalizeFetchLayerTrialReels(payload,expectedUsername){
+export function normalizeFetchLayerTrialReels(payload,expectedUsername,expectedUserId){
   if(!payload||typeof payload!=="object"||Array.isArray(payload))return {ok:false,error:"fetchlayer_invalid_response"};
   if(payload.transport!=="instagram")return {ok:false,error:"fetchlayer_transport_mismatch"};
   const expected=normalizeInstagramUsername(expectedUsername);
   const actual=normalizeInstagramUsername(payload.username);
+  const expectedId=String(expectedUserId||"").trim();
+  const actualId=typeof payload.userId==="string"?payload.userId.trim():"";
   if(!expected||!INSTAGRAM_USERNAME_RE.test(expected)||!actual||actual!==expected){
+    return {ok:false,error:"fetchlayer_account_mismatch"};
+  }
+  if(expectedId&&/^\d+$/.test(expectedId)&&actualId&&actualId!==expectedId){
     return {ok:false,error:"fetchlayer_account_mismatch"};
   }
   const status=String(payload.status||"");
@@ -78,7 +83,7 @@ export function normalizeFetchLayerTrialReels(payload,expectedUsername){
   return {
     ok:true,
     username:actual,
-    userId:typeof payload.userId==="string"&&/^\d+$/.test(payload.userId)?payload.userId:null,
+    userId:/^\d+$/.test(actualId)?actualId:null,
     status,
     complete:payload.complete===true||status==="empty"||status==="ok",
     checkedThrough:normalizeDate(payload.checkedThrough),

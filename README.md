@@ -36,6 +36,7 @@ Never commit secret values. Configure these in Cloudflare or with Wrangler:
 - `META_SYSTEM_USER_ACCESS_TOKEN` (publishing, reads and Insights)
 - `META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN` (Facebook User Access Token with `instagram_basic` + `instagram_manage_contents`; delete only)
 - `SOCIAL_ADMIN_API_KEY`
+- `FETCHLAYER_API_KEY` (optional; public Instagram Trial Reel discovery through FetchLayer MCP)
 
 PowerShell examples (run separately):
 ```powershell
@@ -44,6 +45,14 @@ npx wrangler secret put META_SYSTEM_USER_ACCESS_TOKEN
 npx wrangler secret put META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN
 npx wrangler secret put SOCIAL_ADMIN_API_KEY
 ```
+
+## FetchLayer MCP — Trial Reel discovery
+
+The owner/admin-only `POST /admin/grid/trial-reels/sync` action calls FetchLayer's `instagram_trial_reels` MCP tool over `https://mcp.fetchlayer.dev`. It looks back 180 days for the username stored on the connected Instagram channel and uses the existing additive D1 migration `0015_fetchlayer_trial_reel_catalog.sql` to retain discovered Trial Reels in the Instagram Grid.
+
+The Worker keeps the FetchLayer API key in the `FETCHLAYER_API_KEY` Worker Secret. It accepts only a response for the connected username and, when FetchLayer returns it, the connected numeric Instagram account ID. It validates media IDs, Instagram permalinks, reel type and public metadata before storing results. A partial scan never marks older records as no longer current. The MCP request is restricted in code to `instagram_trial_reels`; provider errors and raw response bodies are not returned or logged.
+
+This is a read-only public-data lookup. It does not call Instagram's publishing API or change post, Trial Reel publishing, or deletion behavior. No FetchLayer secret is configured by this code change; each environment must receive its own `FETCHLAYER_API_KEY` secret through the appropriate Cloudflare Worker configuration before sync is available there. Setting a Worker Secret creates a new Worker version, so review the target environment before changing a Production secret.
 
 
 ## Instagram Grid display and video insights

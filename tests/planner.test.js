@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8").replace(/\r\n/g,"\n");
 
 function functionSource(source, marker) {
   const start = source.indexOf(marker);

@@ -79,14 +79,28 @@ const providerPayload={
   }]
 };
 
+function mcpResponse(payload,{contentType="application/json",isError=false}={}){
+  const result={
+    content:[{type:"text",text:JSON.stringify(payload)}],
+    isError
+  };
+  return new Response(JSON.stringify({jsonrpc:"2.0",id:1,result}),{
+    status:200,headers:{"Content-Type":contentType}
+  });
+}
+
 test("Trial Reel sync fetches the connected account, stores exact media IDs and records coverage",async()=>{
   const DB=database(),previousFetch=globalThis.fetch;
-  let requestBody,authorization;
+  let requestBody,authorization,accept;
   globalThis.fetch=async(url,options)=>{
-    assert.equal(String(url),"https://api.fetchlayer.dev/instagram/trial-reels");
-    requestBody=JSON.parse(options.body);
+    assert.equal(String(url),"https://mcp.fetchlayer.dev");
+    const requestEnvelope=JSON.parse(options.body);
+    assert.equal(requestEnvelope.method,"tools/call");
+    assert.equal(requestEnvelope.params.name,"instagram_trial_reels");
+    requestBody=requestEnvelope.params.arguments;
     authorization=options.headers.Authorization;
-    return new Response(JSON.stringify(providerPayload),{status:200,headers:{"Content-Type":"application/json"}});
+    accept=options.headers.Accept;
+    return mcpResponse(providerPayload);
   };
   try{
     const response=await worker.fetch(request("/admin/grid/trial-reels/sync"),environment(DB,{FETCHLAYER_API_KEY:"fetchlayer-secret"}));
@@ -96,12 +110,16 @@ test("Trial Reel sync fetches the connected account, stores exact media IDs and 
     assert.equal(body.complete,true);
     assert.equal(requestBody.username,USERNAME);
     assert.equal(requestBody.days,180);
+    assert.equal(requestBody.format,"json");
+    assert.equal(requestBody.timeoutMs,90000);
     assert.equal(authorization,"Bearer fetchlayer-secret");
+    assert.equal(accept,"application/json, text/event-stream");
     assert.equal(DB.rows.length,1);
     assert.equal(DB.rows[0].media_id,MEDIA_ID);
     assert.equal(DB.rows[0].shortcode,SHORTCODE);
     assert.equal(DB.rows[0].like_count,12);
     assert.ok(DB.statements.some(item=>item.sql.includes("UPDATE social_trial_reel_catalog SET is_current_trial=0")));
+    assert.equal(JSON.stringify(body).includes("fetchlayer-secret"),false);
   }finally{globalThis.fetch=previousFetch;}
 });
 
@@ -120,7 +138,20 @@ test("Trial Reel sync fails clearly when FetchLayer key is not configured",async
 
 test("Trial Reel sync rejects a mismatched Instagram account without writing catalog rows",async()=>{
   const DB=database(),previousFetch=globalThis.fetch;
-  globalThis.fetch=async()=>new Response(JSON.stringify({...providerPayload,username:"someone_else"}),{status:200});
+  globalThis.fetch=async()=>mcpResponse({...providerPayload,username:"someone_else"});
+  try{
+    const response=await worker.fetch(request("/admin/grid/trial-reels/sync"),environment(DB,{FETCHLAYER_API_KEY:"fetchlayer-secret"}));
+    const body=await response.json();
+    assert.equal(response.status,422);
+    assert.equal(body.error,"fetchlayer_account_mismatch");
+    assert.equal(DB.rows.length,0);
+    assert.equal(DB.statements.some(item=>item.sql.includes("INSERT INTO social_trial_reel_catalog")),false);
+  }finally{globalThis.fetch=previousFetch;}
+});
+
+test("Trial Reel sync rejects a mismatched numeric account ID without writing catalog rows",async()=>{
+  const DB=database(),previousFetch=globalThis.fetch;
+  globalThis.fetch=async()=>mcpResponse({...providerPayload,userId:"17841473206961067"});
   try{
     const response=await worker.fetch(request("/admin/grid/trial-reels/sync"),environment(DB,{FETCHLAYER_API_KEY:"fetchlayer-secret"}));
     const body=await response.json();
@@ -133,7 +164,7 @@ test("Trial Reel sync rejects a mismatched Instagram account without writing cat
 
 test("Partial Trial Reel scans do not retire previously discovered records",async()=>{
   const DB=database(),previousFetch=globalThis.fetch;
-  globalThis.fetch=async()=>new Response(JSON.stringify({...providerPayload,status:"partial",complete:false}),{status:200});
+  globalThis.fetch=async()=>mcpResponse({...providerPayload,status:"partial",complete:false});
   try{
     const response=await worker.fetch(request("/admin/grid/trial-reels/sync"),environment(DB,{FETCHLAYER_API_KEY:"fetchlayer-secret"}));
     const body=await response.json();

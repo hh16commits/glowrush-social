@@ -5,7 +5,7 @@ import { DASHBOARD_HTML } from "../dashboard-ui.js";
 import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 
-const workerSource = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+const workerSource = readFileSync(new URL("../worker.js", import.meta.url), "utf8").replace(/\r\n/g,"\n");
 const readStringConstant = (name, source) => {
   const marker = "const " + name + " = ";
   const start = source.indexOf(marker);

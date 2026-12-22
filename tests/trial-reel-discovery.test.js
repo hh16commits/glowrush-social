@@ -48,6 +48,11 @@ test("FetchLayer Trial Reel discovery rejects data returned for another account"
   assert.deepEqual(result,{ok:false,error:"fetchlayer_account_mismatch"});
 });
 
+test("FetchLayer Trial Reel discovery verifies the connected numeric account ID when returned",()=>{
+  const result=normalizeFetchLayerTrialReels({...base,userId:"17841473206961067"},"glowrush.uz","17841473206961066");
+  assert.deepEqual(result,{ok:false,error:"fetchlayer_account_mismatch"});
+});
+
 test("FetchLayer Trial Reel discovery excludes non-owner collaborations and malformed IDs/URLs",()=>{
   const result=normalizeFetchLayerTrialReels({...base,trialReels:[
     ...base.trialReels,

@@ -2,6 +2,7 @@ import { isSupportedVideoHeader } from "./video-validation.js";
 import { normalizeMetaGraphError, formatMetaGraphError } from "./meta-api-error.js";
 import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId, isValidInstagramMediaId, normalizeInstagramTrialReelPermalink } from "./publishing-engine.js";
 import { normalizeFetchLayerTrialReels } from "./trial-reel-discovery.js";
+import { callFetchLayerTrialReels } from "./fetchlayer-mcp.js";
 import { isSupportedInstagramMediaType, normalizeInstagramDeleteError } from "./instagram-media-capability.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
@@ -1188,33 +1189,23 @@ async function syncInstagramTrialReels(request,env){
   if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
   const username=String(channel.username||"").trim().replace(/^@/,"");
   if(!username)return json({ok:false,error:"instagram_username_missing",message:"Не удалось определить username подключённого Instagram-аккаунта."},409);
-  let response,providerResult;
-  try{
-    response=await fetch("https://api.fetchlayer.dev/instagram/trial-reels",{
-      method:"POST",
-      headers:{
-        "Authorization":"Bearer "+env.FETCHLAYER_API_KEY,
-        "Content-Type":"application/json",
-        "Accept":"application/json"
-      },
-      body:JSON.stringify({username,days:180,timeoutMs:90000}),
-      signal:AbortSignal.timeout(100000)
-    });
-    providerResult=await response.json().catch(()=>null);
-  }catch(error){
+  const provider=await callFetchLayerTrialReels(env.FETCHLAYER_API_KEY,username);
+  if(!provider.ok){
+    const status=provider.error==="fetchlayer_api_key_invalid"?401:
+      provider.error==="fetchlayer_limit_reached"?429:
+      provider.error==="fetchlayer_request_failed"?502:503;
+    const messages={
+      fetchlayer_api_key_invalid:"FetchLayer отклонил API key. Проверьте секрет FETCHLAYER_API_KEY в Cloudflare.",
+      fetchlayer_limit_reached:"Исчерпан бесплатный лимит или лимит тарифного плана FetchLayer.",
+      fetchlayer_unavailable:provider.timedOut?"Поиск Trial Reels занял слишком много времени. Попробуйте ещё раз.":"FetchLayer временно недоступен. Попробуйте позже.",
+      fetchlayer_request_failed:"FetchLayer вернул некорректный ответ. Попробуйте позже."
+    };
     return json({
-      ok:false,error:"fetchlayer_unavailable",
-      message:error?.name==="TimeoutError"?"Поиск Trial Reels занял слишком много времени. Попробуйте ещё раз.":"Не удалось связаться с сервисом поиска Trial Reels."
-    },503);
+      ok:false,error:provider.error,message:messages[provider.error]||"Не удалось выполнить поиск Trial Reels.",
+      ...(Number.isInteger(provider.providerStatus)?{providerStatus:provider.providerStatus}:{})
+    },status);
   }
-  if(!response.ok){
-    const status=response.status===401?401:response.status===429?429:response.status>=500?503:502;
-    const code=response.status===401?"fetchlayer_api_key_invalid":response.status===429?"fetchlayer_limit_reached":"fetchlayer_request_failed";
-    const message=response.status===401?"FetchLayer отклонил API key. Проверьте секрет FETCHLAYER_API_KEY в Cloudflare.":
-      response.status===429?"Исчерпан бесплатный лимит или лимит тарифного плана FetchLayer.":"FetchLayer временно не смог получить список Trial Reels.";
-    return json({ok:false,error:code,message,providerStatus:response.status},status);
-  }
-  const normalized=normalizeFetchLayerTrialReels(providerResult,username);
+  const normalized=normalizeFetchLayerTrialReels(provider.payload,username,accountId);
   if(!normalized.ok){
     const messages={
       fetchlayer_account_mismatch:"FetchLayer вернул данные другого Instagram-аккаунта. Импорт остановлен для защиты публикаций.",
