@@ -350,10 +350,10 @@ test("shared dialog renders delete previews as safe DOM text and multiline descr
 });
 
 test("Growth catalog search ignores stale responses and invalidates selection as soon as inputs change", () => {
-  assert.ok(script.includes("let growthCatalogSearchRequestId=0"));
-  assert.ok(script.includes("const requestId=++growthCatalogSearchRequestId"));
-  assert.ok(script.includes('if(requestId!==growthCatalogSearchRequestId||q!==input.value.trim()||locale!==$("growthIdeaLanguage").value)return;'));
-  assert.ok(script.includes("growthCatalogSearchRequestId++;growthSelectedProduct=null"));
-  assert.ok(script.includes('$("growthIdeaLanguage").addEventListener("change"'));
-  assert.ok(script.includes('if(requestId===growthCatalogSearchRequestId&&q===input.value.trim()&&locale===$("growthIdeaLanguage").value)growthEmpty(host,error.message);'));
+  assert.ok(DASHBOARD_HTML.includes("growthCatalogSearchRequestId=0"));
+  assert.ok(DASHBOARD_HTML.includes("const requestId=++growthCatalogSearchRequestId"));
+  assert.ok(DASHBOARD_HTML.includes('if(requestId!==growthCatalogSearchRequestId||q!==input.value.trim()||locale!==$("growthIdeaLanguage").value)return;'));
+  assert.ok(DASHBOARD_HTML.includes("growthCatalogSearchRequestId++;growthSelectedProduct=null"));
+  assert.ok(DASHBOARD_HTML.includes('$("growthIdeaLanguage").addEventListener("change"'));
+  assert.ok(DASHBOARD_HTML.includes('if(requestId===growthCatalogSearchRequestId&&q===input.value.trim()&&locale===$("growthIdeaLanguage").value)growthEmpty(host,error.message);'));
 });
