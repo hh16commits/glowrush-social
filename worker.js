@@ -3515,44 +3515,36 @@ export default {
           let deletion={
             tokenConfigured:Boolean(deleteToken),
             verified:false,
+            verificationMethod:"identity_only",
             error:deleteToken?null:"instagram_delete_user_token_missing",
-            permissions:{instagram_basic:false,instagram_manage_contents:false},
+            permissions:{instagram_basic:null,instagram_manage_contents:null},
             linkedFacebookPage:null
           };
           if(deleteToken){
             try{
-              const [identityResult,pageResult]=await Promise.all([
-                graphGet("/me?fields=id,name",deleteToken),
-                graphGet("/me/accounts?fields=id,name,instagram_business_account,tasks",deleteToken)
-              ]);
-              const tokenIdentity=identityResult&&typeof identityResult.id==="string"?identityResult:null;
-              const matchingPage=(Array.isArray(pageResult.data)?pageResult.data:[])
-                .find(page=>String(page?.instagram_business_account?.id||"")===accountId);
+              const tokenIdentity=await graphGet("/me?fields=id,name",deleteToken);
+              const identity=tokenIdentity&&typeof tokenIdentity.id==="string"?tokenIdentity:null;
               deletion={
                 tokenConfigured:true,
-                verified:Boolean(tokenIdentity?.id&&matchingPage),
-                verificationMethod:"user_identity_and_linked_page",
+                verified:Boolean(identity?.id),
+                verificationMethod:"identity_only",
                 permissions:{
                   instagram_basic:null,
                   instagram_manage_contents:null,
-                  note:"Meta /me/permissions is not supported for this token context; exact delete permission is checked by the delete endpoint."
+                  note:"Meta does not expose a reliable non-destructive permission preflight for this token context. The delete endpoint validates permissions when an owner/admin explicitly requests deletion."
                 },
-                tokenIdentity:tokenIdentity?{id:tokenIdentity.id,name:tokenIdentity.name||null}:null,
-                linkedFacebookPage:matchingPage?{
-                  id:String(matchingPage.id),
-                  name:matchingPage.name||null,
-                  tasks:Array.isArray(matchingPage.tasks)?matchingPage.tasks:[]
-                }:null,
-                error:!tokenIdentity?.id?"instagram_delete_user_token_identity_unavailable":
-                  !matchingPage?"instagram_page_link_not_found":null
+                tokenIdentity:identity?{id:identity.id,name:identity.name||null}:null,
+                linkedFacebookPage:null,
+                error:identity?.id?null:"instagram_delete_user_token_identity_unavailable"
               };
             }catch(deleteError){
               deletion={
                 tokenConfigured:true,
                 verified:false,
-                permissions:{instagram_basic:false,instagram_manage_contents:false},
+                verificationMethod:"identity_only",
+                permissions:{instagram_basic:null,instagram_manage_contents:null},
                 linkedFacebookPage:null,
-                error:deleteError instanceof Error?deleteError.message:"Instagram delete-token verification failed",
+                error:deleteError instanceof Error?deleteError.message:"Instagram delete-token identity check failed",
                 ...(deleteError&&typeof deleteError==="object"&&deleteError.metaError?{metaError:deleteError.metaError}:{})
               };
             }
