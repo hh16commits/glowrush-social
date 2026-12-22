@@ -35,6 +35,16 @@ test("dashboard uses responsive navigation, accessible dialog and reduced-motion
   assert.ok(DASHBOARD_HTML.includes('aria-live="polite"'));
 });
 
+test("navigation uses accessible icon rail with a persistent expand control", () => {
+  assert.ok(DASHBOARD_HTML.includes('id="navCollapseToggle"'));
+  assert.ok(DASHBOARD_HTML.includes('aria-label="Развернуть навигацию"'));
+  assert.ok(DASHBOARD_HTML.includes('aria-label="Instagram Grid"'));
+  assert.ok(DASHBOARD_HTML.includes('class="nav-icon" aria-hidden="true"'));
+  assert.ok(DASHBOARD_HTML.includes('localStorage.setItem("glowrush-nav-expanded"'));
+  assert.ok(DASHBOARD_HTML.includes(".app.nav-expanded{grid-template-columns:252px minmax(0,1fr)}"));
+  assert.ok(DASHBOARD_HTML.includes("@media(max-width:760px)"));
+});
+
 test("dashboard IDs are unique and blocking native dialogs are absent", () => {
   const ids = Array.from(DASHBOARD_HTML.matchAll(/id="([^"]+)"/g), match => match[1]);
   assert.deepEqual(ids.filter((id, index) => ids.indexOf(id) !== index), []);
