@@ -70,6 +70,12 @@ test("Growth Hub stacks cards on compact screens and hides raw Meta delete diagn
   assert.equal(DASHBOARD_HTML.includes("'. Код: '+String(code)"), false);
 });
 
+test("Instagram post video preview exposes playback controls without autoplay", () => {
+  assert.match(DASHBOARD_HTML, /<video id="feedVideo" controls playsinline preload="metadata" aria-label="Предпросмотр видео публикации"><\/video>/);
+  assert.match(DASHBOARD_HTML, /<video id="videoPreview" class="media" controls playsinline><\/video>/);
+  assert.doesNotMatch(DASHBOARD_HTML, /<video id="feedVideo"[^>]*autoplay/);
+});
+
 test("dashboard IDs are unique and blocking native dialogs are absent", () => {
   const ids = Array.from(DASHBOARD_HTML.matchAll(/id="([^"]+)"/g), match => match[1]);
   assert.deepEqual(ids.filter((id, index) => ids.indexOf(id) !== index), []);

@@ -69,8 +69,12 @@ function sanitizeInstagramDeleteDiagnostics(html) {
   return html.replace(unsafe, safe);
 }
 
+function enableInteractiveFeedVideoPreview(html) {
+  return html.replace('<video id="feedVideo" muted playsinline></video>', '<video id="feedVideo" controls playsinline preload="metadata" aria-label="Предпросмотр видео публикации"></video>');
+}
+
 export function enhanceDashboardNavigation(html) {
-  const withIcons = replaceNavigationItems(sanitizeInstagramDeleteDiagnostics(removeLegacyMobileShellOverrides(html)));
+  const withIcons = replaceNavigationItems(enableInteractiveFeedVideoPreview(sanitizeInstagramDeleteDiagnostics(removeLegacyMobileShellOverrides(html))));
   const withSidebarId = withIcons.replace('<aside class="side">', '<aside class="side" id="sideNavPanel">');
   const withToggle = withSidebarId.replace('<div class="navtitle">РАБОЧЕЕ ПРОСТРАНСТВО</div>',
     '<button class="nav-collapse-toggle" id="navCollapseToggle" type="button" aria-label="Свернуть навигацию" aria-controls="sideNavPanel" aria-expanded="true" title="Свернуть навигацию"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button><div class="navtitle">РАБОЧЕЕ ПРОСТРАНСТВО</div>');
