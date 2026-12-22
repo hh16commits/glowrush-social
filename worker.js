@@ -1,6 +1,6 @@
 import { isSupportedVideoHeader } from "./video-validation.js";
 import { normalizeMetaGraphError, formatMetaGraphError } from "./meta-api-error.js";
-import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId, isValidInstagramMediaId } from "./publishing-engine.js";
+import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId, isValidInstagramMediaId, normalizeInstagramTrialReelPermalink } from "./publishing-engine.js";
 import { isSupportedInstagramMediaType, normalizeInstagramDeleteError } from "./instagram-media-capability.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
@@ -1094,6 +1094,84 @@ async function getInstagramGridInsights(url,env){
   return json({ok:true,generatedAt:new Date().toISOString(),items:results});
 }
 
+async function importInstagramTrialReels(request,env){
+  const identity=adminContext(request);
+  if(!["owner","admin"].includes(identity.role))return json({ok:false,error:"forbidden",message:"Импорт Trial Reels доступен только владельцу и администраторам."},403);
+  const parsed=await readAiJson(request,16*1024);
+  if(!parsed.ok)return json({ok:false,error:parsed.error},parsed.status);
+  const input=parsed.value&&typeof parsed.value==="object"&&!Array.isArray(parsed.value)?parsed.value:{};
+  const rawLinks=Array.isArray(input.permalinks)?input.permalinks:
+    typeof input.permalinks==="string"?input.permalinks.split(/\r?\n/):
+    typeof input.permalink==="string"?input.permalink.split(/\r?\n/):[];
+  const links=rawLinks.map(value=>typeof value==="string"?value.trim():"").filter(Boolean);
+  if(!links.length)return json({ok:false,error:"trial_reel_links_required",message:"Вставьте одну или несколько ссылок Instagram Reels."},400);
+  if(links.length>25)return json({ok:false,error:"trial_reel_import_limit",message:"За один раз можно добавить не больше 25 ссылок."},400);
+  const normalized=links.map((value,index)=>({index:index+1,...normalizeInstagramTrialReelPermalink(value)}));
+  const invalid=normalized.filter(item=>!item.ok);
+  if(invalid.length)return json({
+    ok:false,error:"invalid_trial_reel_links",
+    message:"Импорт не выполнен: проверьте ссылки в указанных строках. Нужны прямые ссылки вида instagram.com/reel/…",
+    invalidLines:invalid.map(item=>({line:item.index,error:item.error}))
+  },400);
+  const unique=[...new Map(normalized.map(item=>[item.shortcode,item])).values()];
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"instagram_account_not_configured"},503);
+  const channel=await env.DB.prepare(
+    "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
+  ).bind(accountId).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
+  const imported=[];
+  const duplicates=[];
+  for(const item of unique){
+    const existing=await env.DB.prepare(
+      "SELECT id FROM social_trial_reel_imports WHERE channel_id=? AND shortcode=? LIMIT 1"
+    ).bind(channel.id,item.shortcode).first();
+    const id=existing?.id||uuid();
+    await env.DB.prepare(
+      "INSERT INTO social_trial_reel_imports(id,channel_id,shortcode,permalink,caption,imported_by) VALUES(?,?,?,?,?,?) "+
+      "ON CONFLICT(channel_id,shortcode) DO UPDATE SET permalink=excluded.permalink,updated_at=CURRENT_TIMESTAMP"
+    ).bind(id,channel.id,item.shortcode,item.permalink,"Trial Reel · "+item.shortcode,String(identity.name||identity.actor||"admin").slice(0,120)).run();
+    const entry={id,shortcode:item.shortcode,permalink:item.permalink};
+    if(existing)duplicates.push(entry);else imported.push(entry);
+  }
+  await recordActivity(env,{
+    actor:identity.name||identity.actor,
+    action:"instagram.trial_reels.imported",
+    entityType:"instagram_trial_reel_import",
+    entityId:imported[0]?.id||duplicates[0]?.id||null,
+    summary:"Добавлено ссылок Trial Reels: "+imported.length+"; уже существовало: "+duplicates.length+".",
+    metadata:{added:imported.length,duplicates:duplicates.length,shortcodes:unique.map(item=>item.shortcode)}
+  });
+  return json({ok:true,added:imported.length,duplicates:duplicates.length,items:[...imported,...duplicates]},imported.length?201:200);
+}
+
+async function removeImportedInstagramTrialReel(request,importId,env){
+  const identity=adminContext(request);
+  if(!["owner","admin"].includes(identity.role))return json({ok:false,error:"forbidden"},403);
+  if(!/^[0-9a-f-]{36}$/i.test(importId))return json({ok:false,error:"invalid_trial_reel_import_id"},400);
+  const accountId=resolveInstagramAccountId(env);
+  const channel=await env.DB.prepare(
+    "SELECT id FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
+  ).bind(accountId).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
+  const existing=await env.DB.prepare(
+    "SELECT id,shortcode FROM social_trial_reel_imports WHERE id=? AND channel_id=? LIMIT 1"
+  ).bind(importId,channel.id).first();
+  if(!existing)return json({ok:false,error:"trial_reel_import_not_found"},404);
+  await env.DB.prepare(
+    "DELETE FROM social_trial_reel_imports WHERE id=? AND channel_id=?"
+  ).bind(importId,channel.id).run();
+  await recordActivity(env,{
+    actor:identity.name||identity.actor,
+    action:"instagram.trial_reels.unlinked",
+    entityType:"instagram_trial_reel_import",
+    entityId:importId,
+    summary:"Удалена только импортированная ссылка Trial Reel "+existing.shortcode+".",
+    metadata:{shortcode:existing.shortcode,instagramMediaDeleted:false}
+  });
+  return json({ok:true,removed:true,instagramMediaDeleted:false,message:"Ссылка удалена из GlowRush Social. Оригинальная публикация в Instagram не затронута."});
+}
+
 async function getInstagramGrid(env){
   const accountId=resolveInstagramAccountId(env);
   if(!accountId)return json({ok:false,error:"staging_test_account_id_missing"},503);
@@ -1180,6 +1258,34 @@ async function getInstagramGrid(env){
     }
   }catch(_error){
     trialMediaWarning="Не удалось загрузить список Trial Reels из истории GlowRush Social.";
+  }
+
+  // Existing Trial Reels posted directly in Instagram can be registered by permalink.
+  // Manual imports are clearly marked and never treated as Graph API-owned media for delete actions.
+  try{
+    const importedResult=await env.DB.prepare(
+      "SELECT id,shortcode,permalink,caption,created_at FROM social_trial_reel_imports "+
+      "WHERE channel_id=? ORDER BY created_at DESC LIMIT 60"
+    ).bind(channel.id).all();
+    for(const row of importedResult.results||[]){
+      trialReels.push({
+        id:"trial-import-"+String(row.id),
+        importId:String(row.id),
+        shortcode:String(row.shortcode),
+        caption:row.caption||("Trial Reel · "+String(row.shortcode)),
+        mediaType:"VIDEO",
+        productType:"REELS",
+        timestamp:null,
+        importedAt:row.created_at||null,
+        permalink:row.permalink,
+        thumbnailUrl:null,
+        isTrialReel:true,
+        origin:"manual_link_import",
+        deleteAllowed:false
+      });
+    }
+  }catch(_error){
+    trialMediaWarning="Не удалось прочитать импортированные Trial Reels. Проверьте миграцию хранилища Trial Reels.";
   }
 
   let current=[];
@@ -3760,6 +3866,9 @@ export default {
         if (request.method === "GET" && url.pathname === "/admin/grid") {
           return await getInstagramGrid(env);
         }
+        if(request.method==="POST"&&url.pathname==="/admin/grid/trial-reels/import")return await importInstagramTrialReels(request,env);
+        const importedTrialReelMatch=url.pathname.match(/^\/admin\/grid\/trial-reels\/([0-9a-f-]{36})$/i);
+        if(importedTrialReelMatch&&request.method==="DELETE")return await removeImportedInstagramTrialReel(request,importedTrialReelMatch[1],env);
         const instagramMediaDeleteMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})$/);
         if(request.method==="DELETE"&&instagramMediaDeleteMatch)return await deleteInstagramMedia(request,instagramMediaDeleteMatch[1],env);
         if (request.method === "POST" && url.pathname === "/admin/grid/reorder") {

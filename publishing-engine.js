@@ -1,6 +1,20 @@
 
 const DEFAULT_INSTAGRAM_ACCOUNT_ID = "17841473206961066";
 
+export function normalizeInstagramTrialReelPermalink(value) {
+  if(typeof value!=="string"||value.length>1000)return {ok:false,error:"invalid_instagram_permalink"};
+  let url;
+  try{url=new URL(value.trim())}catch{return {ok:false,error:"invalid_instagram_permalink"}}
+  const host=url.hostname.toLowerCase();
+  if(url.protocol!=="https:"||!["instagram.com","www.instagram.com"].includes(host)||url.username||url.password||url.port){
+    return {ok:false,error:"instagram_permalink_host_invalid"};
+  }
+  const match=/^\/reel\/([A-Za-z0-9_-]{5,32})\/?$/.exec(url.pathname);
+  if(!match)return {ok:false,error:"instagram_trial_reel_permalink_required"};
+  const shortcode=match[1];
+  return {ok:true,shortcode,permalink:"https://www.instagram.com/reel/"+shortcode+"/"};
+}
+
 export function isValidInstagramMediaId(value) {
   return typeof value === "string" && /^[0-9]{5,30}$/.test(value);
 }
