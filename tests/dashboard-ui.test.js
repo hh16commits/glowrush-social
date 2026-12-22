@@ -365,3 +365,14 @@ test("Instagram Analytics ignores stale range responses and keeps the active ref
   assert.ok(DASHBOARD_HTML.includes("if(requestId!==analyticsRequestId||requestedDays!==analyticsDays)return;"));
   assert.ok(DASHBOARD_HTML.includes("if(requestId===analyticsRequestId)$(\"refreshAnalytics\").disabled=false;"));
 });
+
+test("GlowRush Social premium design layer and separate Reels filters are present", () => {
+  const { readFile } = require("node:fs");
+  assert.ok(DASHBOARD_HTML.includes('id="gridMediaFilterReels"'));
+  assert.ok(DASHBOARD_HTML.includes('id="gridMediaFilterTrials"'));
+  assert.ok(DASHBOARD_HTML.includes('id="gridMediaFilterPosts"'));
+  assert.ok(DASHBOARD_HTML.includes("grid-media-filter-bar"));
+  assert.ok(DASHBOARD_HTML.includes("TRIAL REEL"));
+  assert.ok(DASHBOARD_HTML.includes("Обычные Reels"));
+  assert.ok(DASHBOARD_HTML.includes("GlowRush Content Control") || DASHBOARD_HTML.includes("GLOWRUSH CONTENT CONTROL"));
+});

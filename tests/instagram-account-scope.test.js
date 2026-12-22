@@ -58,3 +58,12 @@ test("Instagram media deletion is owner/admin-only, confirmed and scoped to the 
   assert.equal(worker.includes("getInstagramCleanupStatus"), false);
   assert.ok(worker.includes('request.method==="DELETE"&&instagramMediaDeleteMatch'));
 });
+
+test("Instagram Grid loads Trial Reels from saved trial metadata, not from media_type guesses", () => {
+  assert.ok(worker.includes("p.trial_strategy IN ('MANUAL','SS_PERFORMANCE')"));
+  assert.ok(worker.includes("t.status='published' AND t.external_post_id IS NOT NULL"));
+  assert.ok(worker.includes("trialReels.push({"));
+  assert.ok(worker.includes('origin:"glowrush_trial_publish"'));
+  assert.ok(worker.includes("trialReels,"));
+  assert.ok(worker.includes('"/"+encodeURIComponent(String(row.external_post_id))+"?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url"'));
+});

@@ -255,6 +255,11 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
   const script = dashboard().script;
   const render = functionSource(script, "function renderInstagramGrid()");
   const type = functionSource(script, "function gridTypeLabel(item)");
+  const mediaHelpers = [
+    functionSource(script, "function gridIsTrialReel(item)"),
+    functionSource(script, "function gridIsReel(item)"),
+    functionSource(script, "function gridApplyMediaFilter(items)")
+  ].join("\n");
   const helpers = [
     functionSource(script, "function scheduledGridItems()"),
     functionSource(script, "function updateScheduledGridOrder(ids)"),
@@ -280,13 +285,17 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
   const ids = [
     "instagramGrid","gridCurrentMode","gridPlannedMode","gridScheduledMode",
     "gridDraftToggleWrap","gridPreviewTitle","gridPreviewDescription","gridPreviewCount",
-    "gridOrderHint","gridOrderActions","gridSaveOrder","gridCancelOrder"
+    "gridOrderHint","gridOrderActions","gridSaveOrder","gridCancelOrder",
+    "gridMediaFilterAll","gridMediaFilterReels","gridMediaFilterTrials","gridMediaFilterPosts",
+    "gridMediaCountAll","gridMediaCountReels","gridMediaCountTrials","gridMediaCountPosts"
   ];
   const elements = new Map(ids.map(id => [id, new Element()]));
   const context = {
     $: id => elements.get(id),
     document: { createElement: tag => new Element(tag) },
     gridMode: "scheduled",
+    gridMediaFilter: "all",
+    gridTrialReels: [],
     gridIncludeDrafts: true,
     gridDisplaySettings:{layout:"grid",density:"standard",showCaptions:true,showVideoMetrics:false,showTypeBadges:true},
     gridVideoMetricsObserver:null,
@@ -308,7 +317,7 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
     gridTypeLabel: item => vm.runInNewContext("gridTypeLabel(" + JSON.stringify(item) + ")", { String }),
     openGridLocalPost: () => {}
   };
-  new vm.Script(helpers + "\n" + type + "\n" + render + "\nrenderInstagramGrid();").runInNewContext(context);
+  new vm.Script(helpers + "\n" + mediaHelpers + "\n" + type + "\n" + render + "\nrenderInstagramGrid();").runInNewContext(context);
   const grid = elements.get("instagramGrid");
   assert.equal(grid.children.length, 2);
   assert.deepEqual(grid.children.map(card => card.children[0].attributes["aria-label"]), [
@@ -332,7 +341,7 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
   assert.equal(elements.get("gridOrderActions").hidden,false);
 
   context.gridMode = "planned";
-  new vm.Script(helpers + "\n" + type + "\n" + render + "\nrenderInstagramGrid();").runInNewContext(context);
+  new vm.Script(helpers + "\n" + mediaHelpers + "\n" + type + "\n" + render + "\nrenderInstagramGrid();").runInNewContext(context);
   assert.equal(elements.get("instagramGrid").children.length, 4);
   assert.equal(elements.get("gridPreviewTitle").textContent, "Будущий профиль");
   assert.equal(elements.get("gridOrderActions").hidden,true);
