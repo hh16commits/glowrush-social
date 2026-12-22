@@ -882,7 +882,7 @@ test("GlowRush catalog search has a bounded request and distinguishes upstream t
       };
     }
   };
-  new vm.Script(helper + "\\n" + fn).runInNewContext(context);
+  new vm.Script(helper + "\n" + fn).runInNewContext(context);
   const signal = new AbortController().signal;
   const result = await context.searchGlowRushCatalog(
     new URL("https://social.example/admin/catalog/search?q=serum&locale=uz"),
@@ -916,7 +916,7 @@ test("AI Caption distinguishes catalog timeout from a genuinely missing product"
     AbortSignal,
     fetch: async () => { throw timeout; }
   };
-  new vm.Script(helper + "\\n" + productFn).runInNewContext(productContext);
+  new vm.Script(helper + "\n" + productFn).runInNewContext(productContext);
   await assert.rejects(
     productContext.getGlowRushProduct("serum-1", "ru", new AbortController().signal),
     error => error.name === "TimeoutError"
