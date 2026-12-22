@@ -244,16 +244,49 @@ test("account Insights range totals use period=day and metric_type=total_value",
   assert.throws(()=>build(["views"],300,200,"day","total_value"),/valid Instagram insights date range/);
 });
 
+test("90-day Instagram Insights are split into contiguous API-safe 30-day windows", () => {
+  const source=functionSource(worker,"function splitAnalyticsRange(since,until,maxDays=30)");
+  const split=new vm.Script(source+"\nsplitAnalyticsRange").runInNewContext({Number,Math,Error});
+  const ranges=split(1_000_000,1_000_000+90*86400,30);
+  assert.equal(ranges.length,3);
+  assert.deepEqual(JSON.parse(JSON.stringify(ranges)),[
+    {since:1_000_000,until:1_000_000+30*86400},
+    {since:1_000_000+30*86400,until:1_000_000+60*86400},
+    {since:1_000_000+60*86400,until:1_000_000+90*86400}
+  ]);
+  assert.ok(ranges.every(range=>range.until-range.since<=30*86400));
+});
+
+test("chunked additive totals sum only complete metric values", () => {
+  const source=functionSource(worker,"function combineInsightRangeTotals(results,metricNames)");
+  const combine=new vm.Script(source+"\ncombineInsightRangeTotals").runInNewContext({
+    Array,Number,
+    mapInsightTotals:data=>data
+  });
+  const results=[
+    {status:"fulfilled",value:{data:{views:10,total_interactions:2,reach:100}}},
+    {status:"fulfilled",value:{data:{views:20,total_interactions:3,reach:200}}},
+    {status:"fulfilled",value:{data:{views:30,total_interactions:4,reach:300}}}
+  ];
+  assert.deepEqual(JSON.parse(JSON.stringify(combine(results,["views","total_interactions"]))),{
+    views:60,total_interactions:9
+  });
+  results[1]={status:"rejected",reason:new Error("unavailable")};
+  assert.deepEqual(JSON.parse(JSON.stringify(combine(results,["views","total_interactions"]))),{});
+});
+
 test("analytics endpoint requests the previous interval independently and returns comparison metadata", () => {
   const start=worker.indexOf("async function getInstagramAnalytics(url, env)");
   const end=worker.indexOf("\n}\n\nfunction gridMediaPreview",start);
   assert.ok(start>=0&&end>start);
   const source=worker.slice(start,end);
   assert.match(source,/buildPreviousAnalyticsRange\(since,days\)/);
-  assert.match(source,/buildAccountInsightsQuery\(metrics,since,until,"day","total_value"\)/);
-  assert.match(source,/buildAccountInsightsQuery\(\["reach"\],since,until,"day","time_series"\)/);
+  assert.match(source,/const rangeMetrics=days===90\?\["views","total_interactions"\]:metrics/);
+  assert.match(source,/const currentRanges=splitAnalyticsRange\(since,until,30\)/);
+  assert.match(source,/fetchAccountInsightRanges\(accountId,rangeMetrics,currentRanges,token,"total_value"\)/);
+  assert.match(source,/fetchAccountInsightRanges\(accountId,\["reach"\],currentRanges,token,"time_series"\)/);
   assert.match(source,/buildAccountInsightsQuery\(\["profile_views","website_clicks","profile_links_taps"\],previousRange\.since,previousRange\.until,"day","total_value"\)/);
-  assert.match(source,/buildAccountInsightsQuery\(\["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"\],since,until,"day","total_value"\)/);
+  assert.match(source,/fetchAccountInsightRanges\(accountId,\["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"\],currentRanges,token,"total_value"\)/);
   assert.match(source,/comparison:\s*\{/);
   assert.match(source,/previousRange:comparisonAvailable\?previousRange:null/);
   assert.match(source,/buildAnalyticsComparison\(/);

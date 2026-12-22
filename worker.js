@@ -391,6 +391,56 @@ function buildAccountInsightsQuery(metrics,since,until,period,metricType="total_
   });
 }
 
+function splitAnalyticsRange(since,until,maxDays=30){
+  const start=Number(since),end=Number(until),maxSeconds=Number(maxDays)*86400;
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start>=end||!Number.isFinite(maxSeconds)||maxSeconds<=0){
+    throw new Error("A valid Instagram insights date range is required.");
+  }
+  const ranges=[];
+  for(let cursor=start;cursor<end;){
+    const next=Math.min(cursor+maxSeconds,end);
+    ranges.push({since:cursor,until:next});
+    cursor=next;
+  }
+  return ranges;
+}
+
+async function fetchAccountInsightRanges(accountId,metrics,ranges,token,metricType){
+  return Promise.allSettled(ranges.map(range=>{
+    const query=buildAccountInsightsQuery(metrics,range.since,range.until,"day",metricType);
+    return graphGet("/"+encodeURIComponent(accountId)+"/insights?"+query.toString(),token);
+  }));
+}
+
+function combineInsightRangeTotals(results,metricNames){
+  const totals={};
+  if(!Array.isArray(results)||!results.length)return totals;
+  const mapped=results.map(result=>result?.status==="fulfilled"?mapInsightTotals(result.value?.data):null);
+  for(const name of metricNames){
+    if(mapped.some(chunk=>!chunk||!Number.isFinite(chunk[name])))continue;
+    totals[name]=mapped.reduce((sum,chunk)=>sum+Number(chunk[name]),0);
+  }
+  return totals;
+}
+
+function combineInsightRangeTrends(results){
+  const points=new Map();
+  for(const result of Array.isArray(results)?results:[]){
+    if(result?.status!=="fulfilled")continue;
+    for(const point of mapInsightTrend(result.value?.data)){
+      points.set(point.date,{...(points.get(point.date)||{}),...point});
+    }
+  }
+  return [...points.values()].sort((a,b)=>a.date.localeCompare(b.date));
+}
+
+function insightRangeError(results){
+  const errors=(Array.isArray(results)?results:[])
+    .filter(result=>result?.status==="rejected")
+    .map(result=>insightsErrorMessage(result.reason));
+  return errors.length?[...new Set(errors)].join(" "):null;
+}
+
 function addDailyAdditiveAnalyticsTotals(summary,trend){
   const result={...(summary||{})};
   if(!Array.isArray(trend)||!trend.length)return result;
@@ -439,34 +489,24 @@ async function getInstagramAnalytics(url, env) {
   const previousRange=buildPreviousAnalyticsRange(since,days);
   const token = env.META_SYSTEM_USER_ACCESS_TOKEN;
   const metrics = ["reach", "views", "accounts_engaged", "total_interactions"];
+  const rangeMetrics=days===90?["views","total_interactions"]:metrics;
+  const currentRanges=splitAnalyticsRange(since,until,30);
 
   let summary = {};
   let trend = [];
   let summaryError = null;
   let trendError = null;
 
-  // Meta account range totals use period=day + metric_type=total_value with since/until.
-  const summaryQuery = buildAccountInsightsQuery(metrics,since,until,"day","total_value");
-  // Meta supports account-level time_series for reach. Other account metrics
-  // require metric_type=total_value and must not be requested in this series.
-  const trendQuery = buildAccountInsightsQuery(["reach"],since,until,"day","time_series");
-
-  const [summaryResult, trendResult] = await Promise.allSettled([
-    graphGet("/" + encodeURIComponent(accountId) + "/insights?" + summaryQuery.toString(), token),
-    graphGet("/" + encodeURIComponent(accountId) + "/insights?" + trendQuery.toString(), token)
+  // Meta rejects account Insights queries spanning more than 30 days. Fetch
+  // contiguous chunks, summing additive totals only and merging daily points.
+  const [summaryResults,trendResults]=await Promise.all([
+    fetchAccountInsightRanges(accountId,rangeMetrics,currentRanges,token,"total_value"),
+    fetchAccountInsightRanges(accountId,["reach"],currentRanges,token,"time_series")
   ]);
-
-  if (summaryResult.status === "fulfilled") {
-    summary = mapInsightTotals(summaryResult.value.data);
-  } else {
-    summaryError = insightsErrorMessage(summaryResult.reason);
-  }
-
-  if (trendResult.status === "fulfilled") {
-    trend = mapInsightTrend(trendResult.value.data);
-  } else {
-    trendError = insightsErrorMessage(trendResult.reason);
-  }
+  summary=combineInsightRangeTotals(summaryResults,rangeMetrics);
+  summaryError=insightRangeError(summaryResults);
+  trend=combineInsightRangeTrends(trendResults);
+  trendError=insightRangeError(trendResults);
 
   // Meta only exposes the most recent 90 days, so a preceding 90-day range is
   // outside its retention window. Do not make doomed comparison requests.
@@ -523,17 +563,17 @@ async function getInstagramAnalytics(url, env) {
   // Supplemental profile and interaction metrics are isolated from the core request,
   // so one unsupported optional metric cannot blank the existing analytics dashboard.
   let profile=null,profileError=null,profileMetrics={},profileMetricsError=null;
-  const [profileResult,profileInsightsResult]=await Promise.allSettled([
-    graphGet("/"+encodeURIComponent(accountId)+"?fields=id,username,followers_count,media_count",token),
-    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+buildAccountInsightsQuery(["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"],since,until,"day","total_value").toString(),token)
+  const [profileResults,profileInsightResults]=await Promise.all([
+    Promise.allSettled([graphGet("/"+encodeURIComponent(accountId)+"?fields=id,username,followers_count,media_count",token)]),
+    fetchAccountInsightRanges(accountId,["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"],currentRanges,token,"total_value")
   ]);
+  const profileResult=profileResults[0];
   if(profileResult.status==="fulfilled"){
     const value=profileResult.value||{};
     profile={username:value.username||null,followersCount:Number.isFinite(Number(value.followers_count))?Number(value.followers_count):null,mediaCount:Number.isFinite(Number(value.media_count))?Number(value.media_count):null};
   }else profileError=insightsErrorMessage(profileResult.reason);
-  if(profileInsightsResult.status==="fulfilled"){
-    profileMetrics=mapInsightTotals(profileInsightsResult.value.data);
-  }else profileMetricsError=insightsErrorMessage(profileInsightsResult.reason);
+  profileMetrics=combineInsightRangeTotals(profileInsightResults,["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"]);
+  profileMetricsError=insightRangeError(profileInsightResults);
 
   // Derive only additive totals from actual daily observations when a range total is omitted.
   summary=addDailyAdditiveAnalyticsTotals(summary,trend);
@@ -639,8 +679,13 @@ async function getInstagramAnalytics(url, env) {
     },
     notes: {
       reach: summary.reach === undefined
-        ? "Суммарный уникальный охват не предоставлен Meta для выбранного периода."
+        ? days===90
+          ? "Meta не предоставляет единый уникальный охват сразу за 90 дней; дневные и 30-дневные уникальные значения нельзя складывать."
+          : "Суммарный уникальный охват не предоставлен Meta для выбранного периода."
         : "Охват — уникальные аккаунты за выбранный период.",
+      range:days===90
+        ?"Запросы разбиты на три окна по 30 дней. Просмотры и взаимодействия суммированы; уникальный охват и вовлечённые аккаунты за все 90 дней отдельно не агрегируются."
+        :null,
       engagementRate: "Взаимодействия / охват × 100; рассчитано по total_interactions."
     }
   });

@@ -408,6 +408,8 @@ test("Instagram Analytics ignores stale range responses and keeps the active ref
 
 test("90-day analytics explains Meta's retention limit for previous-period comparisons", () => {
   assert.ok(DASHBOARD_HTML.includes("comparison?.unavailableReason"));
+  assert.ok(DASHBOARD_HTML.includes("Текущий период · сравнение недоступно"));
+  assert.ok(DASHBOARD_HTML.includes("if(data.notes?.range)messages.push(data.notes.range)"));
 });
 
 test("GlowRush Social premium design layer and separate Reels filters are present", () => {

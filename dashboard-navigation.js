@@ -74,14 +74,26 @@ function enableInteractiveFeedVideoPreview(html) {
 }
 
 function explainUnavailableAnalyticsComparison(html) {
-  return html.replace(
+  return html
+    .replace(
+    ':"Текущий период vs предыдущие "+(currentRange||"")+" дней";',
+    ':comparison?.unavailableReason?"Текущий период · сравнение недоступно":"Текущий период vs предыдущие "+(currentRange||"")+" дней";'
+    )
+    .replace(
     ':"Meta пока не предоставила сопоставимые итоги для выбранного и предыдущего периода.";',
     ':comparison?.unavailableReason||"Meta пока не предоставила сопоставимые итоги для выбранного и предыдущего периода.";'
   );
 }
 
+function explainLongAnalyticsRange(html) {
+  return html.replace(
+    'if(data.account?.trendError)messages.push("Динамика: "+data.account.trendError);\n  if(data.account?.metrics?.reach===undefined)',
+    'if(data.account?.trendError)messages.push("Динамика: "+data.account.trendError);\n  if(data.notes?.range)messages.push(data.notes.range);\n  if(data.account?.metrics?.reach===undefined)'
+  );
+}
+
 export function enhanceDashboardNavigation(html) {
-  const withIcons = replaceNavigationItems(explainUnavailableAnalyticsComparison(enableInteractiveFeedVideoPreview(sanitizeInstagramDeleteDiagnostics(removeLegacyMobileShellOverrides(html)))));
+  const withIcons = replaceNavigationItems(explainLongAnalyticsRange(explainUnavailableAnalyticsComparison(enableInteractiveFeedVideoPreview(sanitizeInstagramDeleteDiagnostics(removeLegacyMobileShellOverrides(html))))));
   const withSidebarId = withIcons.replace('<aside class="side">', '<aside class="side" id="sideNavPanel">');
   const withToggle = withSidebarId.replace('<div class="navtitle">РАБОЧЕЕ ПРОСТРАНСТВО</div>',
     '<button class="nav-collapse-toggle" id="navCollapseToggle" type="button" aria-label="Свернуть навигацию" aria-controls="sideNavPanel" aria-expanded="true" title="Свернуть навигацию"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button><div class="navtitle">РАБОЧЕЕ ПРОСТРАНСТВО</div>');
