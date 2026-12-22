@@ -1105,7 +1105,7 @@ async function getInstagramGrid(env){
   if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected",message:"Сначала подключите настроенный Instagram-аккаунт."},409);
 
   const local=await env.DB.prepare(
-    "SELECT p.id,p.caption,p.post_type,p.status,p.scheduled_at,p.created_at,"+
+    "SELECT p.id,p.caption,p.post_type,p.status,p.scheduled_at,p.created_at,p.trial_strategy,"+
     "t.status AS target_status,t.external_post_id,t.publish_lock_token,t.publish_lock_expires_at,"+
     "json_extract(t.media_ids_json,'$[0]') AS media_id,m.mime_type,m.original_filename "+
     "FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id AND t.channel_id=? "+
@@ -1126,10 +1126,61 @@ async function getInstagramGrid(env){
     mediaId:item.media_id||null,
     mimeType:item.mime_type||null,
     filename:item.original_filename||null,
+    isTrialReel:item.post_type==="reel"&&item.trial_strategy!=="none",
+    trialGraduationStrategy:item.trial_strategy==="SS_PERFORMANCE"?"SS_PERFORMANCE":"MANUAL",
     editable:true
   }));
   const scheduled=localItems.filter(item=>item.status==="scheduled");
   const drafts=localItems.filter(item=>item.status==="draft");
+
+  // Trial Reels stay discoverable in GlowRush's own history even while Instagram
+  // keeps ungraduated trials out of the public profile feed. Their label is based
+  // only on our persisted trial_strategy, never inferred from VIDEO/REELS.
+  let trialReels=[];
+  let trialMediaWarning=null;
+  try{
+    const trialResult=await env.DB.prepare(
+      "SELECT p.id AS post_id,p.caption,p.trial_strategy,COALESCE(t.published_at,p.published_at) AS published_at,"+
+      "t.external_post_id,json_extract(t.media_ids_json,'$[0]') AS media_id,m.mime_type,m.original_filename "+
+      "FROM social_posts p JOIN social_post_targets t ON t.post_id=p.id AND t.channel_id=? "+
+      "LEFT JOIN social_media m ON m.id=json_extract(t.media_ids_json,'$[0]') "+
+      "WHERE p.post_type='reel' AND p.trial_strategy IN ('MANUAL','SS_PERFORMANCE') "+
+      "AND p.status='published' AND t.status='published' AND t.external_post_id IS NOT NULL "+
+      "ORDER BY COALESCE(t.published_at,p.published_at) DESC LIMIT 60"
+    ).bind(channel.id).all();
+    const trialRows=(trialResult.results||[]).filter(row=>/^\d{5,30}$/.test(String(row.external_post_id||"")));
+    for(let offset=0;offset<trialRows.length;offset+=4){
+      const batch=trialRows.slice(offset,offset+4);
+      const details=await Promise.allSettled(batch.map(row=>graphGet(
+        "/"+encodeURIComponent(String(row.external_post_id))+"?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url",
+        token
+      )));
+      details.forEach((result,index)=>{
+        const row=batch[index],detail=result.status==="fulfilled"?(result.value||{}):{};
+        if(result.status==="rejected")trialMediaWarning="Некоторые Trial Reels показаны без миниатюры: Meta не вернула детали отдельных медиа.";
+        const media=gridMediaPreview({
+          ...detail,
+          id:String(row.external_post_id),
+          caption:row.caption||detail.caption||"",
+          media_type:detail.media_type||"VIDEO",
+          media_product_type:detail.media_product_type||"REELS",
+          timestamp:detail.timestamp||row.published_at||null
+        });
+        trialReels.push({
+          ...media,
+          postId:String(row.post_id),
+          mediaId:row.media_id||null,
+          mimeType:row.mime_type||"video/mp4",
+          filename:row.original_filename||null,
+          isTrialReel:true,
+          trialGraduationStrategy:row.trial_strategy==="SS_PERFORMANCE"?"SS_PERFORMANCE":"MANUAL",
+          origin:"glowrush_trial_publish"
+        });
+      });
+    }
+  }catch(_error){
+    trialMediaWarning="Не удалось загрузить список Trial Reels из истории GlowRush Social.";
+  }
 
   let current=[];
   let liveError=null;
@@ -1153,7 +1204,8 @@ async function getInstagramGrid(env){
         else partialNote="Некоторые миниатюры каруселей не удалось загрузить.";
       });
     }
-    current=raw.filter(item=>item&&item.id).map(gridMediaPreview);
+    const knownTrialIds=new Set(trialReels.map(item=>String(item.id)));
+    current=raw.filter(item=>item&&item.id&&!knownTrialIds.has(String(item.id))).map(gridMediaPreview);
     current.sort((a,b)=>new Date(b.timestamp||0)-new Date(a.timestamp||0));
   }catch(error){
     liveError=error instanceof Error?error.message:"Не удалось получить текущую сетку Instagram.";
@@ -1163,10 +1215,11 @@ async function getInstagramGrid(env){
     generatedAt:new Date().toISOString(),
     account:{id:channel.external_account_id,username:channel.username||null},
     current,
+    trialReels,
     scheduled,
     drafts,
     liveError,
-    partialNote,
+    partialNote:partialNote||trialMediaWarning,
     notes:{
       current:"Текущая сетка получена из Instagram Graph API.",
       planned:"В прогнозе запланированные публикации располагаются перед текущей сеткой в порядке будущего профиля.",
