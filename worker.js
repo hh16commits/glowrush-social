@@ -1,6 +1,7 @@
 import { isSupportedVideoHeader } from "./video-validation.js";
 import { normalizeMetaGraphError, formatMetaGraphError } from "./meta-api-error.js";
 import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId, isValidInstagramMediaId, normalizeInstagramTrialReelPermalink } from "./publishing-engine.js";
+import { normalizeFetchLayerTrialReels } from "./trial-reel-discovery.js";
 import { isSupportedInstagramMediaType, normalizeInstagramDeleteError } from "./instagram-media-capability.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
@@ -8,7 +9,7 @@ import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, no
 import { buildBrandContext, normalizeBrandProfile, normalizeBrandFact } from "./brand-intelligence.js";
 
 const PWA_MANIFEST = "{\"id\":\"/\",\"name\":\"GlowRush Social\",\"short_name\":\"GlowRush\",\"description\":\"Планирование и автопубликация контента GlowRush в Instagram\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"display_override\":[\"standalone\",\"minimal-ui\"],\"orientation\":\"portrait\",\"background_color\":\"#fff6fa\",\"theme_color\":\"#d94387\",\"categories\":[\"business\",\"productivity\",\"social\"],\"icons\":[{\"src\":\"/icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"},{\"src\":\"/icon.svg\",\"sizes\":\"192x192\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"},{\"src\":\"/icon.svg\",\"sizes\":\"512x512\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"}]}";
-const PWA_SERVICE_WORKER = "const CACHE=\"glowrush-social-shell-v4\";\nconst SHELL=[\"/\",\"/manifest.webmanifest\",\"/icon.svg\"];\nself.addEventListener(\"install\",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));\nself.addEventListener(\"activate\",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(\"glowrush-social-\")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\nself.addEventListener(\"fetch\",e=>{const r=e.request,u=new URL(r.url);if(r.method!==\"GET\"||u.origin!==self.location.origin)return;if(u.pathname.startsWith(\"/admin/\")||u.pathname.startsWith(\"/media/\")||u.pathname===\"/health\")return;if(SHELL.includes(u.pathname)){e.respondWith(fetch(r).then(async response=>{try{const cache=await caches.open(CACHE);await cache.put(r,response.clone())}catch{}return response}).catch(()=>caches.match(r).then(response=>response||caches.match(\"/\"))));}});";
+const PWA_SERVICE_WORKER = "const CACHE=\"glowrush-social-shell-v5\";\nconst SHELL=[\"/\",\"/manifest.webmanifest\",\"/icon.svg\"];\nself.addEventListener(\"install\",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));\nself.addEventListener(\"activate\",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(\"glowrush-social-\")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\nself.addEventListener(\"fetch\",e=>{const r=e.request,u=new URL(r.url);if(r.method!==\"GET\"||u.origin!==self.location.origin)return;if(u.pathname.startsWith(\"/admin/\")||u.pathname.startsWith(\"/media/\")||u.pathname===\"/health\")return;if(SHELL.includes(u.pathname)){e.respondWith(fetch(r).then(async response=>{try{const cache=await caches.open(CACHE);await cache.put(r,response.clone())}catch{}return response}).catch(()=>caches.match(r).then(response=>response||caches.match(\"/\"))));}});";
 const PWA_ICON = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\"><defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop stop-color=\"#f78fbd\"/><stop offset=\"1\" stop-color=\"#cf287d\"/></linearGradient></defs><rect width=\"512\" height=\"512\" rx=\"116\" fill=\"url(#g)\"/><circle cx=\"256\" cy=\"256\" r=\"174\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".25\" stroke-width=\"12\"/><path d=\"M346 176c-24-25-55-38-92-38-76 0-132 54-132 130 0 77 57 131 134 131 39 0 70-11 96-35v-91H248v54h44v12c-10 8-23 12-39 12-43 0-72-33-72-83 0-49 29-82 72-82 23 0 42 8 58 24z\" fill=\"#fff\"/><path d=\"M366 110l10 30 30 10-30 10-10 30-10-30-30-10 30-10z\" fill=\"#fff\"/></svg>";
 
 const META_API_VERSION = "v27.0";
@@ -1172,6 +1173,100 @@ async function removeImportedInstagramTrialReel(request,importId,env){
   return json({ok:true,removed:true,instagramMediaDeleted:false,message:"Ссылка удалена из GlowRush Social. Оригинальная публикация в Instagram не затронута."});
 }
 
+async function syncInstagramTrialReels(request,env){
+  const identity=adminContext(request);
+  if(!["owner","admin"].includes(identity.role))return json({ok:false,error:"forbidden",message:"Поиск и управление Trial Reels доступны только владельцу и администраторам."},403);
+  if(!env.FETCHLAYER_API_KEY)return json({
+    ok:false,error:"fetchlayer_not_configured",
+    message:"Для автоматического поиска старых Trial Reels подключите бесплатный FetchLayer API key как секрет Worker FETCHLAYER_API_KEY."
+  },503);
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"instagram_account_not_configured"},503);
+  const channel=await env.DB.prepare(
+    "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
+  ).bind(accountId).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
+  const username=String(channel.username||"").trim().replace(/^@/,"");
+  if(!username)return json({ok:false,error:"instagram_username_missing",message:"Не удалось определить username подключённого Instagram-аккаунта."},409);
+  let response,providerResult;
+  try{
+    response=await fetch("https://api.fetchlayer.dev/instagram/trial-reels",{
+      method:"POST",
+      headers:{
+        "Authorization":"Bearer "+env.FETCHLAYER_API_KEY,
+        "Content-Type":"application/json",
+        "Accept":"application/json"
+      },
+      body:JSON.stringify({username,days:180,timeoutMs:90000}),
+      signal:AbortSignal.timeout(100000)
+    });
+    providerResult=await response.json().catch(()=>null);
+  }catch(error){
+    return json({
+      ok:false,error:"fetchlayer_unavailable",
+      message:error?.name==="TimeoutError"?"Поиск Trial Reels занял слишком много времени. Попробуйте ещё раз.":"Не удалось связаться с сервисом поиска Trial Reels."
+    },503);
+  }
+  if(!response.ok){
+    const status=response.status===401?401:response.status===429?429:response.status>=500?503:502;
+    const code=response.status===401?"fetchlayer_api_key_invalid":response.status===429?"fetchlayer_limit_reached":"fetchlayer_request_failed";
+    const message=response.status===401?"FetchLayer отклонил API key. Проверьте секрет FETCHLAYER_API_KEY в Cloudflare.":
+      response.status===429?"Исчерпан бесплатный лимит или лимит тарифного плана FetchLayer.":"FetchLayer временно не смог получить список Trial Reels.";
+    return json({ok:false,error:code,message,providerStatus:response.status},status);
+  }
+  const normalized=normalizeFetchLayerTrialReels(providerResult,username);
+  if(!normalized.ok){
+    const messages={
+      fetchlayer_account_mismatch:"FetchLayer вернул данные другого Instagram-аккаунта. Импорт остановлен для защиты публикаций.",
+      fetchlayer_account_private:"FetchLayer сообщает, что профиль Instagram закрыт. Автоматический поиск недоступен.",
+      fetchlayer_account_restricted:"Instagram ограничил публичный доступ к данным этого профиля.",
+      fetchlayer_trial_reels_missing:"FetchLayer вернул неполный ответ без списка Trial Reels.",
+      fetchlayer_scan_incomplete:"FetchLayer не подтвердил успешную проверку Trial Reels."
+    };
+    return json({ok:false,error:normalized.error,message:messages[normalized.error]||"Не удалось подтвердить список Trial Reels."},normalized.error==="fetchlayer_scan_incomplete"?503:422);
+  }
+  try{
+    if(normalized.complete){
+      await env.DB.prepare(
+        "UPDATE social_trial_reel_catalog SET is_current_trial=0 WHERE channel_id=? AND instagram_account_id=? AND deleted_at IS NULL"
+      ).bind(channel.id,accountId).run();
+    }
+    for(const item of normalized.items){
+      await env.DB.prepare(
+        "INSERT INTO social_trial_reel_catalog("+
+        "id,channel_id,instagram_account_id,media_id,shortcode,permalink,caption,thumbnail_url,published_at,"+
+        "like_count,comment_count,play_count,duration_seconds,is_current_trial,checked_through,last_checked_at"+
+        ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) "+
+        "ON CONFLICT(channel_id,media_id) DO UPDATE SET "+
+        "instagram_account_id=excluded.instagram_account_id,shortcode=excluded.shortcode,permalink=excluded.permalink,"+
+        "caption=excluded.caption,thumbnail_url=excluded.thumbnail_url,published_at=excluded.published_at,"+
+        "like_count=excluded.like_count,comment_count=excluded.comment_count,play_count=excluded.play_count,"+
+        "duration_seconds=excluded.duration_seconds,is_current_trial=1,checked_through=excluded.checked_through,"+
+        "last_checked_at=CURRENT_TIMESTAMP WHERE social_trial_reel_catalog.deleted_at IS NULL"
+      ).bind(
+        uuid(),channel.id,accountId,item.id,item.shortcode,item.permalink,item.caption,item.thumbnailUrl,item.timestamp,
+        item.likeCount,item.commentCount,item.playCount,item.durationSeconds,1,normalized.checkedThrough
+      ).run();
+    }
+    await recordActivity(env,{
+      actor:identity.name||identity.actor,
+      action:"instagram.trial_reels.synced",
+      entityType:"instagram_trial_reel_catalog",
+      entityId:channel.id,
+      summary:"Синхронизировано Trial Reels: "+normalized.items.length+". Проверка "+(normalized.complete?"полная":"частичная")+".",
+      metadata:{username,found:normalized.items.length,status:normalized.status,complete:normalized.complete,pagesFetched:normalized.pagesFetched,checkedThrough:normalized.checkedThrough}
+    });
+    return json({
+      ok:true,username,status:normalized.status,complete:normalized.complete,
+      checkedThrough:normalized.checkedThrough,since:normalized.since,
+      found:normalized.items.length,pagesFetched:normalized.pagesFetched,notes:normalized.notes,
+      message:normalized.complete?"Поиск Trial Reels завершён.":"Получена частичная выборка Trial Reels; непроверенная часть истории сохранена."
+    },200);
+  }catch(_error){
+    return json({ok:false,error:"trial_reel_catalog_not_ready",message:"Хранилище Trial Reels ещё не готово. Проверьте миграцию D1 0015."},503);
+  }
+}
+
 async function getInstagramGrid(env){
   const accountId=resolveInstagramAccountId(env);
   if(!accountId)return json({ok:false,error:"staging_test_account_id_missing"},503);
@@ -1260,6 +1355,44 @@ async function getInstagramGrid(env){
     trialMediaWarning="Не удалось загрузить список Trial Reels из истории GlowRush Social.";
   }
 
+  let trialScan={configured:Boolean(env.FETCHLAYER_API_KEY),lastSyncedAt:null,checkedThrough:null};
+  try{
+    const catalog=await env.DB.prepare(
+      "SELECT media_id,shortcode,permalink,caption,thumbnail_url,published_at,like_count,comment_count,play_count,"+
+      "duration_seconds,is_current_trial,checked_through,last_checked_at "+
+      "FROM social_trial_reel_catalog WHERE channel_id=? AND instagram_account_id=? AND deleted_at IS NULL "+
+      "ORDER BY COALESCE(published_at,last_checked_at) DESC LIMIT 120"
+    ).bind(channel.id,accountId).all();
+    for(const row of catalog.results||[]){
+      if(!/^\\d{8,30}$/.test(String(row.media_id||"")))continue;
+      if(trialReels.some(item=>String(item.id)===String(row.media_id)))continue;
+      trialReels.push({
+        id:String(row.media_id),
+        shortcode:String(row.shortcode||""),
+        caption:row.caption||"",
+        mediaType:"VIDEO",
+        productType:"REELS",
+        timestamp:row.published_at||null,
+        permalink:row.permalink,
+        thumbnailUrl:row.thumbnail_url||null,
+        likeCount:Number.isSafeInteger(row.like_count)?row.like_count:null,
+        commentCount:Number.isSafeInteger(row.comment_count)?row.comment_count:null,
+        playCount:Number.isSafeInteger(row.play_count)?row.play_count:null,
+        durationSeconds:Number.isFinite(row.duration_seconds)?row.duration_seconds:null,
+        isTrialReel:true,
+        isCurrentTrial:Number(row.is_current_trial)===1,
+        origin:"fetchlayer_trial_reel_catalog",
+        deleteAllowed:true,
+        checkedThrough:row.checked_through||null,
+        lastCheckedAt:row.last_checked_at||null
+      });
+      if(row.last_checked_at&&(!trialScan.lastSyncedAt||row.last_checked_at>trialScan.lastSyncedAt))trialScan.lastSyncedAt=row.last_checked_at;
+      if(row.checked_through&&(!trialScan.checkedThrough||row.checked_through>trialScan.checkedThrough))trialScan.checkedThrough=row.checked_through;
+    }
+  }catch(_error){
+    trialMediaWarning="Хранилище найденных Trial Reels не готово. Примените D1-миграцию 0015.";
+  }
+
   // Existing Trial Reels posted directly in Instagram can be registered by permalink.
   // Manual imports are clearly marked and never treated as Graph API-owned media for delete actions.
   try{
@@ -1322,6 +1455,7 @@ async function getInstagramGrid(env){
     account:{id:channel.external_account_id,username:channel.username||null},
     current,
     trialReels,
+    trialScan,
     scheduled,
     drafts,
     liveError,
@@ -2076,16 +2210,36 @@ async function deleteInstagramMedia(request,mediaId,env) {
     "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
   ).bind(accountId).first();
   if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected",message:"Подключённый Instagram-аккаунт не найден."},409);
-  let mediaEdge;
-  try{
-    mediaEdge=await graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type,timestamp,permalink&limit=100",token);
-  }catch(error){
-    const failure=normalizeInstagramDeleteError(error?.metaError||{});
-    return json({ok:false,error:failure.error,message:failure.message},failure.status);
+  const trialRecord=await env.DB.prepare(
+    "SELECT media_id,shortcode,permalink FROM social_trial_reel_catalog "+
+    "WHERE channel_id=? AND instagram_account_id=? AND media_id=? AND deleted_at IS NULL LIMIT 1"
+  ).bind(channel.id,accountId,mediaId).first();
+  let media;
+  if(trialRecord){
+    try{
+      media=await graphGet("/"+encodeURIComponent(mediaId)+"?fields=id,media_type,media_product_type,timestamp,permalink",token);
+    }catch(error){
+      const failure=normalizeInstagramDeleteError(error?.metaError||{});
+      return json({ok:false,error:failure.error,message:"Meta не подтвердила доступ к найденному Trial Reel. "+failure.message},failure.status);
+    }
+    const graphShortcode=typeof media.permalink==="string"?(media.permalink.match(/\\/reel\\/([A-Za-z0-9_-]{5,32})\\/?/)||[])[1]:null;
+    if(String(media.id||"")!==mediaId||!isSupportedInstagramMediaType(media.media_type)||
+       String(media.media_type).toUpperCase()!=="VIDEO"||
+       (graphShortcode&&graphShortcode!==trialRecord.shortcode)){
+      return json({ok:false,error:"instagram_trial_reel_ownership_check_failed",message:"Meta не подтвердила, что найденный ролик соответствует выбранному Trial Reel. Удаление остановлено."},409);
+    }
+  }else{
+    let mediaEdge;
+    try{
+      mediaEdge=await graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type,timestamp,permalink&limit=100",token);
+    }catch(error){
+      const failure=normalizeInstagramDeleteError(error?.metaError||{});
+      return json({ok:false,error:failure.error,message:failure.message},failure.status);
+    }
+    media=(Array.isArray(mediaEdge.data)?mediaEdge.data:[]).find(item=>String(item?.id||"")===mediaId);
+    if(!media)return json({ok:false,error:"instagram_media_not_owned_or_not_in_recent_grid",message:"Материал не найден среди последних публикаций подключённого Instagram-аккаунта. Удаление остановлено: проверьте аккаунт и обновите сетку."},404);
+    if(!isSupportedInstagramMediaType(media.media_type))return json({ok:false,error:"instagram_media_type_unsupported",message:"Этот тип материала нельзя удалить из текущей сетки. Для карусели выберите всю публикацию, а не отдельный элемент."},422);
   }
-  const media=(Array.isArray(mediaEdge.data)?mediaEdge.data:[]).find(item=>String(item?.id||"")===mediaId);
-  if(!media)return json({ok:false,error:"instagram_media_not_owned_or_not_in_recent_grid",message:"Материал не найден среди последних публикаций подключённого Instagram-аккаунта. Удаление остановлено: проверьте аккаунт и обновите сетку."},404);
-  if(!isSupportedInstagramMediaType(media.media_type))return json({ok:false,error:"instagram_media_type_unsupported",message:"Этот тип материала нельзя удалить из текущей сетки. Для карусели выберите всю публикацию, а не отдельный элемент."},422);
   let result;
   try{result=await graphDelete("/"+encodeURIComponent(mediaId),token)}
   catch(error){
@@ -2093,12 +2247,20 @@ async function deleteInstagramMedia(request,mediaId,env) {
     return json({ok:false,error:failure.error,message:failure.message},failure.status);
   }
   if(result?.success!==true&&String(result?.deleted_id||"")!==mediaId)return json({ok:false,error:"instagram_delete_result_unconfirmed",message:"Meta вернула ответ без подтверждения удаления. Не повторяйте действие вслепую: обновите сетку и проверьте публикацию в Instagram."},502);
+  if(trialRecord){
+    await env.DB.prepare(
+      "UPDATE social_trial_reel_catalog SET deleted_at=CURRENT_TIMESTAMP,is_current_trial=0 WHERE channel_id=? AND instagram_account_id=? AND media_id=?"
+    ).bind(channel.id,accountId,mediaId).run();
+  }
   await recordActivity(env,{
     actor:identity.name||identity.actor,action:"instagram.media.deleted",entityType:"instagram_media",entityId:mediaId,
-    summary:"Удалена опубликованная запись из Instagram",
-    metadata:{mediaType:media.media_type,productType:media.media_product_type||null,permalink:typeof media.permalink==="string"?media.permalink:null,source:"instagram_grid"}
+    summary:trialRecord?"Удалён Trial Reel из Instagram":"Удалена опубликованная запись из Instagram",
+    metadata:{mediaType:media.media_type,productType:media.media_product_type||null,permalink:typeof media.permalink==="string"?media.permalink:null,source:trialRecord?"trial_reel_catalog":"instagram_grid"}
   });
-  return json({ok:true,deleted:true,mediaId,mediaType:media.media_type,message:"Публикация удалена из Instagram. Исходный файл в медиатеке GlowRush Social сохранён."});
+  return json({
+    ok:true,deleted:true,mediaId,mediaType:media.media_type,isTrialReel:Boolean(trialRecord),
+    message:trialRecord?"Trial Reel удалён непосредственно из Instagram.":"Публикация удалена из Instagram. Исходный файл в медиатеке GlowRush Social сохранён."
+  });
 }
 
 async function testTelegram(request,env){
@@ -3863,6 +4025,7 @@ export default {
         if (request.method === "GET" && url.pathname === "/admin/grid/insights") {
           return await getInstagramGridInsights(url,env);
         }
+        if(request.method==="POST"&&url.pathname==="/admin/grid/trial-reels/sync")return await syncInstagramTrialReels(request,env);
         if (request.method === "GET" && url.pathname === "/admin/grid") {
           return await getInstagramGrid(env);
         }
