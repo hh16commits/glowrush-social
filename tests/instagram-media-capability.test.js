@@ -147,14 +147,16 @@ test("admin health verifies the Facebook User Token permission and Page link wit
     assert.equal(body.instagram.channel.verified,true);
     assert.equal(body.instagram.publishing.endpointAccessible,true);
     assert.equal(body.instagram.deletion.verified,true);
-    assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,true);
+    assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,null);
+    assert.equal(body.instagram.deletion.verificationMethod,"user_identity_and_linked_page");
+    assert.equal(body.instagram.deletion.tokenIdentity.id,"61586998025480");
     assert.equal(body.instagram.tokenDiagnostics.systemUser.verified,true);
     assert.equal(body.instagram.tokenDiagnostics.systemUser.id,"61586998025480");
     assert.equal(body.instagram.tokenDiagnostics.permissions.capabilities.grid.ready,true);
     assert.equal(body.instagram.tokenDiagnostics.facebookPage.verified,true);
     assert.deepEqual(body.instagram.deletion.linkedFacebookPage.tasks,["MANAGE","CREATE_CONTENT","MODERATE","ANALYZE"]);
     assert.equal(JSON.stringify(body).includes(DELETE_TOKEN),false);
-    assert.ok(calls.some(call=>call.path==="/v27.0/me/permissions"&&call.token===DELETE_TOKEN));
+    assert.ok(calls.some(call=>call.path==="/v27.0/me"&&call.token===DELETE_TOKEN));
   }finally{
     globalThis.fetch=previousFetch;
   }
