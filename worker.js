@@ -1364,7 +1364,8 @@ async function getInstagramGrid(env){
       "ORDER BY COALESCE(published_at,last_checked_at) DESC LIMIT 120"
     ).bind(channel.id,accountId).all();
     for(const row of catalog.results||[]){
-      if(!/^\\d{8,30}$/.test(String(row.media_id||"")))continue;
+      const catalogMediaId=String(row.media_id||"");
+      if(catalogMediaId.length<8||catalogMediaId.length>30||![...catalogMediaId].every(char=>char>="0"&&char<="9"))continue;
       if(trialReels.some(item=>String(item.id)===String(row.media_id)))continue;
       trialReels.push({
         id:String(row.media_id),
@@ -2222,7 +2223,15 @@ async function deleteInstagramMedia(request,mediaId,env) {
       const failure=normalizeInstagramDeleteError(error?.metaError||{});
       return json({ok:false,error:failure.error,message:"Meta не подтвердила доступ к найденному Trial Reel. "+failure.message},failure.status);
     }
-    const graphShortcode=typeof media.permalink==="string"?(media.permalink.match(/\\/reel\\/([A-Za-z0-9_-]{5,32})\\/?/)||[])[1]:null;
+    let graphShortcode=null;
+    if(typeof media.permalink==="string"){
+      try{
+        const parsedPermalink=new URL(media.permalink);
+        const segments=parsedPermalink.pathname.split("/").filter(Boolean);
+        if(parsedPermalink.protocol==="https:"&&["instagram.com","www.instagram.com"].includes(parsedPermalink.hostname.toLowerCase())&&
+           ["reel","reels"].includes(segments[0])&&/^[A-Za-z0-9_-]{5,32}$/.test(segments[1]||""))graphShortcode=segments[1];
+      }catch{}
+    }
     if(String(media.id||"")!==mediaId||!isSupportedInstagramMediaType(media.media_type)||
        String(media.media_type).toUpperCase()!=="VIDEO"||
        (graphShortcode&&graphShortcode!==trialRecord.shortcode)){
