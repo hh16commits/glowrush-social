@@ -2,16 +2,27 @@
 
 Cloudflare Worker powering the GlowRush Instagram publishing studio and PWA.
 
-## Current release status — 2026-12-11 (UTC+5)
+## Current release status — repository evidence checked 2026-12-22 (UTC+5)
 
-- **Latest code commit in main:** `1ccabce9dd769fffb2f8c424eec407e9464031a5631e6ec50e2b43094ca2bcc8`. Main CI run #48841457901 passed `npm run check`, `npm test` and Staging smoke after the v14 deployment. The latest change protects detailed health diagnostics behind admin authentication.
-- **Production Worker:** `glowrush-social`, version **#43**, is active at 100% traffic from PR #29 commit `d611095375a7`. PR #30 is merged to `main` but has **not yet been deployed to Production**.
-- **Production D1:** migrations `0001`–`0011` are recorded, including upload lifecycle `0010` and Trial Reels `0011`. Read-only counts: 1 channel, 0 media assets, 0 posts, 0 targets and 0 admin-user rows. One retained upload session is completed and has no active operation/part lease.
-- **Staging Worker:** `glowrush-social-staging`, version **#14**, is active at 100% traffic from code commit `1ccabce9dd769fffb2f8c424eec407e9464031a5631e6ec50e2b43094ca2bcc8`. It uses only its own Staging D1/R2 and AI binding, `DEPLOYMENT_ENV=staging`, a Staging-only public origin and the every-minute Cron. No Production account ID or Meta token is bound.
-- **Staging D1:** migrations `0001_staging_baseline.sql`–`0011_trial_reels.sql` are recorded. The `social_posts.trial_strategy` column is present. No posts or connected channels exist in this isolated database yet.
-- **Staging health contract:** public `/health` returns minimal liveness metadata only; detailed integration diagnostics moved to authenticated `/admin/health`. Cloudflare Observability confirms Staging v14 served `/` and `/health` with HTTP 200; `/admin/health` and `/admin/session` correctly fail closed with HTTP 503 because no Staging admin secret is configured. Scheduled Cron invocations on v14 have outcome `ok`. No upload or Instagram publish was performed.
-- **Remaining acceptance gates:** configure dedicated Staging-only Instagram/admin credentials, test authenticated roles and approvals, verify AI/Analytics against the test account, and exercise Feed/Reels/Carousel/Story plus controlled `publish_unknown` reconciliation. Production owner login and 7/30/90-day Analytics verification remain separate gates. Do not use Production content as test fixtures.
-- **Full audit:** see [GlowRush Social 2.0 full audit](docs/GLOWRUSH_SOCIAL_2_0_AUDIT.md) for scope, safety boundaries and remaining acceptance work.
+- **Latest `main` commit:** `4d3fdb46c247795b46cf53a27e0e8b0d8e0bc7a6f71f878689983b61dfac516a` (documentation-only update). Latest application-code commit in its parent history: `f60bda37945d908e12715608d625e20aad496308215f3e16d650865924d176f8`.
+- **Latest verified main CI:** run [#959](https://github.com/hh16commits/glowrush-social/actions/runs/49541933618) completed successfully. Both `npm run check` and `npm test` passed.
+- **Production — last recorded deployment:** Worker `glowrush-social`, version **#65**, 100% traffic, from application commit `f60bda37945d908e12715608d625e20aad496308215f3e16d650865924d176f8` (recorded 2026-12-15). This is a recorded state, not a fresh live verification on 2026-12-22.
+- **Meta / Instagram acceptance:** the latest recorded authenticated diagnostic implementation checks the actual System User principal, granted scopes, verified Facebook Page and linked Instagram account. The documented owner-side acceptance is still required; do not rotate tokens or change account IDs by guesswork.
+- **Staging:** its current live version, credentials and authenticated acceptance have not been freshly verified in this repository pass. Do not treat older version numbers elsewhere in this README as current.
+- **Branch inventory:** more than 50 branch names were returned by GitHub. No branch was deleted in this pass; branch heads and unique commits must be checked before cleanup.
+- **Production safety:** no Worker deployment, D1 migration/write, R2 operation, secret access/change or Instagram publication was performed in this pass.
+
+### Development workflow — main-first
+
+The owner has chosen direct work on `main` to stop accumulating preview environments, temporary branches and PR clutter.
+
+- Do not create a new feature, fix, preview or documentation branch for routine project work.
+- Refresh `main` immediately before every change; make a small, scoped commit directly on `main`.
+- Run `npm run check` and `npm test`; inspect the exact push-triggered CI run before starting the next change.
+- Do not force-push, rewrite history, or delete branches until their heads have been compared with `main` and any unique commits have been preserved or explicitly classified as disposable.
+- A green CI run is not permission to deploy Production. Production releases, D1 migrations, secret changes and Instagram publishing remain separately gated.
+- Keep Staging isolated from Production. Never copy Production credentials or data into Staging.
+
 ## Production resources
 - Worker: `glowrush-social`
 - URL: `https://glowrush-social.hh1676443.workers.dev`
