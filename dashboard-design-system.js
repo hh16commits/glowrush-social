@@ -49,6 +49,26 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .app.nav-expanded .nav button.active{box-shadow:inset 3px 0 0 var(--ui-accent)}
 .app.nav-expanded .nav-label{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal}
 .keycard{display:none}
+.side>.keycard{display:none!important}
+.connection-open{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:9px 13px;border:1px solid var(--ui-line);border-radius:12px;background:var(--ui-surface);color:var(--ui-ink);font-size:12px;font-weight:750;cursor:pointer;transition:border-color .16s ease,background .16s ease,color .16s ease}
+.connection-open:hover{border-color:#e7b6ce;background:var(--ui-accent-soft);color:var(--ui-accent)}
+.connection-open svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.connection-dialog{position:fixed;inset:0;z-index:180;display:grid;place-items:center;padding:20px;background:rgba(35,25,39,.48);backdrop-filter:blur(3px)}
+.connection-dialog[hidden]{display:none}
+.connection-dialog-panel{width:min(100%,420px);padding:18px;border:1px solid var(--ui-line);border-radius:18px;background:var(--ui-surface);box-shadow:0 24px 70px rgba(31,20,34,.24)}
+.connection-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:15px}
+.connection-dialog-head h2{margin:0;color:var(--ui-ink);font-size:18px;line-height:1.3}
+.connection-dialog-head p{margin:5px 0 0;color:var(--ui-muted);font-size:12px;line-height:1.5}
+.connection-dialog-close{display:grid;place-items:center;width:36px;height:36px;flex:0 0 36px;border:1px solid var(--ui-line);border-radius:10px;background:var(--ui-surface-soft);color:var(--ui-muted);font-size:19px;cursor:pointer}
+.connection-dialog .keycard{display:block!important;width:100%;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.connection-dialog .keycard>b{display:none}
+.connection-dialog .keycard>small{margin:0 0 12px;font-size:12px;line-height:1.55}
+.connection-dialog .keyrow{gap:8px;margin-top:0}
+.connection-dialog .keyrow input{min-height:42px;padding:10px 12px;font-size:13px}
+.connection-dialog .keyrow button{width:42px;min-width:42px;min-height:42px}
+.connection-dialog .connect{min-height:42px;margin-top:10px;padding:11px 14px;font-size:13px}
+.connection-dialog .online{font-size:12px}
+@media(max-width:760px){.connection-open{width:40px;justify-content:center;padding:9px;font-size:0}.connection-open svg{width:18px;height:18px}.connection-dialog{padding:14px}.connection-dialog-panel{padding:16px;border-radius:16px}}
 .app.nav-expanded .keycard{display:block;width:auto;margin-top:auto;padding:13px;border-color:var(--ui-line);border-radius:14px;background:var(--ui-surface-soft)}
 .app.nav-expanded .keycard>b{font-size:12px}
 .app.nav-expanded .keycard>small{display:block;color:var(--ui-muted);font-size:11px;line-height:1.45}

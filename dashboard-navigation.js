@@ -136,5 +136,15 @@ export function enhanceDashboardNavigation(html) {
   if(mobileQuery.addEventListener)mobileQuery.addEventListener("change",onViewportChange);else mobileQuery.addListener(onViewportChange);
   sync();
 })();
+</script></body>`).replace('</body>', `<script>
+(function(){
+  var card=document.querySelector('.side>.keycard'),top=document.querySelector('.top'),anchor=top&&top.querySelector('.notification-wrap');
+  if(!card||!top||!anchor)return;
+  var open=document.createElement('button');open.type='button';open.className='connection-open';open.setAttribute('aria-haspopup','dialog');open.setAttribute('aria-expanded','false');open.setAttribute('aria-controls','connectionDialog');open.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"></rect><circle cx="12" cy="12" r="3"></circle><path d="M7 5l1.5-2h7L17 5"></path></svg><span>Подключение</span>';top.insertBefore(open,anchor);
+  var dialog=document.createElement('div');dialog.className='connection-dialog';dialog.id='connectionDialog';dialog.hidden=true;dialog.setAttribute('role','presentation');dialog.innerHTML='<section class="connection-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="connectionDialogTitle"><div class="connection-dialog-head"><div><h2 id="connectionDialogTitle">Подключение Instagram</h2><p>Ключ и состояние текущего Worker</p></div><button type="button" class="connection-dialog-close" aria-label="Закрыть настройки подключения">×</button></div></section>';document.body.appendChild(dialog);
+  var panel=dialog.querySelector('.connection-dialog-panel'),close=dialog.querySelector('.connection-dialog-close');panel.appendChild(card);
+  function setOpen(value){dialog.hidden=!value;open.setAttribute('aria-expanded',String(value));if(value){var input=card.querySelector('#key');(input||close).focus()}else open.focus()}
+  open.addEventListener('click',function(){setOpen(true)});close.addEventListener('click',function(){setOpen(false)});dialog.addEventListener('click',function(event){if(event.target===dialog)setOpen(false)});document.addEventListener('keydown',function(event){if(dialog.hidden)return;if(event.key==='Escape'){event.preventDefault();setOpen(false);return}if(event.key!=='Tab')return;var items=Array.from(panel.querySelectorAll('button:not(:disabled),input:not(:disabled),a[href],[tabindex]:not([tabindex="-1"])')).filter(function(item){return item.getClientRects().length});if(!items.length){event.preventDefault();close.focus();return}var first=items[0],last=items[items.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}});
+})();
 </script></body>`);
 }

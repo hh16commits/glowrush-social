@@ -24,7 +24,8 @@ const scriptStart = DASHBOARD_HTML.indexOf("<script>");
 const scriptEnd = DASHBOARD_HTML.indexOf("</script>", scriptStart);
 assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, "dashboard inline script exists");
 const script = DASHBOARD_HTML.slice(scriptStart + "<script>".length, scriptEnd);
-const navScriptStart = DASHBOARD_HTML.lastIndexOf("<script>");
+const navScriptMarker = 'var app=document.querySelector(".app")';
+const navScriptStart = DASHBOARD_HTML.lastIndexOf("<script>", DASHBOARD_HTML.indexOf(navScriptMarker));
 const navScriptEnd = DASHBOARD_HTML.indexOf("</script>", navScriptStart);
 const navScript = DASHBOARD_HTML.slice(navScriptStart + "<script>".length, navScriptEnd);
 
@@ -344,6 +345,14 @@ test("analytics top posts and Growth Hub use compact readable card layouts", () 
   assert.match(DASHBOARD_HTML, /\.analytics-post-meta a\{[^}]*font-size:11px!important/);
   assert.match(DASHBOARD_HTML, /\.growth-card-head\{padding:11px 13px\}/);
   assert.match(DASHBOARD_HTML, /\.growth-card-body\{padding:10px 12px\}/);
+});
+
+test("sidebar connection controls open as an accessible standalone dialog", () => {
+  assert.match(DASHBOARD_HTML, /\.side>\.keycard\{display:none!important\}/);
+  assert.match(DASHBOARD_HTML, /className='connection-dialog';dialog\.id='connectionDialog'/);
+  assert.match(DASHBOARD_HTML, /aria-controls','connectionDialog'/);
+  assert.ok(DASHBOARD_HTML.includes('aria-modal="true"'));
+  assert.match(DASHBOARD_HTML, /event\.key==='Escape'/);
 });
 
 test("Instagram Grid provides a rich delete preview, display settings and video Insights overlays", () => {
