@@ -232,6 +232,28 @@ html[data-theme="dark"] .instagram-grid-empty{background:#241d29;border-color:#5
   .calendar-toolbar{align-items:flex-start;flex-wrap:wrap}
 }
 @media(max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Analytics ranking and Growth Hub: reduce visual bulk while keeping controls readable. */
+.analytics-content{padding:6px 14px 8px}
+.analytics-post{grid-template-columns:minmax(0,1fr) minmax(76px,auto);gap:12px;padding:11px 4px;border-bottom-color:var(--ui-line);align-items:start}
+.analytics-post>div:first-child{min-width:0}
+.analytics-post-title{font-size:13px;line-height:1.5;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.analytics-post-meta{font-size:11px;line-height:1.5;margin-top:6px;overflow-wrap:anywhere}
+.analytics-post-meta a{display:inline-block;margin-left:4px;color:var(--ui-accent);font-size:11px!important;font-weight:700;text-decoration:none}
+.analytics-post-meta a:hover{text-decoration:underline}
+.analytics-post-metrics{min-width:76px;padding-top:2px;color:var(--ui-ink);font-size:14px;font-variant-numeric:tabular-nums}
+.analytics-post-metrics small{font-size:10px;line-height:1.4}
+.growth-grid{gap:10px}
+.growth-card{border-radius:14px}
+.growth-card-head{padding:11px 13px}
+.growth-card-body{padding:10px 12px}
+.growth-card-head b{font-size:14px}
+.growth-card-body .field,.growth-card-body input:not([type=checkbox]):not([type=radio]):not([type=file]),.growth-card-body select,.growth-card-body textarea{min-height:38px;font-size:13px}
+.growth-card-body textarea{min-height:78px}
+.growth-card-body .btn{min-height:38px;padding:8px 12px;font-size:12px}
+.growth-card-body .growth-two{gap:7px}
+.growth-card-body .growth-row{gap:7px;padding:8px}
+@media(max-width:760px){.analytics-post{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px 2px}.analytics-post-title{font-size:12px}.analytics-post-metrics{min-width:66px;font-size:13px}.growth-grid{gap:9px}.growth-card-head{padding:10px 12px}.growth-card-body{padding:9px 11px}}
+@media(max-width:420px){.analytics-content{padding:5px 10px 7px}.analytics-post{grid-template-columns:minmax(0,1fr) 60px;gap:6px}.analytics-post-meta a{margin-left:0}.analytics-post-metrics{min-width:60px;font-size:12px}.analytics-post-metrics small{font-size:9px}}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
 }

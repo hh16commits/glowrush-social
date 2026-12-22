@@ -338,6 +338,14 @@ test("compact typography never drops secondary labels and phone navigation below
   assert.ok(compact.includes(".nav button{min-height:34px!important;padding:6px 8px!important;font-size:10px!important}"));
 });
 
+test("analytics top posts and Growth Hub use compact readable card layouts", () => {
+  assert.match(DASHBOARD_HTML, /\.analytics-post-title\{font-size:13px;line-height:1\.5/);
+  assert.match(DASHBOARD_HTML, /\.analytics-post-metrics\{min-width:76px/);
+  assert.match(DASHBOARD_HTML, /\.analytics-post-meta a\{[^}]*font-size:11px!important/);
+  assert.match(DASHBOARD_HTML, /\.growth-card-head\{padding:11px 13px\}/);
+  assert.match(DASHBOARD_HTML, /\.growth-card-body\{padding:10px 12px\}/);
+});
+
 test("Instagram Grid provides a rich delete preview, display settings and video Insights overlays", () => {
   assert.equal(DASHBOARD_HTML.includes('id="gridCheckCleanup"'), false);
   assert.equal(DASHBOARD_HTML.includes('id="gridCleanupPermission"'), false);
