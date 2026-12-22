@@ -861,3 +861,74 @@ test("AI history list allows owner/admin to manage all rows but keeps approver/v
   assert.match(source,/created_by===createdBy\?1:0/);
   assert.match(source,/AND \(\?=1 OR created_by=\?\)/);
 });
+
+
+test("GlowRush catalog search has a bounded request and distinguishes upstream timeout", async () => {
+  const helper = functionSource(worker, "function catalogRequestSignal");
+  const fn = functionSource(worker, "async function searchGlowRushCatalog");
+  let captured = null;
+  const context = {
+    URL,
+    AbortSignal,
+    normalizeCatalogProduct: product => product,
+    json: (body, status = 200) => ({ body, status }),
+    fetch: async (url, options) => {
+      captured = { url, options };
+      return {
+        ok: true,
+        async json() {
+          return { success: true, data: { products: [{ id: "serum-1", name: "Serum" }] } };
+        }
+      };
+    }
+  };
+  new vm.Script(helper + "\\n" + fn).runInNewContext(context);
+  const signal = new AbortController().signal;
+  const result = await context.searchGlowRushCatalog(
+    new URL("https://social.example/admin/catalog/search?q=serum&locale=uz"),
+    signal
+  );
+  assert.equal(result.status, 200);
+  assert.equal(result.body.items.length, 1);
+  assert.equal(new URL(captured.url).searchParams.get("locale"), "uz");
+  assert.equal(typeof captured.options.signal?.addEventListener, "function");
+  assert.equal(captured.options.signal.aborted, false);
+
+  const timeout = new Error("upstream timeout");
+  timeout.name = "TimeoutError";
+  context.fetch = async () => { throw timeout; };
+  const timedOut = await context.searchGlowRushCatalog(
+    new URL("https://social.example/admin/catalog/search?q=serum"),
+    signal
+  );
+  assert.equal(timedOut.status, 504);
+  assert.equal(timedOut.body.error, "catalog_timeout");
+});
+
+test("AI Caption distinguishes catalog timeout from a genuinely missing product", async () => {
+  const helper = functionSource(worker, "function catalogRequestSignal");
+  const productFn = functionSource(worker, "async function getGlowRushProduct");
+  const captionFn = functionSource(worker, "async function generateCaption");
+  const timeout = new Error("upstream timeout");
+  timeout.name = "TimeoutError";
+  const productContext = {
+    URL,
+    AbortSignal,
+    fetch: async () => { throw timeout; }
+  };
+  new vm.Script(helper + "\\n" + productFn).runInNewContext(productContext);
+  await assert.rejects(
+    productContext.getGlowRushProduct("serum-1", "ru", new AbortController().signal),
+    error => error.name === "TimeoutError"
+  );
+
+  const captionContext = {
+    readAiJson: async () => ({ ok: true, value: { productId: "serum-1", language: "ru" } }),
+    getGlowRushProduct: async () => { throw timeout; },
+    json: (body, status = 200) => ({ body, status })
+  };
+  new vm.Script(captionFn).runInNewContext(captionContext);
+  const response = await captionContext.generateCaption({ signal: new AbortController().signal }, {});
+  assert.equal(response.status, 504);
+  assert.equal(response.body.error, "catalog_timeout");
+});
