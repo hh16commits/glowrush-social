@@ -4,12 +4,12 @@ Cloudflare Worker powering the GlowRush Instagram publishing studio and PWA.
 
 ## Current release status — repository evidence checked 2026-12-22 (UTC+5)
 
-- **Latest `main` commit:** `bbd444eb43a1e605ae7286eba494c426ac8531f9dbf5dc18e7931f953e44fd4b` (documentation-only update). Latest application-code commit in its parent history: `f60bda37945d908e12715608d625e20aad496308215f3e16d650865924d176f8`.
-- **Latest verified main CI:** run [#961](https://github.com/hh16commits/glowrush-social/actions/runs/51031577874) completed successfully. Both `npm run check` and `npm test` passed.
+- **Latest application-code commit:** `f60bda37945d908e12715608d625e20aad496308215f3e16d650865924d176f8`. Later `main` commits in this continuation only refresh project documentation; use the live `main` ref rather than copying an old documentation commit hash: `f60bda37945d908e12715608d625e20aad496308215f3e16d650865924d176f8`.
+- **Latest verified main CI before this README refresh:** run [#962](https://github.com/hh16commits/glowrush-social/actions/runs/51031672098) completed successfully. Both `npm run check` and `npm test` passed. The current README-only change is expected to receive its own push CI run; do not infer its result before GitHub reports it.
 - **Production — last recorded deployment:** Worker `glowrush-social`, version **#65**, 100% traffic, from application commit `f60bda37945d908e12715608d625e20aad496308215f3e16d650865924d176f8` (recorded 2026-12-15). This is a recorded state, not a fresh live verification on 2026-12-22.
 - **Meta / Instagram acceptance:** the latest recorded authenticated diagnostic implementation checks the actual System User principal, granted scopes, verified Facebook Page and linked Instagram account. The documented owner-side acceptance is still required; do not rotate tokens or change account IDs by guesswork.
 - **Staging:** its current live version, credentials and authenticated acceptance have not been freshly verified in this repository pass. Do not treat older version numbers elsewhere in this README as current.
-- **Branch inventory:** more than 50 branch names were returned by GitHub. No branch was deleted in this pass; branch heads and unique commits must be checked before cleanup.
+- **Branch inventory:** GitHub returned 54 non-main branches; every listed branch and `main` currently reports `protected: false`. The repository has only `.github/workflows/ci.yml`; no Preview/Production deployment workflow was found under `.github/workflows`. No branch was deleted: each head and unique commit must be reviewed before cleanup.
 - **Production safety:** no Worker deployment, D1 migration/write, R2 operation, secret access/change or Instagram publication was performed in this pass.
 
 ### Development workflow — main-first
