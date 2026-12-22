@@ -397,7 +397,9 @@ test("repeated Brand Profile publish requests cannot archive the already-publish
     const active = db.prepare(
       "SELECT id,version FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='active'"
     ).all();
-    assert.deepEqual(active, [{ id: "profile-draft-v2", version: 2 }]);
+    assert.equal(active.length, 1);
+    assert.equal(active[0].id, "profile-draft-v2");
+    assert.equal(active[0].version, 2);
     assert.equal(db.prepare(
       "SELECT COUNT(*) AS count FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='active'"
     ).get().count, 1);
