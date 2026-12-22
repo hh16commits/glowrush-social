@@ -298,7 +298,7 @@ test("compact typography never drops secondary labels and phone navigation below
   assert.ok(compact.includes(".nav button{min-height:34px!important;padding:6px 8px!important;font-size:10px!important}"));
 });
 
-test("Instagram Grid shows original Instagram links, display settings and video Insights overlays", () => {
+test("Instagram Grid provides a rich delete preview, display settings and video Insights overlays", () => {
   assert.equal(DASHBOARD_HTML.includes('id="gridCheckCleanup"'), false);
   assert.equal(DASHBOARD_HTML.includes('id="gridCleanupPermission"'), false);
   assert.ok(DASHBOARD_HTML.includes('id="gridDisplaySettings"'));
@@ -313,30 +313,32 @@ test("Instagram Grid shows original Instagram links, display settings and video 
   assert.ok(script.includes("/admin/grid/insights?ids="));
   assert.ok(script.includes("data-grid-video-metrics"));
   assert.ok(workerSource.includes('encodeURIComponent("views,likes,reposts")'));
-  assert.ok(script.includes("instagram-grid-open"));
-  assert.ok(script.includes('parsed.hostname==="instagram.com"||parsed.hostname.endsWith(".instagram.com")'));
-  assert.ok(script.includes('open.target="_blank";open.rel="noopener noreferrer"'));
-  assert.equal(script.includes("async function deleteInstagramMedia(item,button)"),false);
-  assert.equal(script.includes("/admin/instagram/media/"),false);
+  assert.ok(script.includes("async function deleteInstagramMedia(item,button)"));
+  assert.ok(script.includes("/admin/instagram/media/"));
+  assert.ok(script.includes('method:"DELETE"'));
+  assert.ok(script.includes("JSON.stringify({confirmed:true})"));
+  assert.ok(script.includes("const confirmed=await uiConfirm("));
+  assert.ok(script.includes("app-dialog-preview"));
+  assert.ok(script.includes("imageUrl:mediaUrl"));
+  assert.ok(script.includes('["owner","admin"].includes(adminRole)'));
   assert.ok(workerSource.includes("instagramMediaDeleteMatch"));
   assert.ok(workerSource.includes("/admin/grid/insights"));
   for(const obsolete of ["getInstagramCleanupStatus","instagram/cleanup/status","Дополнительный токен или разрешение не помогут"]){
     assert.equal(script.includes(obsolete),false,obsolete+" must not remain");
   }
-  assert.ok(workerSource.includes("instagram_media_delete_api_unsupported"));
+  assert.ok(workerSource.includes("META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN"));
 });
 
-test("Meta token readiness reads scopes and clearly discloses that IG Media deletion is unsupported", () => {
-  assert.ok(DASHBOARD_HTML.includes('id="growthTokenPermissionsReadiness"'));
-  assert.ok(DASHBOARD_HTML.includes('id="growthCheckTokenPermissions"'));
-  assert.ok(script.includes("async function growthVerifyInstagramTokenPermissions()"));
+
+test("Instagram delete readiness is exposed as a read-only owner/admin check", () => {
+  assert.ok(DASHBOARD_HTML.includes('id="growthDeleteReadiness"'));
+  assert.ok(DASHBOARD_HTML.includes('id="growthCheckDeleteAccess"'));
+  assert.ok(script.includes("async function growthVerifyInstagramDeleteAccess()"));
   assert.ok(script.includes("api('/admin/health'"));
-  assert.ok(script.includes('$("growthCheckTokenPermissions").hidden=!(owner||admin)'));
+  assert.ok(script.includes('$("growthCheckDeleteAccess").hidden=!(owner||admin)'));
   assert.ok(script.includes("instagram_manage_contents"));
-  assert.ok(script.includes("Meta не поддерживает удаление публикаций IG Media"));
+  assert.ok(script.includes("Публикации не удалялись."));
   assert.ok(workerSource.includes('url.pathname==="/admin/health"'));
-  assert.ok(workerSource.includes('"/"+encodeURIComponent(userId)+"/permissions"'));
-  assert.ok(workerSource.includes("apiSupported:false"));
 });
 
 test("shared dialog renders delete previews as safe DOM text and multiline descriptions", () => {

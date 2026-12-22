@@ -62,7 +62,7 @@ test("formats Meta errors with code and subcode for operators", () => {
   assert.equal(formatMetaGraphError({}),"Meta Graph API request failed");
 });
 
-test("delete-token diagnostics use the documented user permissions edge", async () => {
+test("delete-token diagnostics use the documented Meta permissions edge", async () => {
   const { readFile } = await import("node:fs/promises");
   const source = await readFile(new URL("../worker.js", import.meta.url), "utf8");
   assert.match(source, /graphGet\("\/me\?fields=id,name",deleteToken\)/);
@@ -70,5 +70,5 @@ test("delete-token diagnostics use the documented user permissions edge", async 
   assert.match(source, /graphGet\("\/"\+encodeURIComponent\(userId\)\+"\/permissions",deleteToken\)/);
   assert.doesNotMatch(source, /graphGet\("\/me\/accounts\?fields=/);
   assert.match(source, /verificationMethod:"user_identity_and_permissions_edge"/);
-  assert.match(source, /apiSupported:false/);
+  assert.match(source, /apiSupported:verified/);
 });
