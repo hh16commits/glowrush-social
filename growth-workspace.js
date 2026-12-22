@@ -136,15 +136,17 @@ export function normalizeContentIdeas(result) {
   return ideas.length>=3?{ok:true,value:ideas}:{ok:false,error:"insufficient_ideas"};
 }
 
-export function normalizeCatalogProduct(product) {
+export function normalizeCatalogProduct(product,locale="ru") {
   if(!product||typeof product!=="object"||typeof product.id!=="string"||typeof product.name!=="string")return null;
-  return {id:product.id,slug:typeof product.slug==="string"?product.slug:"",name:product.name.slice(0,160),
+  const language=["ru","uz","en"].includes(locale)?locale:"ru";
+  const slug=typeof product.slug==="string"?product.slug.trim():"";
+  return {id:product.id,slug,name:product.name.slice(0,160),
     brand:typeof product.brand?.name==="string"?product.brand.name.slice(0,100):"",
     shortDescription:typeof product.shortDescription==="string"?product.shortDescription.slice(0,1000):"",
     imageUrl:typeof product.imageUrl==="string"&&product.imageUrl.startsWith("https://")?product.imageUrl:null,
     stock:["in","low","out"].includes(product.stock)?product.stock:"unknown",
     available:Number.isSafeInteger(product.available)?product.available:null,
-    productUrl:typeof product.slug==="string"?"https://glowrush.uz/ru/product/"+encodeURIComponent(product.slug):null};
+    productUrl:slug?"https://glowrush.uz/"+language+"/product/"+encodeURIComponent(slug):null};
 }
 
 /**

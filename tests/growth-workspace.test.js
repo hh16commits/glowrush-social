@@ -114,6 +114,16 @@ test("AI content ideas prompt rejects invented product and medical claims", () =
   assert.equal(normalizeContentIdeas({ response: "not-json" }).error, "invalid_ideas_response");
 });
 
+
+test("catalog product links follow the selected RU, UZ or EN storefront locale", () => {
+  const source = { id: "prod_123", slug: "hydrating-serum", name: "Hydrating Serum" };
+  assert.equal(normalizeCatalogProduct(source).productUrl, "https://glowrush.uz/ru/product/hydrating-serum");
+  assert.equal(normalizeCatalogProduct(source, "uz").productUrl, "https://glowrush.uz/uz/product/hydrating-serum");
+  assert.equal(normalizeCatalogProduct(source, "en").productUrl, "https://glowrush.uz/en/product/hydrating-serum");
+  assert.equal(normalizeCatalogProduct(source, "fr").productUrl, "https://glowrush.uz/ru/product/hydrating-serum");
+  assert.equal(normalizeCatalogProduct({ ...source, slug: "  " }, "uz").productUrl, null);
+});
+
 test("catalog normalizer returns public product facts only and rejects insecure images", () => {
   const product = normalizeCatalogProduct({
     id: "prod_123", slug: "hydrating-serum", name: "Hydrating Serum",

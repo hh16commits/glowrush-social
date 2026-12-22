@@ -764,7 +764,7 @@ async function searchGlowRushCatalog(url,requestSignal){
     const body=await response.json().catch(()=>({}));
     if(!response.ok||body.success!==true)return json({ok:false,error:"catalog_unavailable",message:"Каталог GlowRush временно недоступен."},502);
     const products=Array.isArray(body.data?.products)?body.data.products:[];
-    return json({ok:true,items:products.slice(0,8).map(normalizeCatalogProduct).filter(Boolean)});
+    return json({ok:true,items:products.slice(0,8).map(product=>normalizeCatalogProduct(product,locale)).filter(Boolean)});
   }catch(error){
     if(error?.name==="TimeoutError")return json({ok:false,error:"catalog_timeout",message:"Каталог GlowRush отвечает слишком долго. Повторите поиск."},504);
     return json({ok:false,error:"catalog_unavailable",message:"Не удалось связаться с каталогом GlowRush."},502);
@@ -781,7 +781,7 @@ async function getGlowRushProduct(productId,locale="ru",requestSignal){
   });
   const body=await response.json().catch(()=>({}));
   if(!response.ok||body.success!==true||!Array.isArray(body.data))throw new Error("catalog_unavailable");
-  return normalizeCatalogProduct(body.data[0]);
+  return normalizeCatalogProduct(body.data[0],locale);
 }
 
 async function generateCaption(request,env){
