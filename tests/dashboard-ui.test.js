@@ -24,6 +24,9 @@ const scriptStart = DASHBOARD_HTML.indexOf("<script>");
 const scriptEnd = DASHBOARD_HTML.indexOf("</script>", scriptStart);
 assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, "dashboard inline script exists");
 const script = DASHBOARD_HTML.slice(scriptStart + "<script>".length, scriptEnd);
+const navScriptStart = DASHBOARD_HTML.lastIndexOf("<script>");
+const navScriptEnd = DASHBOARD_HTML.indexOf("</script>", navScriptStart);
+const navScript = DASHBOARD_HTML.slice(navScriptStart + "<script>".length, navScriptEnd);
 
 test("dashboard uses responsive navigation, accessible dialog and reduced-motion support", () => {
   assert.ok(DASHBOARD_HTML.includes('aria-label="Основная навигация"'));
@@ -37,12 +40,27 @@ test("dashboard uses responsive navigation, accessible dialog and reduced-motion
 
 test("navigation uses accessible icon rail with a persistent expand control", () => {
   assert.ok(DASHBOARD_HTML.includes('id="navCollapseToggle"'));
-  assert.ok(DASHBOARD_HTML.includes('aria-label="Развернуть навигацию"'));
+  assert.ok(DASHBOARD_HTML.includes('aria-label="Свернуть навигацию"'));
   assert.ok(DASHBOARD_HTML.includes('aria-label="Instagram Grid"'));
   assert.ok(DASHBOARD_HTML.includes('class="nav-icon" aria-hidden="true"'));
   assert.ok(DASHBOARD_HTML.includes('localStorage.setItem("glowrush-nav-expanded"'));
   assert.ok(DASHBOARD_HTML.includes(".app.nav-expanded{grid-template-columns:252px minmax(0,1fr)}"));
   assert.ok(DASHBOARD_HTML.includes("@media(max-width:760px)"));
+});
+
+test("mobile navigation is an accessible dismissible drawer with keyboard focus management", () => {
+  assert.ok(DASHBOARD_HTML.includes('id="navMobileToggle"'));
+  assert.ok(DASHBOARD_HTML.includes('aria-controls="sideNavPanel"'));
+  assert.ok(DASHBOARD_HTML.includes('id="navMobileBackdrop"'));
+  assert.match(navScript, /matchMedia\("\(max-width:1100px\)"\)/);
+  assert.equal(DASHBOARD_HTML.includes('.app{display:block!important;grid-template-columns:minmax(0,1fr)!important}'), false);
+  assert.equal(DASHBOARD_HTML.includes('.side{position:relative!important;top:auto!important;height:auto!important'), false);
+  assert.equal(DASHBOARD_HTML.includes('.side{padding:8px 10px 7px!important}'), false);
+  assert.ok(DASHBOARD_HTML.includes("mobile-nav-open"));
+  assert.match(navScript, /event\.key==="Escape"/);
+  assert.match(navScript, /event\.shiftKey&&document\.activeElement===first/);
+  assert.match(navScript, /setMobileOpen\(false,true\)/);
+  assert.ok(DASHBOARD_HTML.includes("translateX(-105%)"));
 });
 
 test("dashboard IDs are unique and blocking native dialogs are absent", () => {
@@ -164,7 +182,7 @@ test("desktop dashboard keeps readable controls and a properly sized Instagram p
 });
 
 test("phone-specific dashboard grids remain independent from desktop module sizing", () => {
-  assert.match(DASHBOARD_HTML, /@media\(max-width:760px\)[\s\S]*?\.layout\{grid-template-columns:minmax\(0,1fr\)!important;gap:10px\}/);
+  assert.match(DASHBOARD_HTML, /@media\(max-width:1100px\)[\s\S]*?\.layout\{grid-template-columns:minmax\(0,1fr\)\}/);
   assert.match(DASHBOARD_HTML, /@media\(max-width:420px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
   assert.match(DASHBOARD_HTML, /@media\(min-width:761px\)[\s\S]*?\.media-grid\{grid-template-columns:repeat\(auto-fill,minmax\(240px,1fr\)\)/);
 });
@@ -212,16 +230,15 @@ test("dark theme contrast overrides are applied after the final desktop shell st
 });
 
 test("tablet sidebar stays inside its grid track instead of overlapping the workspace", () => {
-  const shellStart = DASHBOARD_HTML.lastIndexOf("/* GlowRush Social — studio shell redesign v2 */");
-  assert.ok(shellStart >= 0, "final studio shell styles must exist");
-  const shellCss = DASHBOARD_HTML.slice(shellStart);
-  const sidebarRule = ".side{width:100%;min-width:0;max-width:100%;flex:none;";
-  const sidebarRuleStart = shellCss.indexOf(sidebarRule);
-  const tabletStart = shellCss.indexOf("@media(min-width:761px) and (max-width:1200px)");
-  assert.ok(sidebarRuleStart >= 0, "final sidebar rule must reset the legacy fixed width and flex basis");
-  assert.ok(tabletStart > sidebarRuleStart, "tablet column sizing must follow the base sidebar width reset");
-  assert.ok(shellCss.slice(tabletStart).includes(".app{grid-template-columns:220px minmax(0,1fr)}"));
-  assert.ok(shellCss.includes("@media(max-width:760px){.app{display:block!important"));
+  const shellStart = DASHBOARD_HTML.indexOf("--ui-bg:#f6f4f7");
+  assert.ok(shellStart >= 0, "shared dashboard design tokens must exist");
+  const shellEnd = DASHBOARD_HTML.indexOf("</style>", shellStart);
+  const shellCss = DASHBOARD_HTML.slice(shellStart, shellEnd);
+  assert.ok(shellCss.includes("@media(max-width:1100px)"));
+  assert.ok(shellCss.includes("position:fixed;inset:0 auto 0 0"));
+  assert.ok(shellCss.includes(".app.mobile-nav-open .side"));
+  assert.ok(shellCss.includes("grid-template-columns:220px minmax(0,1fr)"));
+  assert.doesNotMatch(shellCss, /\.side\{[^}]*!important/);
 });
 
 test("compact layouts stack Instagram preview above its helper copy", () => {
