@@ -184,3 +184,26 @@ export function canAccessAdminRoute(role, method, path) {
   }
   return false;
 }
+
+export function summarizeCampaignPerformance(posts) {
+  const rows=Array.isArray(posts)?posts:[];
+  const metricNames=["views","total_interactions","likes","comments","saved","shares"];
+  const metrics={};
+  for(const name of metricNames){
+    const values=rows.map(post=>post?.metrics?.[name]).filter(Number.isFinite);
+    metrics[name]=values.length?values.reduce((sum,value)=>sum+value,0):null;
+  }
+  const reachValues=rows.map(post=>post?.metrics?.reach).filter(Number.isFinite);
+  const postReachSum=reachValues.length?reachValues.reduce((sum,value)=>sum+value,0):null;
+  const measuredPosts=rows.filter(post=>post?.metrics&&Object.values(post.metrics).some(Number.isFinite)).length;
+  const publishedPosts=rows.filter(post=>typeof post?.externalPostId==="string"&&post.externalPostId.length>0).length;
+  const interactions=metrics.total_interactions;
+  const engagementRate=Number.isFinite(interactions)&&Number.isFinite(postReachSum)&&postReachSum>0
+    ?Math.round(interactions/postReachSum*1000)/10:null;
+  return {
+    totalPosts:rows.length,publishedPosts,measuredPosts,
+    unmeasuredPublishedPosts:Math.max(0,publishedPosts-measuredPosts),
+    metrics,postReachSum,engagementRate,
+    reachBasis:"sum_of_post_reach_not_unique_account_reach"
+  };
+}

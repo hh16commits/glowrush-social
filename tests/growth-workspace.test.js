@@ -18,6 +18,7 @@ import {
   buildContentIdeasMessages,
   normalizeContentIdeas,
   normalizeCatalogProduct,
+  summarizeCampaignPerformance,
   canAccessAdminRoute
 } from "../growth-workspace.js";
 
@@ -269,4 +270,35 @@ test("approval decision claims the pending post before finalizing the request", 
   assert.match(review,/r\.id=\? AND r\.post_id=social_posts\.id AND r\.status='pending'/);
   assert.match(review,/p\.approval_status=\?/);
   assert.match(review,/result\?\.\[0\]\?\.meta\?\.changes\|\|0\)!==1\|\|Number\(result\?\.\[1\]\?\.meta\?\.changes\|\|0\)!==1/);
+});
+
+test("campaign performance aggregates additive post metrics without claiming unique account reach", () => {
+  const summary=summarizeCampaignPerformance([
+    {externalPostId:"11111111111111111",metrics:{views:100,reach:50,total_interactions:10,likes:7}},
+    {externalPostId:"22222222222222222",metrics:{views:200,reach:100,total_interactions:30,likes:12}}
+  ]);
+  assert.equal(summary.totalPosts,2);
+  assert.equal(summary.publishedPosts,2);
+  assert.equal(summary.measuredPosts,2);
+  assert.equal(summary.metrics.views,300);
+  assert.equal(summary.metrics.total_interactions,40);
+  assert.equal(summary.metrics.likes,19);
+  assert.equal(summary.postReachSum,150);
+  assert.equal(summary.engagementRate,26.7);
+  assert.equal(summary.reachBasis,"sum_of_post_reach_not_unique_account_reach");
+  const empty=summarizeCampaignPerformance([{id:"draft-1",metrics:null}]);
+  assert.equal(empty.metrics.views,null);
+  assert.equal(empty.postReachSum,null);
+  assert.equal(empty.engagementRate,null);
+  assert.equal(empty.publishedPosts,0);
+});
+
+test("campaign performance endpoint reads linked Instagram targets and labels attribution limits", () => {
+  assert.match(worker,/async function getCampaignPerformance\(env\)/);
+  assert.ok(worker.includes("/admin/campaigns/performance"));
+  assert.ok(worker.includes("t.external_post_id"));
+  assert.ok(worker.includes("instagram_graph_insights"));
+  assert.ok(worker.includes("Продажи и выручка не атрибутируются."));
+  assert.ok(DASHBOARD_HTML.includes("Эффективность по Instagram Insights"));
+  assert.ok(DASHBOARD_HTML.includes("/admin/campaigns/performance"));
 });

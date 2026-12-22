@@ -4,7 +4,7 @@ import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPaylo
 import { isSupportedInstagramMediaType, normalizeInstagramDeleteError } from "./instagram-media-capability.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
-import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct } from "./growth-workspace.js";
+import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct, summarizeCampaignPerformance } from "./growth-workspace.js";
 import { buildBrandContext, normalizeBrandProfile, normalizeBrandFact } from "./brand-intelligence.js";
 
 const PWA_MANIFEST = "{\"id\":\"/\",\"name\":\"GlowRush Social\",\"short_name\":\"GlowRush\",\"description\":\"Планирование и автопубликация контента GlowRush в Instagram\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"display_override\":[\"standalone\",\"minimal-ui\"],\"orientation\":\"portrait\",\"background_color\":\"#fff6fa\",\"theme_color\":\"#d94387\",\"categories\":[\"business\",\"productivity\",\"social\"],\"icons\":[{\"src\":\"/icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"},{\"src\":\"/icon.svg\",\"sizes\":\"192x192\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"},{\"src\":\"/icon.svg\",\"sizes\":\"512x512\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"}]}";
@@ -1420,6 +1420,106 @@ async function listCampaigns(env){
   });
   return json({ok:true,campaigns});
 }
+
+async function getCampaignPerformance(env){
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:true,available:false,reason:"instagram_account_not_configured",campaigns:[]});
+  const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
+  if(!token)return json({ok:true,available:false,reason:"meta_token_missing",campaigns:[]});
+  const channel=await env.DB.prepare(
+    "SELECT id FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
+  ).bind(accountId).first();
+  if(!channel?.id)return json({ok:true,available:false,reason:"instagram_channel_not_connected",campaigns:[]});
+
+  const result=await env.DB.prepare(
+    "SELECT c.id AS campaign_id,c.name AS campaign_name,c.status AS campaign_status,c.budget_uzs,"+
+    "p.id AS post_id,p.caption,p.post_type,p.status AS post_status,"+
+    "t.external_post_id,t.status AS target_status,COALESCE(t.published_at,p.published_at) AS published_at "+
+    "FROM social_campaigns c "+
+    "LEFT JOIN social_campaign_posts cp ON cp.campaign_id=c.id "+
+    "LEFT JOIN social_posts p ON p.id=cp.post_id "+
+    "LEFT JOIN social_post_targets t ON t.post_id=p.id AND t.channel_id=? "+
+    "WHERE c.status!='archived' ORDER BY c.created_at DESC,p.published_at DESC LIMIT 1000"
+  ).bind(channel.id).all();
+
+  const campaigns=new Map();
+  for(const row of result.results||[]){
+    if(!campaigns.has(row.campaign_id)){
+      campaigns.set(row.campaign_id,{
+        id:row.campaign_id,name:row.campaign_name,status:row.campaign_status,
+        budget_uzs:row.budget_uzs??null,posts:[]
+      });
+    }
+    if(row.post_id){
+      campaigns.get(row.campaign_id).posts.push({
+        id:row.post_id,caption:row.caption||"",postType:row.post_type,
+        status:row.post_status,targetStatus:row.target_status||null,
+        publishedAt:row.published_at||null,
+        externalPostId:typeof row.external_post_id==="string"&&row.external_post_id?row.external_post_id:null,
+        metrics:null,insightsError:null
+      });
+    }
+  }
+
+  const byExternalId=new Map();
+  for(const campaign of campaigns.values()){
+    for(const post of campaign.posts){
+      if(post.externalPostId&&/^\d{5,30}$/.test(post.externalPostId)&&!byExternalId.has(post.externalPostId)){
+        byExternalId.set(post.externalPostId,post);
+      }
+    }
+  }
+  const uniqueIds=[...byExternalId.keys()],selectedIds=uniqueIds.slice(0,40),metricsById=new Map();
+  for(let offset=0;offset<selectedIds.length;offset+=4){
+    const batch=selectedIds.slice(offset,offset+4);
+    const settled=await Promise.all(batch.map(async id=>{
+      try{
+        const response=await graphGet(
+          "/"+encodeURIComponent(id)+"/insights?metric="+encodeURIComponent("views,reach,total_interactions,likes,comments,saved,shares"),
+          token
+        );
+        return {id,metrics:mapInsightTotals(response.data),error:null};
+      }catch(firstError){
+        try{
+          const fallback=await graphGet(
+            "/"+encodeURIComponent(id)+"/insights?metric="+encodeURIComponent("views,reach,total_interactions"),
+            token
+          );
+          return {id,metrics:mapInsightTotals(fallback.data),error:insightsErrorMessage(firstError)};
+        }catch(fallbackError){
+          return {id,metrics:{},error:insightsErrorMessage(fallbackError)};
+        }
+      }
+    }));
+    for(const item of settled)metricsById.set(item.id,item);
+  }
+
+  const output=[];
+  for(const campaign of campaigns.values()){
+    const posts=campaign.posts.map(post=>{
+      const measured=post.externalPostId?metricsById.get(post.externalPostId):null;
+      if(measured)return {...post,metrics:measured.metrics,insightsError:measured.error};
+      if(post.externalPostId&&!/^\d{5,30}$/.test(post.externalPostId))return {...post,insightsError:"Внешний ID публикации не распознан."};
+      return post;
+    });
+    output.push({
+      id:campaign.id,name:campaign.name,status:campaign.status,budget_uzs:campaign.budget_uzs,
+      post_count:posts.length,summary:summarizeCampaignPerformance(posts),posts
+    });
+  }
+  const failedPosts=[...metricsById.values()].filter(item=>!Object.values(item.metrics||{}).some(Number.isFinite)).length;
+  return json({
+    ok:true,available:true,source:"instagram_graph_insights",generatedAt:new Date().toISOString(),
+    coverage:{uniquePublishedPosts:uniqueIds.length,queriedPosts:selectedIds.length,limit:40,truncated:uniqueIds.length>selectedIds.length,failedPosts},
+    campaigns:output,
+    notes:{
+      reach:"Сумма охвата отдельных публикаций; один и тот же человек может учитываться в нескольких публикациях.",
+      budget:"Бюджет кампании — плановое значение, не фактические расходы.",
+      attribution:"Показатели относятся к связанным публикациям Instagram. Продажи и выручка не атрибутируются."
+    }
+  });
+}
+
 async function createCampaign(request,env){
   let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
   const n=normalizeCampaign(input);if(!n.ok)return json({ok:false,error:n.error},400);
@@ -3501,6 +3601,7 @@ export default {
         const approvalMatch=url.pathname.match(/^\/admin\/approvals\/([0-9a-f-]{36})$/i);
         if(approvalMatch&&request.method==="POST")return await reviewApproval(request,approvalMatch[1],env);
 
+        if(request.method==="GET"&&url.pathname==="/admin/campaigns/performance")return await getCampaignPerformance(env);
         if(request.method==="GET"&&url.pathname==="/admin/campaigns")return await listCampaigns(env);
         if(request.method==="POST"&&url.pathname==="/admin/campaigns")return await createCampaign(request,env);
         const campaignMatch=url.pathname.match(/^\/admin\/campaigns\/([0-9a-f-]{36})$/i);
