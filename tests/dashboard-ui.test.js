@@ -381,7 +381,7 @@ test("Trial Reel Grid discovers real old trials automatically and offers origina
   assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelSyncButton"'));
   assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelSyncStatus"'));
   assert.ok(script.includes('"/admin/grid/trial-reels/sync"'));
-  assert.ok(script.includes("Найти мои старые Trial Reels"));
+  assert.ok(DASHBOARD_HTML.includes("Найти мои старые Trial Reels"));
   assert.ok(script.includes("gridTrialScan=data.trialScan"));
   assert.ok(script.includes("Удалить Trial Reel Instagram"));
   assert.ok(script.includes("gridTrialReels=gridTrialReels.filter"));
