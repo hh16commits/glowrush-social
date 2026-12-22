@@ -39,22 +39,13 @@ test("Staging Worker keeps isolated bindings, explicit environment guard and Cro
   assert.equal(stagingConfig.r2_buckets?.[0]?.bucket_name, "glowrush-social-staging-media");
 });
 
-test("Instagram media deletion is owner/admin-only, confirmed and scoped to the connected account", () => {
-  assert.ok(worker.includes('import { isSupportedInstagramMediaType, normalizeInstagramDeleteError } from "./instagram-media-capability.js";'));
-  const deleteStart = worker.indexOf("async function deleteInstagramMedia(request,mediaId,env) {");
+test("Instagram IG Media deletion is disabled because Meta does not support the delete edge", () => {
+  const deleteStart = worker.indexOf("async function deleteInstagramMedia(_request,_mediaId,_env) {");
   const deleteEnd = worker.indexOf("async function testTelegram(request,env){", deleteStart);
-  assert.ok(deleteStart >= 0 && deleteEnd > deleteStart, "Instagram delete handler exists");
+  assert.ok(deleteStart >= 0 && deleteEnd > deleteStart, "Instagram media delete handler exists");
   const handler = worker.slice(deleteStart, deleteEnd);
-  assert.ok(handler.includes('if(!["owner","admin"].includes(identity.role))'));
-  assert.ok(handler.includes('input?.confirmed!==true'));
-  assert.ok(handler.includes('resolveInstagramAccountId(env)'));
-  assert.ok(handler.includes('social_channels'));
-  assert.ok(handler.includes('"/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type,timestamp,permalink&limit=100"'));
-  assert.ok(handler.includes('String(item?.id||"")===mediaId'));
-  assert.ok(handler.includes('isSupportedInstagramMediaType(media.media_type)'));
-  assert.ok(handler.includes('graphDelete("/"+encodeURIComponent(mediaId),token)'));
-  assert.ok(handler.includes('recordActivity(env'));
-  assert.equal(handler.includes("env.MEDIA.delete"), false);
-  assert.equal(worker.includes("getInstagramCleanupStatus"), false);
-  assert.ok(worker.includes('request.method==="DELETE"&&instagramMediaDeleteMatch'));
+  assert.match(handler, /instagram_media_delete_api_unsupported/);
+  assert.match(handler, /\},501\)/);
+  assert.equal(handler.includes("graphDelete("), false);
+  assert.equal(worker.includes('request.method==="DELETE"&&instagramMediaDeleteMatch'), true);
 });

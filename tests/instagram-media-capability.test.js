@@ -58,25 +58,22 @@ function environment(DB, extra = {}) {
   };
 }
 
-test("Instagram deletion fails closed when the Facebook User Token is not configured", async () => {
+test("Instagram media DELETE endpoint is disabled because Meta does not support deleting IG Media posts", async () => {
   let calls=0;
   const previousFetch=globalThis.fetch;
   globalThis.fetch=async()=>{calls++;throw new Error("Meta must not be called");};
   try {
-    const response=await worker.fetch(
-      deletionRequest(),
-      environment(createDatabase(),{META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN:""})
-    );
+    const response=await worker.fetch(deletionRequest(),environment(createDatabase(),{META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN:""}));
     const body=await response.json();
-    assert.equal(response.status,503);
-    assert.equal(body.error,"instagram_delete_user_token_missing");
+    assert.equal(response.status,501);
+    assert.equal(body.error,"instagram_media_delete_api_unsupported");
     assert.equal(calls,0);
   } finally {
     globalThis.fetch=previousFetch;
   }
 });
 
-test("admin health verifies the Facebook User Token identity without calling unsupported Page edges", async () => {
+test("admin health confirms actual Meta token scopes using the documented user permissions edge", async () => {
   const previousFetch=globalThis.fetch;
   const calls=[];
   globalThis.fetch=async input=>{
@@ -117,7 +114,7 @@ test("admin health verifies the Facebook User Token identity without calling uns
         status:200,headers:{"Content-Type":"application/json"}
       });
     }
-    if(url.pathname==="/v27.0/me/permissions"&&url.searchParams.get("access_token")===DELETE_TOKEN){
+    if(url.pathname==="/v27.0/61586998025480/permissions"&&url.searchParams.get("access_token")===DELETE_TOKEN){
       return new Response(JSON.stringify({data:[
         {permission:"instagram_basic",status:"granted"},
         {permission:"instagram_manage_contents",status:"granted"}
@@ -143,8 +140,9 @@ test("admin health verifies the Facebook User Token identity without calling uns
     assert.equal(body.instagram.channel.verified,true);
     assert.equal(body.instagram.publishing.endpointAccessible,true);
     assert.equal(body.instagram.deletion.verified,true);
-    assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,null);
-    assert.equal(body.instagram.deletion.verificationMethod,"user_identity_and_instagram_read");
+    assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,true);
+    assert.equal(body.instagram.deletion.apiSupported,false);
+    assert.equal(body.instagram.deletion.verificationMethod,"user_identity_and_permissions_edge");
     assert.equal(body.instagram.deletion.tokenIdentity.id,"61586998025480");
     assert.equal(body.instagram.tokenDiagnostics.systemUser.verified,true);
     assert.equal(body.instagram.tokenDiagnostics.systemUser.id,"61586998025480");
@@ -152,6 +150,7 @@ test("admin health verifies the Facebook User Token identity without calling uns
     assert.equal(body.instagram.tokenDiagnostics.facebookPage.verified,true);
     assert.equal(JSON.stringify(body).includes(DELETE_TOKEN),false);
     assert.ok(calls.some(call=>call.path==="/v27.0/me"&&call.token===DELETE_TOKEN));
+    assert.ok(calls.some(call=>call.path==="/v27.0/61586998025480/permissions"&&call.token===DELETE_TOKEN));
     assert.equal(calls.some(call=>call.path==="/v27.0/me/accounts"),false);
     assert.ok(calls.some(call=>call.path===`/v27.0/${ACCOUNT_ID}/media`&&call.token===DELETE_TOKEN));
     assert.equal(body.instagram.deletion.permissions.instagram_basic,true);
@@ -218,7 +217,8 @@ test("admin health isolates an Instagram media-read denial from valid identity a
     assert.equal(body.instagram.gridRead.attempts.fallback.subcode,33);
     assert.equal(body.instagram.deletion.verified,true,"delete-token read access must remain a separate capability");
     assert.equal(body.instagram.deletion.permissions.instagram_basic,true);
-    assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,null);
+    assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,true);
+    assert.equal(body.instagram.deletion.apiSupported,false);
     const mediaCalls=calls.filter(call=>call.path==="/v27.0/"+ACCOUNT_ID+"/media");
     assert.equal(mediaCalls.filter(call=>call.token===TOKEN).length,2,"health must test the same primary and fallback media edges used by Grid");
     assert.ok(mediaCalls.filter(call=>call.fields!=="id").every(call=>call.token===TOKEN),"Grid-read diagnostics must use the system-user token");
@@ -296,145 +296,24 @@ test("Instagram delete errors explain missing permission, unsupported media and 
   assert.equal(normalizeInstagramDeleteError({ code: 190 }).error, "meta_token_invalid");
 });
 
-test("Instagram media deletion requires authentication and never calls Meta for anonymous requests", async () => {
-  let calls = 0;
-  const previousFetch = globalThis.fetch;
-  globalThis.fetch = async () => { calls++; throw new Error("Meta must not be called"); };
-  try {
-    const response = await worker.fetch(new Request("https://glowrush.test/admin/instagram/media/" + MEDIA_ID, { method: "DELETE" }), environment(createDatabase()));
-    assert.equal(response.status, 401);
-    assert.equal(calls, 0);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
+test("Instagram media DELETE route requires an authenticated owner/admin and never calls unsupported Meta API", async () => {
+  let calls=0;
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async()=>{calls++;throw new Error("Meta must not be called");};
+  try{
+    const anonymous=await worker.fetch(
+      new Request("https://glowrush.test/admin/instagram/media/"+MEDIA_ID,{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmed:true})}),
+      environment(createDatabase())
+    );
+    assert.equal(anonymous.status,401);
+    const response=await worker.fetch(deletionRequest(),environment(createDatabase()));
+    const body=await response.json();
+    assert.equal(response.status,501);
+    assert.equal(body.error,"instagram_media_delete_api_unsupported");
+    assert.match(body.message,/Meta не поддерживает удаление публикаций IG Media/i);
+    assert.equal(calls,0);
+  }finally{globalThis.fetch=previousFetch;}
 });
-
-test("Instagram media deletion requires an explicit confirmation before contacting Meta", async () => {
-  let calls = 0;
-  const previousFetch = globalThis.fetch;
-  globalThis.fetch = async () => { calls++; throw new Error("Meta must not be called"); };
-  try {
-    const response = await worker.fetch(deletionRequest(MEDIA_ID, false), environment(createDatabase()));
-    const body = await response.json();
-    assert.equal(response.status, 400);
-    assert.equal(body.error, "instagram_delete_confirmation_required");
-    assert.equal(calls, 0);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
-});
-
-test("only owner/admin can delete Instagram media; editors are denied before Meta calls", async () => {
-  const editorKey = "editor-delete-key";
-  const member = { id: "editor-1", name: "Editor", email: "editor@example.invalid", role: "editor", key_hash: await sha256(editorKey) };
-  const previousFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => { calls++; throw new Error("Meta must not be called"); };
-  try {
-    const response = await worker.fetch(deletionRequest(MEDIA_ID, true, editorKey), environment(createDatabase({ member })));
-    const body = await response.json();
-    assert.equal(response.status, 403);
-    assert.equal(body.error, "forbidden");
-    assert.equal(calls, 0);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
-});
-
-test("Instagram delete verifies account ownership and records only confirmed Meta deletion", async () => {
-  const db = createDatabase();
-  const calls = [];
-  const previousFetch = globalThis.fetch;
-  globalThis.fetch = async (input, options = {}) => {
-    const url = new URL(String(input));
-    calls.push({ method: options.method || "GET", path: url.pathname, token: url.searchParams.get("access_token") });
-    if (options.method === "DELETE") {
-      assert.equal(url.pathname, "/v27.0/" + MEDIA_ID);
-      return new Response(JSON.stringify({ success: true }), { status: 200, headers: { "Content-Type": "application/json" } });
-    }
-    assert.equal(url.pathname, "/v27.0/" + ACCOUNT_ID + "/media");
-    return new Response(JSON.stringify({ data: [{ id: MEDIA_ID, media_type: "IMAGE", media_product_type: "FEED", permalink: "https://www.instagram.com/p/example/" }] }), {
-      status: 200, headers: { "Content-Type": "application/json" }
-    });
-  };
-  try {
-    const response = await worker.fetch(deletionRequest(), environment(db));
-    const body = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(body.ok, true);
-    assert.equal(body.deleted, true);
-    assert.equal(body.mediaId, MEDIA_ID);
-    assert.deepEqual(calls.map(call => call.method), ["GET", "DELETE"]);
-    assert.ok(calls.every(call => call.token === DELETE_TOKEN));
-    assert.ok(db.statements.some(sql => sql.includes("social_activity_log")));
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
-});
-
-test("Instagram delete refuses media not listed under the connected account", async () => {
-  const calls = [];
-  const previousFetch = globalThis.fetch;
-  globalThis.fetch = async (input, options = {}) => {
-    calls.push(options.method || "GET");
-    return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
-  };
-  try {
-    const response = await worker.fetch(deletionRequest(), environment(createDatabase()));
-    const body = await response.json();
-    assert.equal(response.status, 404);
-    assert.equal(body.error, "instagram_media_not_owned_or_not_in_recent_grid");
-    assert.deepEqual(calls, ["GET"]);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
-});
-
-test("Instagram delete reports missing instagram_manage_contents permission without retrying", async () => {
-  const calls = [];
-  const previousFetch = globalThis.fetch;
-  globalThis.fetch = async (_input, options = {}) => {
-    calls.push(options.method || "GET");
-    if (options.method === "DELETE") {
-      return new Response(JSON.stringify({ error: { type: "OAuthException", code: 10, error_subcode: 0, message: "Permission denied" } }), {
-        status: 400, headers: { "Content-Type": "application/json" }
-      });
-    }
-    return new Response(JSON.stringify({ data: [{ id: MEDIA_ID, media_type: "CAROUSEL_ALBUM", media_product_type: "FEED" }] }), {
-      status: 200, headers: { "Content-Type": "application/json" }
-    });
-  };
-  try {
-    const response = await worker.fetch(deletionRequest(), environment(createDatabase()));
-    const body = await response.json();
-    assert.equal(response.status, 403);
-    assert.equal(body.error, "instagram_delete_permission_missing");
-    assert.deepEqual(calls, ["GET", "DELETE"]);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
-});
-
-test("Instagram delete rejects unsupported media types before calling DELETE", async () => {
-  const calls = [];
-  const previousFetch = globalThis.fetch;
-  globalThis.fetch = async (_input, options = {}) => {
-    calls.push(options.method || "GET");
-    return new Response(JSON.stringify({ data: [{ id: MEDIA_ID, media_type: "STORY", media_product_type: "STORY" }] }), {
-      status: 200, headers: { "Content-Type": "application/json" }
-    });
-  };
-  try {
-    const response = await worker.fetch(deletionRequest(), environment(createDatabase()));
-    const body = await response.json();
-    assert.equal(response.status, 422);
-    assert.equal(body.error, "instagram_media_type_unsupported");
-    assert.deepEqual(calls, ["GET"]);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
-});
-
 
 test("Instagram Grid Insights are authenticated, account-scoped and return real views/likes/reposts", async () => {
   const calls=[];

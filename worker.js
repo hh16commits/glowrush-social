@@ -1,7 +1,6 @@
 import { isSupportedVideoHeader } from "./video-validation.js";
 import { normalizeMetaGraphError, formatMetaGraphError } from "./meta-api-error.js";
 import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId, isValidInstagramMediaId } from "./publishing-engine.js";
-import { isSupportedInstagramMediaType, normalizeInstagramDeleteError } from "./instagram-media-capability.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
 import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct, summarizeCampaignPerformance } from "./growth-workspace.js";
@@ -1898,48 +1897,12 @@ async function integrationStatus(env){
       note:channel.platform==="instagram"?"Публикация фото и Reels включена.":channel.platform==="facebook"?"Подключение есть в схеме, но публикация в Facebook ещё не включена.":"Подключение есть в схеме, но публикация в Threads ещё не включена."
     }))});
 }
-async function deleteInstagramMedia(request,mediaId,env) {
-  const identity=adminContext(request);
-  if(!["owner","admin"].includes(identity.role))return json({ok:false,error:"forbidden",message:"Удаление опубликованных материалов доступно только владельцу и администраторам."},403);
-  if(!isValidInstagramMediaId(mediaId))return json({ok:false,error:"invalid_instagram_media_id"},400);
-  let input;try{input=await request.json()}catch{return json({ok:false,error:"invalid_json"},400)}
-  if(input?.confirmed!==true)return json({ok:false,error:"instagram_delete_confirmation_required",message:"Для удаления требуется явное подтверждение действия."},400);
-  if(!env.DB)return json({ok:false,error:"database_not_ready"},503);
-  const accountId=resolveInstagramAccountId(env);
-  if(!accountId)return json({ok:false,error:"instagram_account_not_configured"},503);
-  const token=env.META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN;
-  if(!token)return json({
+async function deleteInstagramMedia(_request,_mediaId,_env) {
+  return json({
     ok:false,
-    error:"instagram_delete_user_token_missing",
-    message:"Для удаления нужен отдельный Facebook User Access Token с instagram_basic и instagram_manage_contents. META_SYSTEM_USER_ACCESS_TOKEN предназначен для других серверных операций и не заменяет этот токен."
-  },503);
-  const channel=await env.DB.prepare(
-    "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
-  ).bind(accountId).first();
-  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected",message:"Подключённый Instagram-аккаунт не найден."},409);
-  let mediaEdge;
-  try{
-    mediaEdge=await graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type,timestamp,permalink&limit=100",token);
-  }catch(error){
-    const failure=normalizeInstagramDeleteError(error?.metaError||{});
-    return json({ok:false,error:failure.error,message:failure.message},failure.status);
-  }
-  const media=(Array.isArray(mediaEdge.data)?mediaEdge.data:[]).find(item=>String(item?.id||"")===mediaId);
-  if(!media)return json({ok:false,error:"instagram_media_not_owned_or_not_in_recent_grid",message:"Материал не найден среди последних публикаций подключённого Instagram-аккаунта. Удаление остановлено: проверьте аккаунт и обновите сетку."},404);
-  if(!isSupportedInstagramMediaType(media.media_type))return json({ok:false,error:"instagram_media_type_unsupported",message:"Этот тип материала нельзя удалить из текущей сетки. Для карусели выберите всю публикацию, а не отдельный элемент."},422);
-  let result;
-  try{result=await graphDelete("/"+encodeURIComponent(mediaId),token)}
-  catch(error){
-    const failure=normalizeInstagramDeleteError(error?.metaError||{});
-    return json({ok:false,error:failure.error,message:failure.message},failure.status);
-  }
-  if(result?.success!==true&&String(result?.deleted_id||"")!==mediaId)return json({ok:false,error:"instagram_delete_result_unconfirmed",message:"Meta вернула ответ без подтверждения удаления. Не повторяйте действие вслепую: обновите сетку и проверьте публикацию в Instagram."},502);
-  await recordActivity(env,{
-    actor:identity.name||identity.actor,action:"instagram.media.deleted",entityType:"instagram_media",entityId:mediaId,
-    summary:"Удалена опубликованная запись из Instagram",
-    metadata:{mediaType:media.media_type,productType:media.media_product_type||null,permalink:typeof media.permalink==="string"?media.permalink:null,source:"instagram_grid"}
-  });
-  return json({ok:true,deleted:true,mediaId,mediaType:media.media_type,message:"Публикация удалена из Instagram. Исходный файл в медиатеке GlowRush Social сохранён."});
+    error:"instagram_media_delete_api_unsupported",
+    message:"Meta не поддерживает удаление публикаций IG Media через Instagram Graph API. Откройте публикацию в Instagram и удалите её вручную. GlowRush Social ничего не изменил."
+  },501);
 }
 
 async function testTelegram(request,env){
@@ -3515,45 +3478,49 @@ export default {
           let deletion={
             tokenConfigured:Boolean(deleteToken),
             verified:false,
-            verificationMethod:"identity_only",
+            apiSupported:false,
+            verificationMethod:"user_identity_and_permissions_edge",
             error:deleteToken?null:"instagram_delete_user_token_missing",
             permissions:{instagram_basic:null,instagram_manage_contents:null},
-            linkedFacebookPage:null
+            linkedFacebookPage:null,
+            note:"Meta can confirm granted permission scopes, but the Instagram Graph API does not support deleting IG Media posts. Open the publication in Instagram to remove it manually."
           };
           if(deleteToken){
             try{
-              const [tokenIdentity,accountProfile,accountMedia]=await Promise.all([
-                graphGet("/me?fields=id,name",deleteToken),
-                graphGet("/"+encodeURIComponent(accountId)+"?fields=id,username",deleteToken),
-                graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id&limit=1",deleteToken)
-              ]);
-              const identity=tokenIdentity&&typeof tokenIdentity.id==="string"?tokenIdentity:null;
-              const profile=accountProfile&&String(accountProfile.id||"")===accountId?accountProfile:null;
-              const mediaReadable=Boolean(profile&&Array.isArray(accountMedia?.data));
-              const accountReadable=Boolean(identity?.id&&profile&&mediaReadable);
+              const tokenIdentity=await graphGet("/me?fields=id,name",deleteToken);
+              const userId=typeof tokenIdentity?.id==="string"?tokenIdentity.id:null;
+              if(!userId)throw new Error("instagram_token_identity_unavailable");
+              const permissionResult=await graphGet("/"+encodeURIComponent(userId)+"/permissions",deleteToken);
+              const granted=new Set((Array.isArray(permissionResult?.data)?permissionResult.data:[])
+                .filter(item=>item?.status==="granted")
+                .map(item=>String(item.permission||"")));
+              const instagramBasic=granted.has("instagram_basic");
+              const instagramManageContents=granted.has("instagram_manage_contents");
               deletion={
                 tokenConfigured:true,
-                verified:accountReadable,
-                verificationMethod:"user_identity_and_instagram_read",
+                verified:instagramBasic&&instagramManageContents,
+                apiSupported:false,
+                verificationMethod:"user_identity_and_permissions_edge",
                 permissions:{
-                  instagram_basic:accountReadable,
-                  instagram_manage_contents:null,
-                  note:"Read-only Instagram account and media access is verified. Meta does not provide a non-destructive check that proves instagram_manage_contents can delete media; that permission is validated only by an explicit DELETE request."
+                  instagram_basic:instagramBasic,
+                  instagram_manage_contents:instagramManageContents
                 },
-                tokenIdentity:identity?{id:identity.id,name:identity.name||null}:null,
-                instagramAccount:profile?{id:String(profile.id),username:profile.username||null}:null,
-                readableMediaCount:Array.isArray(accountMedia?.data)?accountMedia.data.length:0,
+                tokenIdentity:{id:userId,name:tokenIdentity.name||null},
+                grantedPermissions:[...granted].filter(scope=>scope==="instagram_basic"||scope==="instagram_manage_contents"),
                 linkedFacebookPage:null,
-                error:accountReadable?null:"instagram_delete_token_cannot_read_connected_account"
+                error:!instagramBasic?"instagram_basic_not_granted":
+                  !instagramManageContents?"instagram_manage_contents_not_granted":null,
+                note:"Meta permission grants were read from /{user-id}/permissions. These scopes are granted to the token, but Meta does not support deleting IG Media posts through the Instagram Graph API."
               };
             }catch(deleteError){
               deletion={
                 tokenConfigured:true,
                 verified:false,
-                verificationMethod:"user_identity_and_instagram_read",
-                permissions:{instagram_basic:false,instagram_manage_contents:null},
+                apiSupported:false,
+                verificationMethod:"user_identity_and_permissions_edge",
+                permissions:{instagram_basic:false,instagram_manage_contents:false},
                 linkedFacebookPage:null,
-                error:deleteError instanceof Error?deleteError.message:"Instagram delete-token read-only check failed",
+                error:deleteError instanceof Error?deleteError.message:"Instagram token permission verification failed",
                 ...(deleteError&&typeof deleteError==="object"&&deleteError.metaError?{metaError:deleteError.metaError}:{})
               };
             }
