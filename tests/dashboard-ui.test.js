@@ -126,7 +126,7 @@ test("PWA install prompt renders inside the header slot rather than obscuring pa
   assert.match(rootRoute, /aria-label/);
   new Script(serviceWorkerSource, { filename: "pwa:service-worker" });
   assert.match(serviceWorkerSource, /await cache\.put\(r,response\.clone\(\)\)/);
-  assert.match(serviceWorkerSource, /glowrush-social-shell-v4/);
+  assert.match(serviceWorkerSource, /glowrush-social-shell-v5/);
 });
 
 test("dashboard groups the workspace and exposes Instagram Trial Reels options", () => {
@@ -377,13 +377,14 @@ test("GlowRush Social premium design layer and separate Reels filters are presen
 });
 
 
-test("Trial Reel permalink import controls explain that only the local link is saved", () => {
-  assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelImportForm"'));
-  assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelLinks"'));
-  assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelImportSubmit"'));
-  assert.ok(DASHBOARD_HTML.includes("Вставьте прямые ссылки из Instagram"));
-  assert.ok(DASHBOARD_HTML.includes("оригиналы"));
-  assert.ok(DASHBOARD_HTML.includes("removeImportedTrialReel"));
-  assert.ok(DASHBOARD_HTML.includes("/admin/grid/trial-reels/import"));
-  assert.ok(DASHBOARD_HTML.includes("/admin/grid/trial-reels/"));
+test("Trial Reel Grid discovers real old trials automatically and offers original-media deletion", () => {
+  assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelSyncButton"'));
+  assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelSyncStatus"'));
+  assert.ok(script.includes('"/admin/grid/trial-reels/sync"'));
+  assert.ok(script.includes("Найти мои старые Trial Reels"));
+  assert.ok(script.includes("gridTrialScan=data.trialScan"));
+  assert.ok(script.includes("Удалить Trial Reel Instagram"));
+  assert.ok(script.includes("gridTrialReels=gridTrialReels.filter"));
+  assert.equal(DASHBOARD_HTML.includes('id="gridTrialReelImportForm"'),false);
+  assert.equal(script.includes("async function importInstagramTrialReels()"),false);
 });
