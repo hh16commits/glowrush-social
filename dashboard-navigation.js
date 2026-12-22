@@ -13,7 +13,7 @@ const NAV_ITEMS = {
 };
 
 const NAVIGATION_CSS = String.raw`
-.app{grid-template-columns:82px minmax(0,1fr);transition:grid-template-columns .22s ease}
+.app{grid-template-columns:76px minmax(0,1fr);transition:grid-template-columns .22s ease}
 .side{padding:20px 10px 16px;gap:16px;overflow-x:hidden}
 .brand{justify-content:center;min-height:45px;padding:0}
 .brand>div:last-child{display:none}
@@ -22,9 +22,10 @@ const NAVIGATION_CSS = String.raw`
 .nav{gap:5px}
 .navgroup{gap:5px;margin:0}
 .navgroup-label{display:none}
-.nav button{justify-content:center;gap:0;width:58px;height:52px;min-height:52px;padding:8px;border-radius:15px}
+.nav button{position:relative;justify-content:center;gap:0;width:54px;height:50px;min-height:50px;padding:8px;border-radius:14px;color:#b8aabd;transition:background .16s ease,color .16s ease,transform .16s ease}
 .nav button:hover{transform:none}
-.nav button.active{box-shadow:inset 0 -3px 0 #ed78ad,0 6px 18px rgba(12,7,15,.12)}
+.nav button:hover{background:rgba(234,118,174,.1);color:#a62d67}
+.nav button.active{background:rgba(221,75,139,.12);color:#a62d67;box-shadow:inset 3px 0 0 #d94387}
 .nav-icon{width:25px;height:25px;display:grid;place-items:center;flex:0 0 25px;color:currentColor}
 .nav-icon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .nav-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
@@ -44,7 +45,8 @@ const NAVIGATION_CSS = String.raw`
 .app.nav-expanded .navgroup{gap:3px;margin-bottom:14px}
 .app.nav-expanded .navgroup-label{display:block}
 .app.nav-expanded .nav button{justify-content:flex-start;gap:8px;width:100%;height:auto;min-height:41px;padding:9px 11px;border-radius:11px}
-.app.nav-expanded .nav button.active{box-shadow:inset 3px 0 0 #ed78ad,0 6px 18px rgba(12,7,15,.12)}
+.app.nav-expanded .nav button:hover{background:rgba(234,118,174,.1);color:#a62d67}
+.app.nav-expanded .nav button.active{background:rgba(221,75,139,.12);color:#a62d67;box-shadow:inset 3px 0 0 #d94387}
 .app.nav-expanded .nav-label{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal}
 .app.nav-expanded .keycard{width:auto;margin-top:auto;padding:13px}
 .app.nav-expanded .keycard>b,.app.nav-expanded .keycard>small,.app.nav-expanded .keyrow,.app.nav-expanded .connect{display:block}
@@ -53,6 +55,42 @@ const NAVIGATION_CSS = String.raw`
 .app.nav-expanded .online i{width:7px;height:7px;margin-right:6px;box-shadow:none}
 .app.nav-expanded .sidefoot{display:block}
 html[data-theme="dark"] .nav-collapse-toggle{border-color:#514054;background:#2d2432;color:#f4eaf3}
+html[data-theme="dark"] .nav button:hover,html[data-theme="dark"] .nav button.active,html[data-theme="dark"] .app.nav-expanded .nav button:hover,html[data-theme="dark"] .app.nav-expanded .nav button.active{color:#ffd6e9}
+/* Final layout and component polish. These rules intentionally follow the legacy page styles. */
+.main{min-width:0;max-width:1680px;width:100%;margin:0 auto;padding-left:clamp(20px,3.2vw,48px);padding-right:clamp(20px,3.2vw,48px)}
+.top{min-height:54px;flex-wrap:wrap;margin-bottom:24px;padding:0 0 13px;border-bottom:1px solid rgba(128,103,128,.14)}
+.crumb{letter-spacing:.055em;text-transform:uppercase}
+.head{margin-bottom:24px}
+.head p{max-width:760px}
+.grid-preview-card{border-radius:20px}
+.grid-preview-toolbar{padding:15px 18px;gap:12px}
+.grid-preview-modes{max-width:100%;overflow-x:auto;scrollbar-width:thin}
+.grid-preview-modes button{min-height:38px}
+.grid-media-filter-bar{padding:15px 18px;gap:12px}
+.grid-media-filters button{min-height:38px;font-size:10px}
+.trial-reel-discovery{margin:0;padding:17px 18px;gap:12px;background:linear-gradient(110deg,#fffafd,#fff);border-bottom:1px solid #f1e8f0}
+.trial-reel-discovery .trial-reel-import-copy b{font-size:13px}
+.trial-reel-discovery .trial-reel-import-copy span{max-width:820px;font-size:11px}
+.trial-reel-discovery .trial-reel-import-actions{align-items:center;gap:12px}
+#gridTrialReelSyncButton{min-height:42px}
+.grid-preview-summary{padding:14px 18px}
+.grid-preview-message{padding:8px 18px 14px}
+.instagram-grid{gap:5px;padding:8px}
+.instagram-grid-card{border-radius:9px}
+.instagram-grid-empty{min-height:150px;padding:24px;color:#776b7a}
+.nav-collapse-toggle{transition:background .16s ease,border-color .16s ease,transform .16s ease}
+.nav-collapse-toggle:hover{background:rgba(234,118,174,.14);border-color:#bd789c}
+.nav button:focus-visible,.nav-collapse-toggle:focus-visible,.grid-preview-modes button:focus-visible,.grid-media-filters button:focus-visible,#gridTrialReelSyncButton:focus-visible{outline:3px solid #e98ab6;outline-offset:2px}
+html[data-theme="dark"] .trial-reel-discovery{background:linear-gradient(110deg,#251d2a,#211a26);border-color:#3d3043}
+html[data-theme="dark"] .trial-reel-discovery .trial-reel-import-copy b{color:#f5e9f3}
+html[data-theme="dark"] .trial-reel-discovery .trial-reel-import-copy span{color:#c3b4c5}
+html[data-theme="dark"] .instagram-grid-empty{color:#d0c1d1}
+@media(max-width:1000px){
+ .app{grid-template-columns:76px minmax(0,1fr)}
+ .app.nav-expanded{grid-template-columns:220px minmax(0,1fr)}
+ .app.nav-expanded .side{padding-left:14px;padding-right:14px}
+ .main{padding-left:22px;padding-right:22px}
+}
 @media(max-width:760px){
  .app,.app.nav-expanded{display:block}
  .side,.app.nav-expanded .side{width:100%;height:auto;min-height:0;padding:9px 12px;gap:8px;position:sticky;top:0;overflow:visible}
@@ -70,8 +108,18 @@ html[data-theme="dark"] .nav-collapse-toggle{border-color:#514054;background:#2d
  .nav-label,.app.nav-expanded .nav-label{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:nowrap;font-size:11px}
  .keycard,.app.nav-expanded .keycard{display:none}
  .sidefoot,.app.nav-expanded .sidefoot{display:none}
- .main{padding-top:17px}
+ .main{max-width:none;padding:16px 14px 34px}
+ .top{align-items:flex-start;gap:9px;margin-bottom:19px;padding-bottom:10px}
+ .grid-preview-card{border-radius:16px}
+ .grid-preview-toolbar{padding:12px}
+ .grid-preview-modes button{min-height:36px;padding:8px 10px}
+ .trial-reel-discovery{padding:14px 12px}
+ .trial-reel-discovery .trial-reel-import-actions{align-items:stretch}
+ .instagram-grid{gap:3px;padding:4px}
+ .instagram-grid-card{border-radius:5px}
+ .instagram-grid-empty{min-height:132px;padding:18px}
 }
+@media(max-width:420px){.main{padding-left:10px;padding-right:10px}.top{gap:7px}.grid-preview-toolbar{padding:10px}.trial-reel-discovery{padding:12px 10px}.grid-media-filters button{font-size:9px}}
 `;
 
 function replaceNavigationItems(html) {
