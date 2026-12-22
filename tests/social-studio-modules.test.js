@@ -972,3 +972,21 @@ test("Content Ideas distinguishes catalog timeout, unavailable catalog and missi
   assert.equal(missing.status, 404);
   assert.equal(missing.body.error, "catalog_product_not_found");
 });
+
+test("Instagram Grid identifies scheduled local Reels as ordinary Reels and keeps Trial Reels separate", () => {
+  const script = dashboard().script;
+  const helper = [
+    functionSource(script, "function gridIsTrialReel(item)"),
+    functionSource(script, "function gridIsReel(item)")
+  ].join("\n");
+  const context = {};
+  new vm.Script(helper).runInNewContext(context);
+  const classify = item => vm.runInNewContext(
+    "({trial:gridIsTrialReel("+JSON.stringify(item)+"),regular:gridIsReel("+JSON.stringify(item)+" )})",
+    context
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(classify({post_type:"reel",status:"scheduled"}))),{trial:false,regular:true});
+  assert.deepEqual(JSON.parse(JSON.stringify(classify({mediaType:"VIDEO",productType:"REELS"}))),{trial:false,regular:true});
+  assert.deepEqual(JSON.parse(JSON.stringify(classify({postType:"reel",isTrialReel:true}))),{trial:true,regular:false});
+  assert.deepEqual(JSON.parse(JSON.stringify(classify({mediaType:"IMAGE",productType:"FEED"}))),{trial:false,regular:false});
+});
