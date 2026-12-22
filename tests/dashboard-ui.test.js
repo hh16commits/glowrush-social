@@ -357,3 +357,4 @@ test("Growth catalog search ignores stale responses and invalidates selection as
   assert.ok(DASHBOARD_HTML.includes('$("growthIdeaLanguage").addEventListener("change"'));
   assert.ok(DASHBOARD_HTML.includes('if(requestId===growthCatalogSearchRequestId&&q===input.value.trim()&&locale===$("growthIdeaLanguage").value)growthEmpty(host,error.message);'));
 });
+\ntest("Instagram Analytics ignores stale range responses and keeps the active refresh state", () => {\n  assert.ok(DASHBOARD_HTML.includes("analyticsRequestId=0"));\n  assert.ok(DASHBOARD_HTML.includes("const requestId=++analyticsRequestId,requestedDays=analyticsDays"));\n  assert.ok(DASHBOARD_HTML.includes("if(requestId!==analyticsRequestId||requestedDays!==analyticsDays)return;"));\n  assert.ok(DASHBOARD_HTML.includes("if(requestId===analyticsRequestId)$(\"refreshAnalytics\").disabled=false;"));\n});\n
