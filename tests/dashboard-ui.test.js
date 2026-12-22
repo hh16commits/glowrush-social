@@ -126,7 +126,7 @@ test("PWA install prompt renders inside the header slot rather than obscuring pa
   assert.match(rootRoute, /aria-label/);
   new Script(serviceWorkerSource, { filename: "pwa:service-worker" });
   assert.match(serviceWorkerSource, /await cache\.put\(r,response\.clone\(\)\)/);
-  assert.match(serviceWorkerSource, /glowrush-social-shell-v3/);
+  assert.match(serviceWorkerSource, /glowrush-social-shell-v4/);
 });
 
 test("dashboard groups the workspace and exposes Instagram Trial Reels options", () => {
