@@ -141,7 +141,7 @@ test("admin health verifies the Facebook User Token identity without calling uns
     assert.equal(body.instagram.publishing.endpointAccessible,true);
     assert.equal(body.instagram.deletion.verified,true);
     assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,null);
-    assert.equal(body.instagram.deletion.verificationMethod,"identity_only");
+    assert.equal(body.instagram.deletion.verificationMethod,"user_identity_and_instagram_read");
     assert.equal(body.instagram.deletion.tokenIdentity.id,"61586998025480");
     assert.equal(body.instagram.tokenDiagnostics.systemUser.verified,true);
     assert.equal(body.instagram.tokenDiagnostics.systemUser.id,"61586998025480");
@@ -150,6 +150,10 @@ test("admin health verifies the Facebook User Token identity without calling uns
     assert.equal(JSON.stringify(body).includes(DELETE_TOKEN),false);
     assert.ok(calls.some(call=>call.path==="/v27.0/me"&&call.token===DELETE_TOKEN));
     assert.equal(calls.some(call=>call.path==="/v27.0/me/accounts"),false);
+    assert.ok(calls.some(call=>call.path===`/v27.0/${ACCOUNT_ID}?fields=id,username`&&call.token===DELETE_TOKEN));
+    assert.ok(calls.some(call=>call.path===`/v27.0/${ACCOUNT_ID}/media?fields=id&limit=1`&&call.token===DELETE_TOKEN));
+    assert.equal(body.instagram.deletion.permissions.instagram_basic,true);
+    assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,null);
   }finally{
     globalThis.fetch=previousFetch;
   }

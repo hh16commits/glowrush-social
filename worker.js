@@ -3522,29 +3522,38 @@ export default {
           };
           if(deleteToken){
             try{
-              const tokenIdentity=await graphGet("/me?fields=id,name",deleteToken);
+              const [tokenIdentity,accountProfile,accountMedia]=await Promise.all([
+                graphGet("/me?fields=id,name",deleteToken),
+                graphGet("/"+encodeURIComponent(accountId)+"?fields=id,username",deleteToken),
+                graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id&limit=1",deleteToken)
+              ]);
               const identity=tokenIdentity&&typeof tokenIdentity.id==="string"?tokenIdentity:null;
+              const profile=accountProfile&&String(accountProfile.id||"")===accountId?accountProfile:null;
+              const mediaReadable=Boolean(profile&&Array.isArray(accountMedia?.data));
+              const accountReadable=Boolean(identity?.id&&profile&&mediaReadable);
               deletion={
                 tokenConfigured:true,
-                verified:Boolean(identity?.id),
-                verificationMethod:"identity_only",
+                verified:accountReadable,
+                verificationMethod:"user_identity_and_instagram_read",
                 permissions:{
-                  instagram_basic:null,
+                  instagram_basic:accountReadable,
                   instagram_manage_contents:null,
-                  note:"Meta does not expose a reliable non-destructive permission preflight for this token context. The delete endpoint validates permissions when an owner/admin explicitly requests deletion."
+                  note:"Read-only Instagram account and media access is verified. Meta does not provide a non-destructive check that proves instagram_manage_contents can delete media; that permission is validated only by an explicit DELETE request."
                 },
                 tokenIdentity:identity?{id:identity.id,name:identity.name||null}:null,
+                instagramAccount:profile?{id:String(profile.id),username:profile.username||null}:null,
+                readableMediaCount:Array.isArray(accountMedia?.data)?accountMedia.data.length:0,
                 linkedFacebookPage:null,
-                error:identity?.id?null:"instagram_delete_user_token_identity_unavailable"
+                error:accountReadable?null:"instagram_delete_token_cannot_read_connected_account"
               };
             }catch(deleteError){
               deletion={
                 tokenConfigured:true,
                 verified:false,
-                verificationMethod:"identity_only",
-                permissions:{instagram_basic:null,instagram_manage_contents:null},
+                verificationMethod:"user_identity_and_instagram_read",
+                permissions:{instagram_basic:false,instagram_manage_contents:null},
                 linkedFacebookPage:null,
-                error:deleteError instanceof Error?deleteError.message:"Instagram delete-token identity check failed",
+                error:deleteError instanceof Error?deleteError.message:"Instagram delete-token read-only check failed",
                 ...(deleteError&&typeof deleteError==="object"&&deleteError.metaError?{metaError:deleteError.metaError}:{})
               };
             }
