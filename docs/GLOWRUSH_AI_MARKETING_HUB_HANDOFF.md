@@ -619,3 +619,30 @@ Meta added the Instagram media deletion operation on 2025-12-03: `DELETE /{ig_me
 - Cloudflare confirms #65 at 100% traffic and CI #958 green. The connected browser session is not available for automated authenticated acceptance, and public workers.dev HTTP smoke was inaccessible from the tool environment.
 - Owner/admin manual acceptance: open the Production dashboard, press `Ctrl+F5`, authenticate as usual, then Growth Hub → Integrations and platforms → **Проверить Instagram Grid**.
 - The expanded result now distinguishes System User principal, token scopes, Page access/link, D1 channel, Instagram `/media` and publishing endpoint. If Meta still reports code 200 / subcode 5258005, the site will show Meta's exact user-facing error fields and fbtrace ID where supplied. This remains a Meta-side access restriction; do not rotate the token blindly.
+
+---
+
+## 22. Main-first continuation policy — owner decision, 2026-12-22
+
+This section supersedes earlier workflow instructions in this file that require feature branches, documentation branches or pull requests for routine work.
+
+### Current repository checkpoint
+- Latest verified `main` before this addendum: `4d3fdb46c247795b46cf53a27e0e8b0d8e0bc7a6f71f878689983b61dfac516a`.
+- The next documentation update records the owner's explicit decision to work directly on `main`.
+- More than 50 branch names were visible in the GitHub branch inventory. They have **not** been deleted: branch-head SHAs and unique commits must be inspected before any cleanup.
+- Latest CI verified during this continuation: run #959, successful for `npm run check` and `npm test`.
+- Last recorded Production deployment remains Worker #65 from application commit `f60bda37945d908e12715608d625e20aad496308215f3e16d650865924d176f8`, 100% traffic as recorded on 2026-12-15. This is not a fresh live deployment check.
+- No Production deployment, migration, secret operation, D1/R2 write or Instagram publication is authorized by this workflow decision.
+
+### Required working method
+1. Read the latest `main` before every task; never assume a local or earlier snapshot is current.
+2. Make one small, coherent change directly on `main`. Do not create another branch, PR or Preview for routine development.
+3. Run `npm run check` and `npm test`; inspect the exact push CI result before proceeding.
+4. If a check fails, fix the root cause in a follow-up commit on `main`; do not mask, skip or weaken the test.
+5. Keep application changes separate from deployment operations. A main push is not approval to deploy Production.
+6. Keep Staging resources isolated. Never reuse Production secrets, account tokens or customer data in Staging.
+7. Do not delete old branches until each head is compared against current `main`; preserve any unique work before cleanup. No force-push or history rewrite.
+
+### Product execution priority
+Continue the existing GlowRush AI Marketing Hub plan; do not restart discovery or create a parallel application. Preserve the confirmed sales-first goal, read-only shop integration, PII minimization and human approval boundaries. First complete a fresh source/test audit, then select the highest-impact verified defect or incomplete user workflow and implement it directly on `main`.
+
