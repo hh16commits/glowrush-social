@@ -67,5 +67,6 @@ test("delete-token diagnostics avoid unsupported Meta permissions edge", async (
   const source = await readFile(new URL("../worker.js", import.meta.url), "utf8");
   assert.match(source, /graphGet\("\/me\?fields=id,name",deleteToken\)/);
   assert.doesNotMatch(source, /graphGet\("\/me\/permissions",deleteToken\)/);
-  assert.match(source, /verificationMethod:"user_identity_and_linked_page"/);
+  assert.doesNotMatch(source, /graphGet\("\/me\/accounts\?fields=/);
+  assert.match(source, /verificationMethod:"identity_only"/);
 });
