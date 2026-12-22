@@ -4,6 +4,8 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-07",
   "compatibility_flags": ["nodejs_compat"],
+  "preview_urls": false,
+  "vars": { "INSTAGRAM_ACCOUNT_ID": "17841473206961066" },
   "ai": { "binding": "AI" },
   "observability": { "enabled": true, "redact_query_string": true },
   "triggers": { "crons": ["* * * * *"] },
