@@ -4,8 +4,8 @@ Cloudflare Worker powering the GlowRush Instagram publishing studio and PWA.
 
 ## Current release status — repository evidence checked 2026-12-22 (UTC+5)
 
-- **Latest `main` commit:** `4d3fdb46c247795b46cf53a27e0e8b0d8e0bc7a6f71f878689983b61dfac516a` (documentation-only update). Latest application-code commit in its parent history: `f60bda37945d908e12715608d625e20aad496308215f3e16d650865924d176f8`.
-- **Latest verified main CI:** run [#959](https://github.com/hh16commits/glowrush-social/actions/runs/49541933618) completed successfully. Both `npm run check` and `npm test` passed.
+- **Latest `main` commit:** `bbd444eb43a1e605ae7286eba494c426ac8531f9dbf5dc18e7931f953e44fd4b` (documentation-only update). Latest application-code commit in its parent history: `f60bda37945d908e12715608d625e20aad496308215f3e16d650865924d176f8`.
+- **Latest verified main CI:** run [#961](https://github.com/hh16commits/glowrush-social/actions/runs/51031577874) completed successfully. Both `npm run check` and `npm test` passed.
 - **Production — last recorded deployment:** Worker `glowrush-social`, version **#65**, 100% traffic, from application commit `f60bda37945d908e12715608d625e20aad496308215f3e16d650865924d176f8` (recorded 2026-12-15). This is a recorded state, not a fresh live verification on 2026-12-22.
 - **Meta / Instagram acceptance:** the latest recorded authenticated diagnostic implementation checks the actual System User principal, granted scopes, verified Facebook Page and linked Instagram account. The documented owner-side acceptance is still required; do not rotate tokens or change account IDs by guesswork.
 - **Staging:** its current live version, credentials and authenticated acceptance have not been freshly verified in this repository pass. Do not treat older version numbers elsewhere in this README as current.
