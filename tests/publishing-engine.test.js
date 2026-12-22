@@ -217,7 +217,7 @@ test("scheduled publishing skips ambiguous outcomes and processes at most one du
 
 
 test("default Instagram account ID matches the verified Glowrush.uz Business account", () => {
-  assert.equal(resolveInstagramAccountId({}), "17841450680467365");
+  assert.equal(resolveInstagramAccountId({}), "17841473206961066");
   assert.equal(resolveInstagramAccountId({DEPLOYMENT_ENV:"staging"}), null);
   assert.equal(resolveInstagramAccountId({INSTAGRAM_ACCOUNT_ID:"17841499999999999"}), "17841499999999999");
 });
