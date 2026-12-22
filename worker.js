@@ -1615,7 +1615,19 @@ async function generateContentIdeas(request,env){
   if(!input||typeof input!=="object"||Array.isArray(input))return json({ok:false,error:"invalid_ai_input"},400);
   const language=["ru","uz","en"].includes(input.language)?input.language:"ru";
   let product=null;
-  if(input.productId){product=await getGlowRushProduct(input.productId,language);if(!product)return json({ok:false,error:"catalog_product_not_found"},404);}
+  if(input.productId){
+    try{
+      product=await getGlowRushProduct(input.productId,language,request.signal);
+    }catch(error){
+      const timedOut=error?.name==="TimeoutError";
+      return json({
+        ok:false,
+        error:timedOut?"catalog_timeout":"catalog_unavailable",
+        message:timedOut?"Каталог GlowRush отвечает слишком долго. Попробуйте позже.":"Не удалось получить товар из каталога GlowRush. Попробуйте позже."
+      },timedOut?504:502);
+    }
+    if(!product)return json({ok:false,error:"catalog_product_not_found"},404);
+  }
   const productName=String(product?(product.brand?product.brand+" "+product.name:product.name):(input.productName||"")).trim().slice(0,160);
   const productFacts=String(product?.shortDescription||input.productFacts||"").trim().slice(0,1000);
   const audience=String(input.audience||"").trim().slice(0,200);

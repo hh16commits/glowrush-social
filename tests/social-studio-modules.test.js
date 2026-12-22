@@ -932,3 +932,34 @@ test("AI Caption distinguishes catalog timeout from a genuinely missing product"
   assert.equal(response.status, 504);
   assert.equal(response.body.error, "catalog_timeout");
 });
+
+
+test("Content Ideas distinguishes catalog timeout, unavailable catalog and missing products", async () => {
+  const fn = functionSource(worker, "async function generateContentIdeas");
+  const signal = new AbortController().signal;
+  const timeout = new Error("upstream timeout");
+  timeout.name = "TimeoutError";
+  let received = null;
+  const context = {
+    readAiJson: async () => ({ ok: true, value: { productId: "serum-1", language: "uz" } }),
+    getGlowRushProduct: async (...args) => { received = args; throw timeout; },
+    json: (body, status = 200) => ({ body, status })
+  };
+  new vm.Script(fn).runInNewContext(context);
+  const timedOut = await context.generateContentIdeas({ signal }, {});
+  assert.equal(timedOut.status, 504);
+  assert.equal(timedOut.body.error, "catalog_timeout");
+  assert.equal(received[0], "serum-1");
+  assert.equal(received[1], "uz");
+  assert.equal(received[2], signal);
+
+  context.getGlowRushProduct = async () => { throw new Error("catalog unavailable"); };
+  const unavailable = await context.generateContentIdeas({ signal }, {});
+  assert.equal(unavailable.status, 502);
+  assert.equal(unavailable.body.error, "catalog_unavailable");
+
+  context.getGlowRushProduct = async () => null;
+  const missing = await context.generateContentIdeas({ signal }, {});
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.error, "catalog_product_not_found");
+});
