@@ -153,7 +153,7 @@ test("admin health verifies the Facebook User Token identity without calling uns
     assert.equal(JSON.stringify(body).includes(DELETE_TOKEN),false);
     assert.ok(calls.some(call=>call.path==="/v27.0/me"&&call.token===DELETE_TOKEN));
     assert.equal(calls.some(call=>call.path==="/v27.0/me/accounts"),false);
-    assert.ok(calls.some(call=>call.path===`/v27.0/${ACCOUNT_ID}/media?fields=id&limit=1`&&call.token===DELETE_TOKEN));
+    assert.ok(calls.some(call=>call.path===`/v27.0/${ACCOUNT_ID}/media`&&call.token===DELETE_TOKEN));
     assert.equal(body.instagram.deletion.permissions.instagram_basic,true);
     assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,null);
   }finally{
