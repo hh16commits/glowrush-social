@@ -324,7 +324,7 @@ test("Instagram Grid scheduled-only mode excludes drafts/current posts and suppo
     "scheduled-late · image", "scheduled-soon · image"
   ]);
   assert.equal(elements.get("gridPreviewTitle").textContent, "Только запланированное");
-  assert.equal(elements.get("gridPreviewCount").textContent, "2 материалов");
+  assert.equal(elements.get("gridPreviewCount").textContent, "2 · Все материалы");
   assert.equal(elements.get("gridDraftToggleWrap").style.display, "none");
   assert.equal(elements.get("gridOrderHint").hidden, false);
 
