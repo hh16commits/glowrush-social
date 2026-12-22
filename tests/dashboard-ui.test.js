@@ -348,4 +348,12 @@ test("shared dialog renders delete previews as safe DOM text and multiline descr
   assert.ok(DASHBOARD_HTML.includes("white-space:pre-line"));
   assert.ok(script.includes('preview,fields:[],submitLabel:preview?"Удалить публикацию":"Подтвердить"'));
 });
-\ntest("Growth catalog search ignores stale responses and invalidates selection as soon as inputs change", () => {\n  assert.match(script,/let growthCatalogSearchRequestId=0/);\n  assert.match(script,/const requestId=\\+\\+growthCatalogSearchRequestId/);\n  assert.match(script,/requestId!==growthCatalogSearchRequestId\\|\\|q!==input\\.value\\.trim\\(\\)\\|\\|locale!==\\$\\("growthIdeaLanguage"\\)\\.value/);\n  assert.match(script,/growthCatalogSearchRequestId\\+\\+;growthSelectedProduct=null/);\n  assert.ok(script.includes('$("growthIdeaLanguage").addEventListener("change"'));\n  assert.match(script,/requestId===growthCatalogSearchRequestId&&q===input\\.value\\.trim\\(\\)&&locale===\\$\\("growthIdeaLanguage"\\)\\.value/);\n});\n
+
+test("Growth catalog search ignores stale responses and invalidates selection as soon as inputs change", () => {
+  assert.match(script,/let growthCatalogSearchRequestId=0/);
+  assert.match(script,/const requestId=\\+\\+growthCatalogSearchRequestId/);
+  assert.match(script,/requestId!==growthCatalogSearchRequestId\\|\\|q!==input\\.value\\.trim\\(\\)\\|\\|locale!==\\$\\("growthIdeaLanguage"\\)\\.value/);
+  assert.match(script,/growthCatalogSearchRequestId\\+\\+;growthSelectedProduct=null/);
+  assert.ok(script.includes('$("growthIdeaLanguage").addEventListener("change"'));
+  assert.match(script,/requestId===growthCatalogSearchRequestId&&q===input\\.value\\.trim\\(\\)&&locale===\\$\\("growthIdeaLanguage"\\)\\.value/);
+});
