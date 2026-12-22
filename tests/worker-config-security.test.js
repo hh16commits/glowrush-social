@@ -12,6 +12,7 @@ test("production and staging redact query parameters from Worker observability",
 
 test("production config keeps Preview URLs disabled and stores credentials outside vars", () => {
   assert.equal(production.preview_urls, false);
+  assert.equal(staging.preview_urls, false);
   for (const config of [production, staging]) {
     const vars = JSON.stringify(config.vars || {});
     assert.doesNotMatch(vars, /(?:FETCHLAYER_API_KEY|SOCIAL_ADMIN_API_KEY|META_\w*TOKEN|access_token)/i);
