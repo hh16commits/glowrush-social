@@ -63,6 +63,13 @@ test("mobile navigation is an accessible dismissible drawer with keyboard focus 
   assert.ok(DASHBOARD_HTML.includes("translateX(-105%)"));
 });
 
+test("Growth Hub stacks cards on compact screens and hides raw Meta delete diagnostics", () => {
+  assert.match(DASHBOARD_HTML, /@media\(max-width:1100px\)\{[\s\S]*?\.growth-grid\{grid-template-columns:minmax\(0,1fr\)\}/);
+  assert.ok(DASHBOARD_HTML.includes("Токен для удаления недействителен или истёк."));
+  assert.ok(DASHBOARD_HTML.includes("Код Meta "+"'+errorCode"));
+  assert.equal(DASHBOARD_HTML.includes("'. Код: '+String(code)"), false);
+});
+
 test("dashboard IDs are unique and blocking native dialogs are absent", () => {
   const ids = Array.from(DASHBOARD_HTML.matchAll(/id="([^"]+)"/g), match => match[1]);
   assert.deepEqual(ids.filter((id, index) => ids.indexOf(id) !== index), []);

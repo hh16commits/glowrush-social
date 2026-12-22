@@ -65,6 +65,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .head h1{font-size:clamp(28px,2.2vw,36px);line-height:1.15;letter-spacing:-.035em}
 .head p{max-width:780px;color:var(--ui-muted);font-size:14px;line-height:1.6}
 .card,.historycard,.calendar-card,.analytics-panel,.media-library-card,.grid-preview-card,.caption-ai-card,.planner-card,.growth-card,.activity-card{border-color:var(--ui-line);border-radius:var(--ui-radius);box-shadow:var(--ui-shadow)}
+.growth-grid{width:100%;min-width:0}
+.growth-card,.growth-card-body,.growth-grid-readiness{min-width:0;overflow-wrap:anywhere}
 .cardhead,.historyhead,.calendar-toolbar,.analytics-panel-head,.grid-preview-toolbar,.planner-card-head,.growth-card-head,.activity-toolbar{padding:16px 18px;border-color:var(--ui-line);background:var(--ui-surface)}
 .cardhead b,.historyhead b,.analytics-panel-head b,.planner-card-head b,.growth-card-head b,.activity-toolbar b{font-size:15px;letter-spacing:-.01em}
 .sub,.hint,.cardhead .sub,.historyhead .sub{color:var(--ui-muted);font-size:12px;line-height:1.5}
@@ -151,6 +153,7 @@ html[data-theme="dark"] .instagram-grid-empty{background:#241d29;border-color:#5
   .app.nav-expanded .side{padding-left:13px;padding-right:13px}
   .main{padding-left:22px;padding-right:22px}
   .stats{gap:10px}
+  .growth-grid{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:1100px){
   .app,.app.nav-expanded{display:block;min-height:100vh;min-height:100dvh}

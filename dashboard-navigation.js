@@ -51,8 +51,26 @@ function removeLegacyMobileShellOverrides(html) {
   return html;
 }
 
+function sanitizeInstagramDeleteDiagnostics(html) {
+  const unsafe = `const code=deletion?.error||data?.instagram?.error||data?.error||'verification_failed';
+      status.dataset.state='error';
+      status.textContent='Meta не подтвердила права на удаление'+(missing.length?': '+missing.join(', '):'')+'. Код: '+String(code);`;
+  const safe = `const detail=deletion?.metaError||deletion?.error||data?.instagram?.error||data?.error||null;
+      const detailText=typeof detail==='string'?detail:'';
+      const errorCode=Number(detail?.code)||Number(detailText.match(/(?:code|код)\\s*[:#]?\\s*(\\d+)/i)?.[1])||null;
+      const errorSubcode=Number(detail?.error_subcode??detail?.subcode)||Number(detailText.match(/subcode\\s*[:#]?\\s*(\\d+)/i)?.[1])||null;
+      let explanation='Meta не подтвердила права на удаление. Проверьте отдельный Facebook User Access Token и повторите проверку.';
+      if(errorCode===190)explanation='Токен для удаления недействителен или истёк. Обновите отдельный Facebook User Access Token в настройках Cloudflare и повторите проверку.';
+      else if(errorCode===10||errorCode===200)explanation='Токену не хватает разрешений Meta для удаления. Нужны instagram_basic и instagram_manage_contents.';
+      else if(missing.length)explanation='Meta не подтвердила разрешения: '+missing.join(', ')+'. Проверьте отдельный Facebook User Access Token.';
+      const diagnostic=errorCode?' Код Meta '+errorCode+(errorSubcode?' / '+errorSubcode:'')+'.':'';
+      status.dataset.state='error';
+      status.textContent=explanation+diagnostic;`;
+  return html.replace(unsafe, safe);
+}
+
 export function enhanceDashboardNavigation(html) {
-  const withIcons = replaceNavigationItems(removeLegacyMobileShellOverrides(html));
+  const withIcons = replaceNavigationItems(sanitizeInstagramDeleteDiagnostics(removeLegacyMobileShellOverrides(html)));
   const withSidebarId = withIcons.replace('<aside class="side">', '<aside class="side" id="sideNavPanel">');
   const withToggle = withSidebarId.replace('<div class="navtitle">РАБОЧЕЕ ПРОСТРАНСТВО</div>',
     '<button class="nav-collapse-toggle" id="navCollapseToggle" type="button" aria-label="Свернуть навигацию" aria-controls="sideNavPanel" aria-expanded="true" title="Свернуть навигацию"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button><div class="navtitle">РАБОЧЕЕ ПРОСТРАНСТВО</div>');
