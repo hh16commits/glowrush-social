@@ -375,3 +375,15 @@ test("GlowRush Social premium design layer and separate Reels filters are presen
   assert.ok(DASHBOARD_HTML.includes("Обычные Reels"));
   assert.ok(DASHBOARD_HTML.includes("GlowRush Content Control") || DASHBOARD_HTML.includes("GLOWRUSH CONTENT CONTROL"));
 });
+
+
+test("Trial Reel permalink import controls explain that only the local link is saved", () => {
+  assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelImportForm"'));
+  assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelLinks"'));
+  assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelImportSubmit"'));
+  assert.ok(DASHBOARD_HTML.includes("Вставьте прямые ссылки из Instagram"));
+  assert.ok(DASHBOARD_HTML.includes("Оригиналы"));
+  assert.ok(DASHBOARD_HTML.includes("removeImportedTrialReel"));
+  assert.ok(DASHBOARD_HTML.includes("/admin/grid/trial-reels/import"));
+  assert.ok(DASHBOARD_HTML.includes("/admin/grid/trial-reels/"));
+});

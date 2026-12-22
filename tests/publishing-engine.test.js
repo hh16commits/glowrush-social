@@ -10,7 +10,8 @@ import {
   expectedInstagramMediaType,
   normalizeCarouselContainerState,
   isValidInstagramMediaId,
-  resolveInstagramAccountId
+  resolveInstagramAccountId,
+  normalizeInstagramTrialReelPermalink
 } from "../publishing-engine.js";
 
 const id = n => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
@@ -220,4 +221,28 @@ test("default Instagram account ID matches the verified Glowrush.uz Business acc
   assert.equal(resolveInstagramAccountId({}), "17841473206961066");
   assert.equal(resolveInstagramAccountId({DEPLOYMENT_ENV:"staging"}), null);
   assert.equal(resolveInstagramAccountId({INSTAGRAM_ACCOUNT_ID:"17841499999999999"}), "17841499999999999");
+});
+
+
+test("Instagram Trial Reel permalink import accepts only direct secure reel URLs and strips tracking query strings", () => {
+  assert.deepEqual(
+    normalizeInstagramTrialReelPermalink("https://www.instagram.com/reel/AbC123_xYz/?igsh=tracking"),
+    {ok:true,shortcode:"AbC123_xYz",permalink:"https://www.instagram.com/reel/AbC123_xYz/"}
+  );
+  assert.deepEqual(
+    normalizeInstagramTrialReelPermalink("https://instagram.com/reel/AbC123_xYz/"),
+    {ok:true,shortcode:"AbC123_xYz",permalink:"https://www.instagram.com/reel/AbC123_xYz/"}
+  );
+  for(const invalid of [
+    "http://www.instagram.com/reel/AbC123_xYz/",
+    "https://evil.example/reel/AbC123_xYz/",
+    "https://www.instagram.com/p/AbC123_xYz/",
+    "https://www.instagram.com/reels/AbC123_xYz/",
+    "https://www.instagram.com.evil.example/reel/AbC123_xYz/",
+    "https://user:pass@www.instagram.com/reel/AbC123_xYz/",
+    "javascript:alert(1)",
+    "not a url"
+  ]){
+    assert.equal(normalizeInstagramTrialReelPermalink(invalid).ok,false,invalid);
+  }
 });
