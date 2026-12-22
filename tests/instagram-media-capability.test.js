@@ -103,6 +103,9 @@ test("admin health verifies the Facebook User Token identity without calling uns
     if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/content_publishing_limit"){
       return new Response(JSON.stringify({data:[]}),{status:200,headers:{"Content-Type":"application/json"}});
     }
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"&&url.searchParams.get("access_token")===DELETE_TOKEN){
+      return new Response(JSON.stringify({data:[{id:MEDIA_ID}]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
     if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"){
       assert.equal(url.searchParams.get("access_token"),TOKEN);
       if(url.searchParams.get("fields").includes("children{")){
@@ -188,22 +191,14 @@ test("admin health isolates an Instagram media-read denial from valid identity a
     if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/content_publishing_limit"){
       return new Response(JSON.stringify({data:[]}),{status:200,headers:{"Content-Type":"application/json"}});
     }
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"&&url.searchParams.get("access_token")===DELETE_TOKEN){
+      return new Response(JSON.stringify({data:[{id:MEDIA_ID}]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
     if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"){
       return new Response(JSON.stringify({error:{
         type:"GraphMethodException",code:100,error_subcode:33,
         message:"Unsupported get request. Object cannot be loaded due to missing permissions."
       }}),{status:400,headers:{"Content-Type":"application/json"}});
-    }
-    if(url.pathname==="/v27.0/me/permissions"){
-      return new Response(JSON.stringify({data:[
-        {permission:"instagram_basic",status:"granted"},
-        {permission:"instagram_manage_contents",status:"granted"}
-      ]}),{status:200,headers:{"Content-Type":"application/json"}});
-    }
-    if(url.pathname==="/v27.0/me/accounts"){
-      return new Response(JSON.stringify({data:[{
-        id:"1267430826461289",name:"Glowrush.uz",instagram_business_account:{id:ACCOUNT_ID}
-      }]}),{status:200,headers:{"Content-Type":"application/json"}});
     }
     throw new Error("Unexpected Graph API request "+url.pathname);
   };
@@ -222,10 +217,13 @@ test("admin health isolates an Instagram media-read denial from valid identity a
     assert.equal(body.instagram.gridRead.metaError.subcode,33);
     assert.equal(body.instagram.gridRead.attempts.full.subcode,33);
     assert.equal(body.instagram.gridRead.attempts.fallback.subcode,33);
-    assert.equal(body.instagram.deletion.verified,true,"delete-token readiness must remain a separate capability");
+    assert.equal(body.instagram.deletion.verified,true,"delete-token read access must remain a separate capability");
+    assert.equal(body.instagram.deletion.permissions.instagram_basic,true);
+    assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,null);
     const mediaCalls=calls.filter(call=>call.path==="/v27.0/"+ACCOUNT_ID+"/media");
     assert.equal(mediaCalls.length,2,"health must test the same primary and fallback media edges used by Grid");
-    assert.ok(mediaCalls.every(call=>call.token===TOKEN),"Grid-read diagnostics must use the system-user token");
+    assert.ok(mediaCalls.filter(call=>call.fields!=="id").every(call=>call.token===TOKEN),"Grid-read diagnostics must use the system-user token");
+    assert.ok(mediaCalls.some(call=>call.fields==="id"&&call.token===DELETE_TOKEN),"delete-token preflight must use read-only media access");
     assert.equal(JSON.stringify(body).includes(TOKEN),false);
     assert.equal(JSON.stringify(body).includes(DELETE_TOKEN),false);
   }finally{
