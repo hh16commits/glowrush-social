@@ -1686,7 +1686,7 @@ async function publishBrandProfile(request,env){
     const draft=await env.DB.prepare("SELECT id,version FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='draft' LIMIT 1").first();
     if(!draft)return json({ok:false,error:"brand_profile_draft_missing",message:"Сначала сохраните черновик профиля."},409);
     const results=await env.DB.batch([
-      env.DB.prepare("UPDATE social_ai_brand_profiles SET record_status='archived',updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE profile_key='glowrush' AND record_status='active'").bind(identity.name||identity.actor),
+      env.DB.prepare("UPDATE social_ai_brand_profiles SET record_status='archived',updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE profile_key='glowrush' AND record_status='active' AND EXISTS (SELECT 1 FROM social_ai_brand_profiles draft WHERE draft.id=? AND draft.profile_key='glowrush' AND draft.record_status='draft')").bind(identity.name||identity.actor,draft.id),
       env.DB.prepare("UPDATE social_ai_brand_profiles SET record_status='active',published_by=?,published_at=CURRENT_TIMESTAMP,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND record_status='draft'").bind(identity.name||identity.actor,identity.name||identity.actor,draft.id)
     ]);
     if(Number(results?.[1]?.meta?.changes||0)!==1)return json({ok:false,error:"brand_profile_publish_conflict"},409);

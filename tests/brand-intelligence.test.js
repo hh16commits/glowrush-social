@@ -363,3 +363,52 @@ test("Brand Intelligence migrations are additive and identical across Production
   assert.match(migration, /claim_policy IS NULL/);
 });
 
+
+
+test("repeated Brand Profile publish requests cannot archive the already-published active profile", () => {
+  const migration = readFileSync(new URL("../db/migrations/0013_brand_intelligence.sql", import.meta.url), "utf8");
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(migration);
+    const insert = db.prepare(
+      "INSERT INTO social_ai_brand_profiles(id,profile_key,version,revision,record_status,profile_json,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?)"
+    );
+    insert.run("profile-active-v1", "glowrush", 1, 1, "active", JSON.stringify(emptyBrandProfile()), "owner", "owner");
+    insert.run("profile-draft-v2", "glowrush", 2, 1, "draft", JSON.stringify(emptyBrandProfile()), "owner", "owner");
+
+    const archiveActiveOnlyWhenDraftStillExists = db.prepare(
+      "UPDATE social_ai_brand_profiles SET record_status='archived',updated_by=?,updated_at=CURRENT_TIMESTAMP " +
+      "WHERE profile_key='glowrush' AND record_status='active' " +
+      "AND EXISTS (SELECT 1 FROM social_ai_brand_profiles draft WHERE draft.id=? AND draft.profile_key='glowrush' AND draft.record_status='draft')"
+    );
+    const activateDraft = db.prepare(
+      "UPDATE social_ai_brand_profiles SET record_status='active',published_by=?,published_at=CURRENT_TIMESTAMP,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND record_status='draft'"
+    );
+    const publish = (draftId) => {
+      db.exec("BEGIN");
+      archiveActiveOnlyWhenDraftStillExists.run("owner", draftId);
+      const result = activateDraft.run("owner", "owner", draftId);
+      db.exec("COMMIT");
+      return Number(result.changes) === 1;
+    };
+
+    assert.equal(publish("profile-draft-v2"), true, "the first publish activates the draft");
+    assert.equal(publish("profile-draft-v2"), false, "a duplicate publish is a no-op conflict");
+    const active = db.prepare(
+      "SELECT id,version FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='active'"
+    ).all();
+    assert.deepEqual(active, [{ id: "profile-draft-v2", version: 2 }]);
+    assert.equal(db.prepare(
+      "SELECT COUNT(*) AS count FROM social_ai_brand_profiles WHERE profile_key='glowrush' AND record_status='active'"
+    ).get().count, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test("Brand Profile publish archive step is guarded by the still-draft version", () => {
+  assert.match(
+    worker,
+    /record_status='active' AND EXISTS \(SELECT 1 FROM social_ai_brand_profiles draft WHERE draft\.id=\? AND draft\.profile_key='glowrush' AND draft\.record_status='draft'\)/
+  );
+});
