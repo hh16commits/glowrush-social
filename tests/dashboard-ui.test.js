@@ -337,7 +337,8 @@ test("Instagram delete readiness is exposed as a read-only owner/admin check", (
   assert.ok(script.includes("api('/admin/health'"));
   assert.ok(script.includes('$("growthCheckDeleteAccess").hidden=!(owner||admin)'));
   assert.ok(script.includes("instagram_manage_contents"));
-  assert.ok(script.includes("Публикации не удалялись."));
+  assert.ok(script.includes("Meta подтвердила разрешения instagram_basic и instagram_manage_contents"));
+  assert.ok(script.includes("Удаление публикаций Instagram через GlowRush Social доступно"));
   assert.ok(workerSource.includes('url.pathname==="/admin/health"'));
 });
 

@@ -103,9 +103,6 @@ test("admin health verifies the Facebook User Token identity without calling uns
     if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/content_publishing_limit"){
       return new Response(JSON.stringify({data:[]}),{status:200,headers:{"Content-Type":"application/json"}});
     }
-    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"&&url.searchParams.get("access_token")===DELETE_TOKEN){
-      return new Response(JSON.stringify({data:[{id:MEDIA_ID}]}),{status:200,headers:{"Content-Type":"application/json"}});
-    }
     if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"){
       assert.equal(url.searchParams.get("access_token"),TOKEN);
       if(url.searchParams.get("fields").includes("children{")){
@@ -146,7 +143,6 @@ test("admin health verifies the Facebook User Token identity without calling uns
     assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,true);
     assert.equal(body.instagram.deletion.apiSupported,true);
     assert.equal(body.instagram.deletion.verificationMethod,"user_identity_and_permissions_edge");
-    assert.equal(body.instagram.deletion.verificationMethod,"user_identity_and_permissions_edge");
     assert.equal(body.instagram.deletion.tokenIdentity.id,"61586998025480");
     assert.equal(body.instagram.tokenDiagnostics.systemUser.verified,true);
     assert.equal(body.instagram.tokenDiagnostics.systemUser.id,"61586998025480");
@@ -156,7 +152,6 @@ test("admin health verifies the Facebook User Token identity without calling uns
     assert.ok(calls.some(call=>call.path==="/v27.0/me"&&call.token===DELETE_TOKEN));
     assert.equal(calls.some(call=>call.path==="/v27.0/me/accounts"),false);
     assert.ok(calls.some(call=>call.path==="/v27.0/61586998025480/permissions"&&call.token===DELETE_TOKEN));
-    assert.ok(calls.some(call=>call.path===`/v27.0/${ACCOUNT_ID}/media`&&call.token===DELETE_TOKEN));
     assert.equal(body.instagram.deletion.permissions.instagram_basic,true);
     assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,true);
     assert.equal(body.instagram.deletion.apiSupported,true);
@@ -194,8 +189,11 @@ test("admin health isolates an Instagram media-read denial from valid identity a
     if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/content_publishing_limit"){
       return new Response(JSON.stringify({data:[]}),{status:200,headers:{"Content-Type":"application/json"}});
     }
-    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"&&url.searchParams.get("access_token")===DELETE_TOKEN){
-      return new Response(JSON.stringify({data:[{id:MEDIA_ID}]}),{status:200,headers:{"Content-Type":"application/json"}});
+    if(url.pathname==="/v27.0/61586998025480/permissions"&&url.searchParams.get("access_token")===DELETE_TOKEN){
+      return new Response(JSON.stringify({data:[
+        {permission:"instagram_basic",status:"granted"},
+        {permission:"instagram_manage_contents",status:"granted"}
+      ]}),{status:200,headers:{"Content-Type":"application/json"}});
     }
     if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"){
       return new Response(JSON.stringify({error:{
@@ -220,9 +218,10 @@ test("admin health isolates an Instagram media-read denial from valid identity a
     assert.equal(body.instagram.gridRead.metaError.subcode,33);
     assert.equal(body.instagram.gridRead.attempts.full.subcode,33);
     assert.equal(body.instagram.gridRead.attempts.fallback.subcode,33);
-    assert.equal(body.instagram.deletion.verified,true,"delete-token read access must remain a separate capability");
+    assert.equal(body.instagram.deletion.verified,true,"granted deletion scopes remain separate from system-token Grid access");
     assert.equal(body.instagram.deletion.permissions.instagram_basic,true);
-    assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,null);
+    assert.equal(body.instagram.deletion.permissions.instagram_manage_contents,true);
+    assert.equal(body.instagram.deletion.apiSupported,true);
     const mediaCalls=calls.filter(call=>call.path==="/v27.0/"+ACCOUNT_ID+"/media");
     assert.equal(mediaCalls.filter(call=>call.token===TOKEN).length,2,"health must test the same primary and fallback media edges used by Grid");
     assert.ok(mediaCalls.filter(call=>call.fields!=="id").every(call=>call.token===TOKEN),"Grid-read diagnostics must use the system-user token");
