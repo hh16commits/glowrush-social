@@ -61,3 +61,11 @@ test("formats Meta errors with code and subcode for operators", () => {
   );
   assert.equal(formatMetaGraphError({}),"Meta Graph API request failed");
 });
+
+test("delete-token diagnostics avoid unsupported Meta permissions edge", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../worker.js", import.meta.url), "utf8");
+  assert.match(source, /graphGet\("\/me\?fields=id,name",deleteToken\)/);
+  assert.doesNotMatch(source, /graphGet\("\/me\/permissions",deleteToken\)/);
+  assert.match(source, /verificationMethod:"user_identity_and_linked_page"/);
+});

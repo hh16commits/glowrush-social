@@ -3521,29 +3521,29 @@ export default {
           };
           if(deleteToken){
             try{
-              const [permissionResult,pageResult]=await Promise.all([
-                graphGet("/me/permissions",deleteToken),
+              const [identityResult,pageResult]=await Promise.all([
+                graphGet("/me?fields=id,name",deleteToken),
                 graphGet("/me/accounts?fields=id,name,instagram_business_account,tasks",deleteToken)
               ]);
-              const granted=new Set((Array.isArray(permissionResult.data)?permissionResult.data:[])
-                .filter(item=>item?.status==="granted")
-                .map(item=>String(item.permission||"")));
+              const tokenIdentity=identityResult&&typeof identityResult.id==="string"?identityResult:null;
               const matchingPage=(Array.isArray(pageResult.data)?pageResult.data:[])
                 .find(page=>String(page?.instagram_business_account?.id||"")===accountId);
               deletion={
                 tokenConfigured:true,
-                verified:granted.has("instagram_basic")&&granted.has("instagram_manage_contents")&&Boolean(matchingPage),
+                verified:Boolean(tokenIdentity?.id&&matchingPage),
+                verificationMethod:"user_identity_and_linked_page",
                 permissions:{
-                  instagram_basic:granted.has("instagram_basic"),
-                  instagram_manage_contents:granted.has("instagram_manage_contents")
+                  instagram_basic:null,
+                  instagram_manage_contents:null,
+                  note:"Meta /me/permissions is not supported for this token context; exact delete permission is checked by the delete endpoint."
                 },
+                tokenIdentity:tokenIdentity?{id:tokenIdentity.id,name:tokenIdentity.name||null}:null,
                 linkedFacebookPage:matchingPage?{
                   id:String(matchingPage.id),
                   name:matchingPage.name||null,
                   tasks:Array.isArray(matchingPage.tasks)?matchingPage.tasks:[]
                 }:null,
-                error:!granted.has("instagram_manage_contents")?"instagram_manage_contents_not_granted":
-                  !granted.has("instagram_basic")?"instagram_basic_not_granted":
+                error:!tokenIdentity?.id?"instagram_delete_user_token_identity_unavailable":
                   !matchingPage?"instagram_page_link_not_found":null
               };
             }catch(deleteError){
