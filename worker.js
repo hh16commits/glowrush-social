@@ -468,28 +468,33 @@ async function getInstagramAnalytics(url, env) {
     trendError = insightsErrorMessage(trendResult.reason);
   }
 
-  // Fetch the immediately preceding equal-length interval separately from the
-  // current period. No daily Reach aggregation is used for range comparisons.
-  const previousSummaryQuery=buildAccountInsightsQuery(metrics,previousRange.since,previousRange.until,"day","total_value");
-  const previousTrendQuery=buildAccountInsightsQuery(["reach"],previousRange.since,previousRange.until,"day","time_series");
-  const previousProfileQuery=buildAccountInsightsQuery(["profile_views","website_clicks","profile_links_taps"],previousRange.since,previousRange.until,"day","total_value");
-  const [previousSummaryResult,previousTrendResult,previousProfileResult]=await Promise.allSettled([
-    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousSummaryQuery.toString(),token),
-    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousTrendQuery.toString(),token),
-    graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousProfileQuery.toString(),token)
-  ]);
-  let previousSummary=previousSummaryResult.status==="fulfilled"
-    ?mapInsightTotals(previousSummaryResult.value.data):{};
-  const previousTrend=previousTrendResult.status==="fulfilled"
-    ?mapInsightTrend(previousTrendResult.value.data):[];
-  const previousProfileMetrics=previousProfileResult.status==="fulfilled"
-    ?mapInsightTotals(previousProfileResult.value.data):{};
-  const previousSummaryError=previousSummaryResult.status==="rejected"
-    ?insightsErrorMessage(previousSummaryResult.reason):null;
-  const previousTrendError=previousTrendResult.status==="rejected"
-    ?insightsErrorMessage(previousTrendResult.reason):null;
-  const previousProfileMetricsError=previousProfileResult.status==="rejected"
-    ?insightsErrorMessage(previousProfileResult.reason):null;
+  // Meta only exposes the most recent 90 days, so a preceding 90-day range is
+  // outside its retention window. Do not make doomed comparison requests.
+  const comparisonAvailable=days<90;
+  let previousSummary={},previousTrend=[],previousProfileMetrics={};
+  let previousSummaryError=null,previousTrendError=null,previousProfileMetricsError=null;
+  if(comparisonAvailable){
+    const previousSummaryQuery=buildAccountInsightsQuery(metrics,previousRange.since,previousRange.until,"day","total_value");
+    const previousTrendQuery=buildAccountInsightsQuery(["reach"],previousRange.since,previousRange.until,"day","time_series");
+    const previousProfileQuery=buildAccountInsightsQuery(["profile_views","website_clicks","profile_links_taps"],previousRange.since,previousRange.until,"day","total_value");
+    const [previousSummaryResult,previousTrendResult,previousProfileResult]=await Promise.allSettled([
+      graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousSummaryQuery.toString(),token),
+      graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousTrendQuery.toString(),token),
+      graphGet("/"+encodeURIComponent(accountId)+"/insights?"+previousProfileQuery.toString(),token)
+    ]);
+    previousSummary=previousSummaryResult.status==="fulfilled"
+      ?mapInsightTotals(previousSummaryResult.value.data):{};
+    previousTrend=previousTrendResult.status==="fulfilled"
+      ?mapInsightTrend(previousTrendResult.value.data):[];
+    previousProfileMetrics=previousProfileResult.status==="fulfilled"
+      ?mapInsightTotals(previousProfileResult.value.data):{};
+    previousSummaryError=previousSummaryResult.status==="rejected"
+      ?insightsErrorMessage(previousSummaryResult.reason):null;
+    previousTrendError=previousTrendResult.status==="rejected"
+      ?insightsErrorMessage(previousTrendResult.reason):null;
+    previousProfileMetricsError=previousProfileResult.status==="rejected"
+      ?insightsErrorMessage(previousProfileResult.reason):null;
+  }
   previousSummary=addDailyAdditiveAnalyticsTotals(previousSummary,previousTrend);
 
   // Persist daily observations independently. Daily reach stays daily and is never
@@ -619,7 +624,8 @@ async function getInstagramAnalytics(url, env) {
     },
     comparison: {
       currentRange:{since,until},
-      previousRange,
+      previousRange:comparisonAvailable?previousRange:null,
+      unavailableReason:comparisonAvailable?null:"Meta Insights доступны только за последние 90 дней; предыдущие 90 дней нельзя запросить для сравнения.",
       metrics:comparisonMetrics,
       errors:{
         summary:previousSummaryError,

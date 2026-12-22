@@ -255,8 +255,12 @@ test("analytics endpoint requests the previous interval independently and return
   assert.match(source,/buildAccountInsightsQuery\(\["profile_views","website_clicks","profile_links_taps"\],previousRange\.since,previousRange\.until,"day","total_value"\)/);
   assert.match(source,/buildAccountInsightsQuery\(\["profile_views","website_clicks","profile_links_taps","likes","comments","shares","saves"\],since,until,"day","total_value"\)/);
   assert.match(source,/comparison:\s*\{/);
-  assert.match(source,/previousRange,/);
+  assert.match(source,/previousRange:comparisonAvailable\?previousRange:null/);
   assert.match(source,/buildAnalyticsComparison\(/);
+  assert.match(source,/const comparisonAvailable=days<90/);
+  assert.match(source,/if\(comparisonAvailable\)\{/);
+  assert.match(source,/previousRange:comparisonAvailable\?previousRange:null/);
+  assert.match(source,/Meta Insights доступны только за последние 90 дней/);
   assert.doesNotMatch(source,/previousTrend\.map\(point=>point\.reach\).*reduce/s);
 });
 
