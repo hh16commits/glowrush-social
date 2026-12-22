@@ -1,9 +1,9 @@
 name: CI
 
+# Main-first workflow: routine development and verification happen on main.
+# Old feature/fix branches are archived history and must not trigger new CI runs.
 on:
   push:
-    branches: [main, "fix/**", "feature/**"]
-  pull_request:
     branches: [main]
 
 permissions:
