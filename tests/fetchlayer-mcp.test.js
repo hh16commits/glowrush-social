@@ -17,54 +17,93 @@ function mcpResult(value,{id=1,isError=false}={}){
   };
 }
 
-test("FetchLayer MCP accepts a JSON-RPC tool result and keeps the API key in the bearer header",async()=>{
-  const originalFetch=globalThis.fetch;
-  let requestUrl,requestOptions;
-  globalThis.fetch=async(url,options)=>{
-    requestUrl=String(url);
-    requestOptions=options;
-    return new Response(JSON.stringify(mcpResult(payload)),{
-      status:200,headers:{"Content-Type":"application/json"}
-    });
+function mcpInitializeResponse(sessionId="test-session"){
+  return new Response(JSON.stringify({
+    jsonrpc:"2.0",
+    id:0,
+    result:{
+      protocolVersion:"2025-03-26",
+      capabilities:{tools:{}},
+      serverInfo:{name:"FetchLayer",version:"1.0.0"}
+    }
+  }),{
+    status:200,
+    headers:{
+      "Content-Type":"application/json",
+      ...(sessionId?{"Mcp-Session-Id":sessionId}:{})
+    }
+  });
+}
+
+function mcpResponder(toolResponse,{sessionId="test-session",initializeResponse}={}){
+  const requests=[];
+  const fetch=async(url,options)=>{
+    const body=JSON.parse(options.body);
+    requests.push({url:String(url),options,body});
+    if(body.method==="initialize")return initializeResponse||mcpInitializeResponse(sessionId);
+    if(body.method==="notifications/initialized")return new Response(null,{status:202});
+    return typeof toolResponse==="function"?toolResponse(body,options):toolResponse;
   };
+  return {fetch,requests};
+}
+
+test("FetchLayer MCP initializes a session before calling Trial Reels and keeps the key in the bearer header",async()=>{
+  const originalFetch=globalThis.fetch;
+  const mock=mcpResponder(new Response(JSON.stringify(mcpResult(payload)),{
+    status:200,headers:{"Content-Type":"application/json"}
+  }));
+  globalThis.fetch=mock.fetch;
   try{
     const result=await callFetchLayerTrialReels("fetchlayer-secret","glowrush.uz");
-    const request=JSON.parse(requestOptions.body);
     assert.equal(result.ok,true);
     assert.deepEqual(result.payload,payload);
-    assert.equal(requestUrl,"https://mcp.fetchlayer.dev");
-    assert.equal(request.method,"tools/call");
-    assert.equal(request.params.name,"instagram_trial_reels");
-    assert.deepEqual(request.params.arguments,{
+    assert.equal(mock.requests.length,3);
+    assert.deepEqual(mock.requests.map((request)=>request.body.method),[
+      "initialize","notifications/initialized","tools/call"
+    ]);
+    const [initialize,acknowledged,call]=mock.requests;
+    assert.equal(initialize.url,"https://mcp.fetchlayer.dev");
+    assert.equal(initialize.body.params.protocolVersion,"2025-03-26");
+    assert.deepEqual(initialize.body.params.clientInfo,{name:"glowrush-social",version:"1.0.0"});
+    assert.equal(initialize.options.headers["MCP-Protocol-Version"],"2025-03-26");
+    assert.equal(acknowledged.options.headers["Mcp-Session-Id"],"test-session");
+    assert.equal(call.options.headers["Mcp-Session-Id"],"test-session");
+    assert.equal(call.body.params.name,"instagram_trial_reels");
+    assert.deepEqual(call.body.params.arguments,{
       username:"glowrush.uz",days:180,format:"json",timeoutMs:90000
     });
-    assert.equal(requestOptions.headers.Authorization,"Bearer fetchlayer-secret");
-    assert.equal(requestOptions.headers.Accept,"application/json, text/event-stream");
+    assert.equal(call.options.headers.Authorization,"Bearer fetchlayer-secret");
+    assert.equal(call.options.headers.Accept,"application/json, text/event-stream");
   }finally{globalThis.fetch=originalFetch;}
 });
 
-test("FetchLayer MCP reads Streamable HTTP event-stream responses",async()=>{
+test("FetchLayer MCP supports stateless initialization and Streamable HTTP event-stream tool responses",async()=>{
   const originalFetch=globalThis.fetch;
-  globalThis.fetch=async()=>new Response(
+  const mock=mcpResponder(new Response(
     "event: message\ndata: "+JSON.stringify(mcpResult(payload))+"\n\n",
     {status:200,headers:{"Content-Type":"text/event-stream"}}
-  );
+  ),{sessionId:null});
+  globalThis.fetch=mock.fetch;
   try{
     const result=await callFetchLayerTrialReels("fetchlayer-secret","glowrush.uz");
     assert.equal(result.ok,true);
     assert.deepEqual(result.payload,payload);
+    assert.equal(mock.requests[1].options.headers["Mcp-Session-Id"],undefined);
+    assert.equal(mock.requests[2].options.headers["Mcp-Session-Id"],undefined);
   }finally{globalThis.fetch=originalFetch;}
 });
 
-test("FetchLayer MCP maps authentication and quota failures without returning provider bodies",async()=>{
+test("FetchLayer MCP maps authentication failures without returning provider bodies",async()=>{
   const originalFetch=globalThis.fetch;
-  globalThis.fetch=async(_url,options)=>{
-    assert.equal(options.headers.Authorization,"Bearer fetchlayer-secret");
-    return new Response("provider response must stay private",{status:401});
-  };
+  const mock=mcpResponder(null,{
+    initializeResponse:new Response("provider response must stay private",{status:401})
+  });
+  globalThis.fetch=mock.fetch;
   try{
     const result=await callFetchLayerTrialReels("fetchlayer-secret","glowrush.uz");
     assert.deepEqual(result,{ok:false,error:"fetchlayer_api_key_invalid",providerStatus:401});
+    assert.equal(mock.requests.length,1);
+    assert.equal(mock.requests[0].options.headers.Authorization,"Bearer fetchlayer-secret");
     assert.equal(JSON.stringify(result).includes("fetchlayer-secret"),false);
     assert.equal(JSON.stringify(result).includes("provider response"),false);
   }finally{globalThis.fetch=originalFetch;}
@@ -72,16 +111,21 @@ test("FetchLayer MCP maps authentication and quota failures without returning pr
 
 test("FetchLayer MCP rejects mismatched JSON-RPC IDs and tool errors",async()=>{
   const originalFetch=globalThis.fetch;
-  const responses=[
-    new Response(JSON.stringify(mcpResult(payload,{id:2})),{status:200}),
-    new Response(JSON.stringify(mcpResult({error:"untrusted"},{isError:true})),{status:200})
-  ];
-  let index=0;
-  globalThis.fetch=async()=>responses[index++];
+  let toolResult=mcpResult(payload,{id:2});
+  const mock=mcpResponder(null,{sessionId:"session"});
+  mock.fetch=async(url,options)=>{
+    const body=JSON.parse(options.body);
+    mock.requests.push({url:String(url),options,body});
+    if(body.method==="initialize")return mcpInitializeResponse("session");
+    if(body.method==="notifications/initialized")return new Response(null,{status:202});
+    return new Response(JSON.stringify(toolResult),{status:200});
+  };
+  globalThis.fetch=mock.fetch;
   try{
     assert.deepEqual(await callFetchLayerTrialReels("fetchlayer-secret","glowrush.uz"),{
       ok:false,error:"fetchlayer_request_failed"
     });
+    toolResult=mcpResult({error:"untrusted"},{isError:true});
     assert.deepEqual(await callFetchLayerTrialReels("fetchlayer-secret","glowrush.uz"),{
       ok:false,error:"fetchlayer_request_failed"
     });
@@ -90,16 +134,23 @@ test("FetchLayer MCP rejects mismatched JSON-RPC IDs and tool errors",async()=>{
 
 test("FetchLayer MCP maps rate limits and rejects oversized responses",async()=>{
   const originalFetch=globalThis.fetch;
-  let response=new Response("provider rate limit details",{status:429});
-  globalThis.fetch=async()=>response;
+  const mock=mcpResponder(null);
+  mock.fetch=async(url,options)=>{
+    const body=JSON.parse(options.body);
+    mock.requests.push({url:String(url),options,body});
+    if(body.method==="initialize")return mcpInitializeResponse();
+    if(body.method==="notifications/initialized")return new Response(null,{status:202});
+    return new Response("provider rate limit details",{status:429});
+  };
+  globalThis.fetch=mock.fetch;
   try{
     assert.deepEqual(await callFetchLayerTrialReels("fetchlayer-secret","glowrush.uz"),{
       ok:false,error:"fetchlayer_limit_reached",providerStatus:429
     });
-
-    response=new Response("x".repeat(5*1024*1024+1),{
+    const oversized=mcpResponder(new Response("x".repeat(5*1024*1024+1),{
       status:200,headers:{"Content-Type":"application/json"}
-    });
+    }));
+    globalThis.fetch=oversized.fetch;
     assert.deepEqual(await callFetchLayerTrialReels("fetchlayer-secret","glowrush.uz"),{
       ok:false,error:"fetchlayer_request_failed"
     });
