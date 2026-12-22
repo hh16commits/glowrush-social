@@ -382,7 +382,7 @@ test("Trial Reel permalink import controls explain that only the local link is s
   assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelLinks"'));
   assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelImportSubmit"'));
   assert.ok(DASHBOARD_HTML.includes("Вставьте прямые ссылки из Instagram"));
-  assert.ok(DASHBOARD_HTML.includes("Оригиналы"));
+  assert.ok(DASHBOARD_HTML.includes("оригиналы"));
   assert.ok(DASHBOARD_HTML.includes("removeImportedTrialReel"));
   assert.ok(DASHBOARD_HTML.includes("/admin/grid/trial-reels/import"));
   assert.ok(DASHBOARD_HTML.includes("/admin/grid/trial-reels/"));

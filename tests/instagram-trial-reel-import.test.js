@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker.js";
+import { readFileSync } from "node:fs";
+
+const workerSource=readFileSync(new URL("../worker.js",import.meta.url),"utf8");
 import { webcrypto } from "node:crypto";
 
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
@@ -147,4 +150,48 @@ test("Removing an imported Trial Reel removes only its local reference",async()=
   assert.equal(body.instagramMediaDeleted,false);
   assert.equal(DB.imports.size,0);
   assert.match(body.message,/Оригинальная публикация в Instagram не затронута/);
+});
+
+
+test("Instagram Grid returns manually imported Trial Reel links in the separate trial collection",async()=>{
+  const DB=createDatabase();
+  DB.imports.set(CHANNEL_ID+"|AbC123_xYz",{
+    id:"00000000-0000-4000-8000-000000000123",
+    channel_id:CHANNEL_ID,
+    shortcode:"AbC123_xYz",
+    permalink:"https://www.instagram.com/reel/AbC123_xYz/",
+    caption:"Trial Reel · AbC123_xYz",
+    created_at:"2026-12-22 12:00:00"
+  });
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    if(url.pathname==="/v27.0/"+ACCOUNT_ID+"/media"){
+      return new Response(JSON.stringify({data:[]}),{status:200,headers:{"Content-Type":"application/json"}});
+    }
+    throw new Error("Unexpected Meta request: "+url.pathname);
+  };
+  try{
+    const response=await worker.fetch(
+      new Request("https://glowrush.test/admin/grid",{headers:{Authorization:"Bearer "+ADMIN_KEY}}),
+      env(DB,{META_SYSTEM_USER_ACCESS_TOKEN:"system-user-test-token"})
+    );
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.trialReels.length,1);
+    assert.equal(body.trialReels[0].importId,"00000000-0000-4000-8000-000000000123");
+    assert.equal(body.trialReels[0].isTrialReel,true);
+    assert.equal(body.trialReels[0].origin,"manual_link_import");
+    assert.equal(body.trialReels[0].permalink,"https://www.instagram.com/reel/AbC123_xYz/");
+    assert.equal(body.trialReels[0].deleteAllowed,false);
+  }finally{globalThis.fetch=previousFetch;}
+});
+
+test("Trial Reel import migration is additive and protects the owning Instagram channel",()=>{
+  const migration=readFileSync(new URL("../db/migrations/0014_trial_reel_imports.sql",import.meta.url),"utf8");
+  assert.match(migration,/CREATE TABLE IF NOT EXISTS social_trial_reel_imports/);
+  assert.match(migration,/REFERENCES social_channels\(id\) ON DELETE CASCADE/);
+  assert.match(migration,/UNIQUE\(channel_id, shortcode\)/);
+  assert.match(migration,/CREATE INDEX IF NOT EXISTS idx_social_trial_reel_imports_channel_created/);
+  assert.doesNotMatch(migration,/DROP TABLE|ALTER TABLE social_posts|DELETE FROM/);
 });
