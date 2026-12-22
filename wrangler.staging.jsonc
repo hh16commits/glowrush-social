@@ -7,7 +7,7 @@
   "workers_dev": true,
   "triggers": { "crons": ["*/1 * * * *"] },
   "vars": { "PUBLIC_ORIGIN": "https://glowrush-social-staging.hh1676443.workers.dev", "DEPLOYMENT_ENV": "staging" },
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "redact_query_string": true },
   "ai": { "binding": "AI" },
   "d1_databases": [
     {
