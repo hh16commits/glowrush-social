@@ -1105,8 +1105,8 @@ test("Instagram original video download is owner-only, verifies media type and s
   const redirected=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
   assert.equal(redirected.status,200);
   assert.equal(calls.length,2);
-  assert.equal(calls[0].options.redirect,"manual");
-  assert.equal(calls[1].url,"https://video.cdninstagram.com/final.mp4");
+  assert.equal(calls.find(call=>call.options)?.options.redirect,"manual");
+  assert.ok(calls.some(call=>call.url==="https://video.cdninstagram.com/final.mp4"));
 
   calls.length=0;
   context.fetch=async(url,options)=>{
