@@ -991,7 +991,7 @@ test("Instagram Grid identifies scheduled local Reels as ordinary Reels and keep
   assert.deepEqual(JSON.parse(JSON.stringify(classify({mediaType:"IMAGE",productType:"FEED"}))),{trial:false,regular:false});
 });
 
-test(\"Instagram Grid opens Instagram media in an in-app dialog and streams original downloads\",()=>{\n  assert.ok(ui.includes(\"function openInstagramGridMedia(item)\"));\n  assert.ok(ui.includes('dialog.showModal()'));\n  assert.ok(ui.includes('tile.onclick=()=>openInstagramGridMedia(item)'));\n  assert.ok(ui.includes('Открыть в Instagram'));\n  assert.ok(ui.includes('response.body.getReader()')||ui.includes('response.body.getReader'));\n  assert.ok(ui.includes('Скачано '));\n  assert.ok(!ui.includes('tile.target=\"_blank\"'));\n});\n\ntest("Instagram Grid Mix uses responsive editorial cards, reduced-motion support and video fallback metadata", () => {
+test(\"Instagram Grid opens Instagram media in an in-app dialog and streams original downloads\",()=>{\n  const {script:ui}=dashboard();\n  assert.ok(ui.includes(\"function openInstagramGridMedia(item)\"));\n  assert.ok(ui.includes('dialog.showModal()'));\n  assert.ok(ui.includes('tile.onclick=()=>openInstagramGridMedia(item)'));\n  assert.ok(ui.includes('Открыть в Instagram'));\n  assert.ok(ui.includes('response.body.getReader()')||ui.includes('response.body.getReader'));\n  assert.ok(ui.includes('Скачано '));\n  assert.ok(!ui.includes('tile.target=\"_blank\"'));\n});\n\ntest("Instagram Grid Mix uses responsive editorial cards, reduced-motion support and video fallback metadata", () => {
   const { html, script } = dashboard();
   assert.ok(html.includes("Instagram Grid Mix 2.0"));
   assert.ok(html.includes("@media(min-width:1180px)"));
