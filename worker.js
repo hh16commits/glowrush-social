@@ -1574,6 +1574,29 @@ async function getInstagramGrid(env){
     }
     const knownTrialIds=new Set(trialReels.map(item=>String(item.id)));
     current=raw.filter(item=>item&&item.id&&!knownTrialIds.has(String(item.id))).map(gridMediaPreview);
+    const missingPreview=raw.filter(item=>item&&item.id&&!knownTrialIds.has(String(item.id))&&
+      (item.media_type==="VIDEO"||item.media_product_type==="REELS")&&
+      !gridMediaPreview(item).thumbnailUrl&&!gridMediaPreview(item).videoUrl).slice(0,12);
+    for(let offset=0;offset<missingPreview.length;offset+=4){
+      const batch=missingPreview.slice(offset,offset+4);
+      const details=await Promise.allSettled(batch.map(item=>graphGet(
+        "/"+encodeURIComponent(String(item.id))+"?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url",
+        token
+      )));
+      details.forEach((result,index)=>{
+        if(result.status!=="fulfilled"){
+          partialNote="Некоторые видео не получили миниатюры от Instagram. Откройте карточку, чтобы запросить предпросмотр повторно.";
+          return;
+        }
+        const refreshed=gridMediaPreview(result.value||{});
+        const target=current.find(item=>String(item.id)===String(batch[index].id));
+        if(target){
+          if(refreshed.thumbnailUrl)target.thumbnailUrl=refreshed.thumbnailUrl;
+          if(refreshed.videoUrl)target.videoUrl=refreshed.videoUrl;
+          if(refreshed.permalink)target.permalink=refreshed.permalink;
+        }
+      });
+    }
     current.sort((a,b)=>new Date(b.timestamp||0)-new Date(a.timestamp||0));
   }catch(error){
     liveError=error instanceof Error?error.message:"Не удалось получить текущую сетку Instagram.";
