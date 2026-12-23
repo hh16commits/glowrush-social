@@ -750,7 +750,8 @@ function gridMediaPreview(item){
     productType:item?.media_product_type||null,
     timestamp:item?.timestamp||null,
     permalink:item?.permalink||null,
-    thumbnailUrl:typeof thumbnail==="string"&&thumbnail.startsWith("https://")?thumbnail:null,\n    videoUrl:isVideo&&typeof item?.media_url==="string"&&item.media_url.startsWith("https://")?item.media_url:null,
+    thumbnailUrl:typeof thumbnail==="string"&&thumbnail.startsWith("https://")?thumbnail:null,
+    videoUrl:isVideo&&typeof item?.media_url==="string"&&item.media_url.startsWith("https://")?item.media_url:null,
     childCount:children.length
   };
 }
@@ -1452,32 +1453,41 @@ async function getInstagramGrid(env){
       "FROM social_trial_reel_catalog WHERE channel_id=? AND instagram_account_id=? AND deleted_at IS NULL "+
       "ORDER BY COALESCE(published_at,last_checked_at) DESC LIMIT 120"
     ).bind(channel.id,accountId).all();
-    for(const row of catalog.results||[]){
-      const catalogMediaId=String(row.media_id||"");
-      if(catalogMediaId.length<8||catalogMediaId.length>30||![...catalogMediaId].every(char=>char>="0"&&char<="9"))continue;
-      if(trialReels.some(item=>String(item.id)===String(row.media_id)))continue;
-      trialReels.push({
-        id:String(row.media_id),
-        shortcode:String(row.shortcode||""),
-        caption:row.caption||"",
-        mediaType:"VIDEO",
-        productType:"REELS",
-        timestamp:row.published_at||null,
-        permalink:row.permalink,
-        thumbnailUrl:row.thumbnail_url||null,
-        likeCount:Number.isSafeInteger(row.like_count)?row.like_count:null,
-        commentCount:Number.isSafeInteger(row.comment_count)?row.comment_count:null,
-        playCount:Number.isSafeInteger(row.play_count)?row.play_count:null,
-        durationSeconds:Number.isFinite(row.duration_seconds)?row.duration_seconds:null,
-        isTrialReel:true,
-        isCurrentTrial:Number(row.is_current_trial)===1,
-        origin:"fetchlayer_trial_reel_catalog",
-        deleteAllowed:true,
-        checkedThrough:row.checked_through||null,
-        lastCheckedAt:row.last_checked_at||null
+    const catalogRows=(catalog.results||[]).filter(row=>{
+      const id=String(row.media_id||"");
+      return id.length>=8&&id.length<=30&&[...id].every(char=>char>="0"&&char<="9")&&!trialReels.some(item=>String(item.id)===id);
+    });
+    for(let offset=0;offset<catalogRows.length;offset+=4){
+      const batch=catalogRows.slice(offset,offset+4);
+      const details=await Promise.allSettled(batch.map(row=>graphGet(
+        "/"+encodeURIComponent(String(row.media_id))+"?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url",
+        token
+      )));
+      details.forEach((result,index)=>{
+        const row=batch[index];
+        const detail=result.status==="fulfilled"&&result.value&&typeof result.value==="object"?result.value:{};
+        const media=gridMediaPreview({
+          ...detail,id:String(row.media_id),caption:row.caption||detail.caption||"",
+          media_type:detail.media_type||"VIDEO",media_product_type:detail.media_product_type||"REELS",
+          timestamp:detail.timestamp||row.published_at||null,
+          thumbnail_url:detail.thumbnail_url||row.thumbnail_url||null
+        });
+        if(result.status==="rejected"||(!media.thumbnailUrl&&!media.videoUrl)){
+          trialMediaWarning="Некоторые Trial Reels пока недоступны для предпросмотра: Instagram не вернул миниатюру или видеоссылку.";
+        }
+        trialReels.push({
+          ...media,shortcode:String(row.shortcode||""),
+          likeCount:Number.isSafeInteger(row.like_count)?row.like_count:null,
+          commentCount:Number.isSafeInteger(row.comment_count)?row.comment_count:null,
+          playCount:Number.isSafeInteger(row.play_count)?row.play_count:null,
+          durationSeconds:Number.isFinite(row.duration_seconds)?row.duration_seconds:null,
+          isTrialReel:true,isCurrentTrial:Number(row.is_current_trial)===1,
+          origin:"fetchlayer_trial_reel_catalog",deleteAllowed:true,
+          checkedThrough:row.checked_through||null,lastCheckedAt:row.last_checked_at||null
+        });
+        if(row.last_checked_at&&(!trialScan.lastSyncedAt||row.last_checked_at>trialScan.lastSyncedAt))trialScan.lastSyncedAt=row.last_checked_at;
+        if(row.checked_through&&(!trialScan.checkedThrough||row.checked_through>trialScan.checkedThrough))trialScan.checkedThrough=row.checked_through;
       });
-      if(row.last_checked_at&&(!trialScan.lastSyncedAt||row.last_checked_at>trialScan.lastSyncedAt))trialScan.lastSyncedAt=row.last_checked_at;
-      if(row.checked_through&&(!trialScan.checkedThrough||row.checked_through>trialScan.checkedThrough))trialScan.checkedThrough=row.checked_through;
     }
   }catch(_error){
     trialMediaWarning="Хранилище найденных Trial Reels не готово. Примените D1-миграцию 0015.";
