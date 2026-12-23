@@ -228,6 +228,53 @@ async function graphGet(path, token) {
   return body;
 }
 
+async function downloadInstagramGridVideo(request,mediaId,env){
+  const identity=adminContext(request);
+  if(!["owner","admin"].includes(identity.role))return json({ok:false,error:"forbidden",message:"Скачивание оригиналов доступно только владельцу и администраторам."},403);
+  if(!isValidInstagramMediaId(mediaId))return json({ok:false,error:"invalid_instagram_media_id"},400);
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"instagram_account_not_configured"},503);
+  const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
+  if(!token)return json({ok:false,error:"instagram_grid_read_token_missing",message:"Не настроен токен чтения Instagram."},503);
+  if(!env.DB)return json({ok:false,error:"database_not_ready"},503);
+  const channel=await env.DB.prepare(
+    "SELECT id FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
+  ).bind(accountId).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
+  let media;
+  try{
+    media=await graphGet("/"+encodeURIComponent(mediaId)+"?fields=id,media_type,media_product_type,media_url",token);
+  }catch(error){
+    const metaError=error?.metaError||{};
+    return json({ok:false,error:"instagram_media_download_lookup_failed",metaCode:metaError.code??null,metaSubcode:metaError.subcode??null,message:insightsErrorMessage(error)},502);
+  }
+  if(String(media.id||"")!==mediaId)return json({ok:false,error:"instagram_media_not_found"},404);
+  if(!["VIDEO","REELS"].includes(String(media.media_type||"").toUpperCase())&&String(media.media_product_type||"").toUpperCase()!=="REELS"){
+    return json({ok:false,error:"instagram_media_not_video",message:"Скачивание доступно только для видео и Reels."},422);
+  }
+  if(typeof media.media_url!=="string"||!media.media_url)return json({ok:false,error:"instagram_original_video_unavailable",message:"Meta не вернула оригинальный видеофайл. Обновите Grid и повторите попытку позже."},410);
+  let sourceUrl;
+  try{sourceUrl=new URL(media.media_url)}catch{return json({ok:false,error:"instagram_media_url_invalid"},502)}
+  const trustedHost=host=>host==="cdninstagram.com"||host.endsWith(".cdninstagram.com")||host==="fbcdn.net"||host.endsWith(".fbcdn.net");
+  if(sourceUrl.protocol!=="https:"||!trustedHost(sourceUrl.hostname.toLowerCase()))return json({ok:false,error:"instagram_media_host_rejected"},502);
+  let upstream;
+  try{upstream=await fetch(sourceUrl.href,{headers:{accept:"video/mp4,video/*;q=0.9,application/octet-stream;q=0.8"},redirect:"follow"})}
+  catch{return json({ok:false,error:"instagram_media_download_failed",message:"Не удалось получить видео с CDN Instagram. Повторите попытку."},502)}
+  const finalUrl=upstream.url?new URL(upstream.url):sourceUrl;
+  if(finalUrl.protocol!=="https:"||!trustedHost(finalUrl.hostname.toLowerCase()))return json({ok:false,error:"instagram_media_redirect_rejected"},502);
+  if(!upstream.ok||!upstream.body)return json({ok:false,error:"instagram_media_download_failed",message:"CDN Instagram не отдал видеофайл."},502);
+  const contentType=(upstream.headers.get("content-type")||"video/mp4").split(";")[0].trim().toLowerCase();
+  if(!(contentType.startsWith("video/")||contentType==="application/octet-stream"))return json({ok:false,error:"instagram_media_not_video",message:"Источник вернул не видеофайл."},502);
+  const contentLength=Number(upstream.headers.get("content-length")||0);
+  if(contentLength>250*1024*1024)return json({ok:false,error:"instagram_media_too_large",message:"Видео превышает допустимый размер скачивания 250 МБ."},413);
+  return new Response(upstream.body,{status:200,headers:{
+    "Content-Type":contentType,
+    "Content-Disposition":"attachment; filename=\"GlowRush_Reel_"+mediaId+".mp4\"",
+    "Cache-Control":"private, no-store, max-age=0",
+    "X-Content-Type-Options":"nosniff"
+  }});
+}
+
 function buildInstagramMediaEdge(accountId, includeChildren, limit) {
   const fields = includeChildren
     ? "id,caption,media_type,media_product_type,timestamp,permalink,media_url,thumbnail_url,children{media_type,media_url,thumbnail_url}"
@@ -4084,6 +4131,8 @@ export default {
         if (request.method === "GET" && url.pathname === "/admin/grid/insights") {
           return await getInstagramGridInsights(url,env);
         }
+        const instagramMediaDownloadMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/download$/);
+        if(request.method==="GET"&&instagramMediaDownloadMatch)return await downloadInstagramGridVideo(request,instagramMediaDownloadMatch[1],env);
         if(request.method==="POST"&&url.pathname==="/admin/grid/trial-reels/sync")return await syncInstagramTrialReels(request,env);
         if (request.method === "GET" && url.pathname === "/admin/grid") {
           return await getInstagramGrid(env);
