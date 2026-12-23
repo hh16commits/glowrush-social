@@ -258,7 +258,7 @@ async function downloadInstagramGridVideo(request,mediaId,env){
   const trustedHost=host=>host==="cdninstagram.com"||host.endsWith(".cdninstagram.com")||host==="fbcdn.net"||host.endsWith(".fbcdn.net");
   if(sourceUrl.protocol!=="https:"||!trustedHost(sourceUrl.hostname.toLowerCase()))return json({ok:false,error:"instagram_media_host_rejected"},502);
   let upstream;
-  try{upstream=await fetch(sourceUrl.href,{headers:{accept:"video/mp4,video/*;q=0.9,application/octet-stream;q=0.8"},redirect:"follow"})}
+  try{const range=request.headers.get("range");const rangeMatch=range&&/^bytes=\d*-\d*$/.test(range)?range:null;const upstreamHeaders={accept:"video/mp4,video/*;q=0.9,application/octet-stream;q=0.8"};if(rangeMatch)upstreamHeaders.range=rangeMatch;upstream=await fetch(sourceUrl.href,{headers:upstreamHeaders,redirect:"follow"})}
   catch{return json({ok:false,error:"instagram_media_download_failed",message:"Не удалось получить видео с CDN Instagram. Повторите попытку."},502)}
   const finalUrl=upstream.url?new URL(upstream.url):sourceUrl;
   if(finalUrl.protocol!=="https:"||!trustedHost(finalUrl.hostname.toLowerCase()))return json({ok:false,error:"instagram_media_redirect_rejected"},502);
@@ -267,12 +267,15 @@ async function downloadInstagramGridVideo(request,mediaId,env){
   if(!(contentType.startsWith("video/")||contentType==="application/octet-stream"))return json({ok:false,error:"instagram_media_not_video",message:"Источник вернул не видеофайл."},502);
   const contentLength=Number(upstream.headers.get("content-length")||0);
   if(contentLength>250*1024*1024)return json({ok:false,error:"instagram_media_too_large",message:"Видео превышает допустимый размер скачивания 250 МБ."},413);
-  return new Response(upstream.body,{status:200,headers:{
+  const responseHeaders=new Headers({
     "Content-Type":contentType,
     "Content-Disposition":"attachment; filename=\"GlowRush_Reel_"+mediaId+".mp4\"",
     "Cache-Control":"private, no-store, max-age=0",
-    "X-Content-Type-Options":"nosniff"
-  }});
+    "X-Content-Type-Options":"nosniff",
+    "Accept-Ranges":upstream.headers.get("accept-ranges")||"bytes"
+  });
+  for(const header of ["content-length","content-range"]){const value=upstream.headers.get(header);if(value)responseHeaders.set(header,value)}
+  return new Response(upstream.body,{status:upstream.status===206?206:200,headers:responseHeaders});
 }
 
 function buildInstagramMediaEdge(accountId, includeChildren, limit) {
