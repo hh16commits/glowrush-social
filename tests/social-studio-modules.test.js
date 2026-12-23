@@ -1041,6 +1041,14 @@ test("Instagram Grid Mix uses responsive editorial cards, reduced-motion support
   assert.ok(worker.includes('origin:"fetchlayer_trial_reel_catalog"'));
 });
 
+test("GlowRush Premium Editorial system is injected into the live dashboard HTML",()=>{
+  const {html}=dashboard();
+  assert.ok(html.includes('id="glowrush-design-system"'));
+  assert.ok(html.includes("GlowRush Social — Premium Editorial System v2"));
+  for(const selector of [".caption-ai-layout",".planner-form-grid",".brand-grid",".growth-grid",".analytics-grid",".media-grid",".instagram-grid-dialog"])
+    assert.ok(html.includes(selector),"live dashboard is missing design-system selector: "+selector);
+});
+
 test("GlowRush Premium Editorial system covers every workspace and responsive breakpoints",async()=>{
   const {DASHBOARD_DESIGN_CSS}=await import("../dashboard-design-system.js");
   for(const selector of [
