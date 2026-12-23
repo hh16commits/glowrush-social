@@ -1015,7 +1015,14 @@ test("Instagram Grid Mix uses responsive editorial cards, reduced-motion support
   assert.ok(worker.includes('origin:"fetchlayer_trial_reel_catalog"'));
 });
 
-test("Instagram Grid dialog has responsive premium styling and reduced-motion support",async()=>{\n  const {DASHBOARD_DESIGN_CSS}=await import("../dashboard-design-system.js");\n  assert.match(DASHBOARD_DESIGN_CSS,/\\.instagram-grid-dialog-body\\{[^}]*grid-template-columns:minmax\\(0,1\\.2fr\\)/);\n  assert.match(DASHBOARD_DESIGN_CSS,/@media\\(max-width:760px\\)/);\n  assert.match(DASHBOARD_DESIGN_CSS,/@media\\(prefers-reduced-motion:reduce\\)/);\n});\n\ntest("Instagram Grid keeps media actions in the detail dialog and retains delete controls",()=>{
+test("Instagram Grid dialog has responsive premium styling and reduced-motion support",async()=>{
+  const {DASHBOARD_DESIGN_CSS}=await import("../dashboard-design-system.js");
+  assert.match(DASHBOARD_DESIGN_CSS,/\\.instagram-grid-dialog-body\\{[^}]*grid-template-columns:minmax\\(0,1\\.2fr\\)/);
+  assert.match(DASHBOARD_DESIGN_CSS,/@media\\(max-width:760px\\)/);
+  assert.match(DASHBOARD_DESIGN_CSS,/@media\\(prefers-reduced-motion:reduce\\)/);
+});
+
+test("Instagram Grid keeps media actions in the detail dialog and retains delete controls",()=>{
   const {script}=dashboard();
   const modal=functionSource(script,"function openInstagramGridMedia(item)");
   assert.match(modal,/instagram-grid-dialog-actions/);
