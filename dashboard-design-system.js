@@ -1119,4 +1119,29 @@ html[data-theme="dark"] .instagram-grid-media-content video{
   background:transparent!important;
 }
 
+
+/* Reels comments: clear header, refresh, timestamps and safe pagination states. */
+.instagram-grid-comments-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.instagram-grid-comments-head h3{margin:0!important}
+.instagram-grid-comments-refresh{display:inline-grid;place-items:center;width:30px;height:30px;min-width:30px;border:1px solid var(--ui-line);border-radius:9px;background:var(--ui-surface-soft);color:var(--ui-muted);font:700 17px/1 inherit;cursor:pointer;transition:transform .18s,border-color .18s,color .18s}
+.instagram-grid-comments-refresh:hover{border-color:var(--ui-accent);color:var(--ui-accent);transform:rotate(35deg)}
+.instagram-grid-comments-refresh:disabled{opacity:.5;cursor:wait;transform:none}
+.instagram-grid-dialog-info-scroll .instagram-grid-comment-list{display:grid;gap:11px}
+.instagram-grid-dialog-info-scroll .instagram-grid-comment{display:grid;grid-template-columns:30px minmax(0,1fr);align-items:start;gap:9px;padding:9px 0;border-bottom:1px solid var(--ui-line)}
+.instagram-grid-comment-body{display:grid;gap:4px;min-width:0}
+.instagram-grid-comment-body>strong{font-size:10px;font-weight:850;color:var(--ui-ink)}
+.instagram-grid-comment-body>span{font-size:11px;line-height:1.5;color:var(--ui-ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.instagram-grid-comment-time,.instagram-grid-comment-likes{font-size:8px;line-height:1.35;color:var(--ui-muted)}
+.instagram-grid-comment-likes{color:var(--ui-accent)}
+.instagram-grid-comments-more{width:100%;min-height:34px;margin:9px 0 2px;padding:7px 10px;border:1px solid var(--ui-line);border-radius:9px;background:var(--ui-surface-soft);color:var(--ui-muted);font:750 9px/1.3 inherit;cursor:pointer}
+.instagram-grid-comments-more:hover{border-color:var(--ui-accent);color:var(--ui-accent);background:var(--ui-accent-soft)}
+.instagram-grid-comments-more:disabled{opacity:.6;cursor:wait}
+.instagram-grid-comments-more[hidden]{display:none}
+html[data-theme="dark"] .instagram-grid-comments-refresh,html[data-theme="dark"] .instagram-grid-comments-more{background:#302537;border-color:#514054;color:#e0d2e1}
+html[data-theme="dark"] .instagram-grid-comment{border-color:#463849}
+@media(max-width:520px){
+ .instagram-grid-comments-head{margin-bottom:7px}.instagram-grid-comments-refresh{width:28px;height:28px;min-width:28px}
+ .instagram-grid-dialog-info-scroll .instagram-grid-comment{padding:7px 0}.instagram-grid-comment-body>span{font-size:10px}
+}
+
 `;
