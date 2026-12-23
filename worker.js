@@ -30,16 +30,21 @@ function publicOrigin(env) {
 }
 const ADMIN_CONTEXT = new WeakMap();
 
-function json(data, status = 200) {
-  return Response.json(data, {
-    status,
-    headers: {
-      "Cache-Control": "no-store, max-age=0",
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer",
-      "Access-Control-Allow-Origin": "*"
-    }
+function json(data, statusOrInit = 200) {
+  const init=typeof statusOrInit==="number"
+    ?{status:statusOrInit}
+    :statusOrInit&&typeof statusOrInit==="object"&&!Array.isArray(statusOrInit)
+      ?statusOrInit
+      :{};
+  const status=Number.isInteger(init.status)?init.status:200;
+  const headers=new Headers({
+    "Cache-Control":"no-store, max-age=0",
+    "X-Content-Type-Options":"nosniff",
+    "Referrer-Policy":"no-referrer",
+    "Access-Control-Allow-Origin":"*"
   });
+  if(init.headers)new Headers(init.headers).forEach((value,key)=>headers.set(key,value));
+  return Response.json(data,{...init,status,headers});
 }
 
 function uuid() {
