@@ -990,3 +990,53 @@ test("Instagram Grid identifies scheduled local Reels as ordinary Reels and keep
   assert.deepEqual(JSON.parse(JSON.stringify(classify({postType:"reel",isTrialReel:true}))),{trial:true,regular:false});
   assert.deepEqual(JSON.parse(JSON.stringify(classify({mediaType:"IMAGE",productType:"FEED"}))),{trial:false,regular:false});
 });
+
+test("Instagram Grid renders compact accessible download/delete actions for owned video media", () => {
+  const { script } = dashboard();
+  const render=functionSource(script,"function renderInstagramGrid()");
+  assert.match(render,/instagram-grid-actions/);
+  assert.match(render,/instagram-grid-download/);
+  assert.match(render,/downloadInstagramGridVideo\(item,download\)/);
+  assert.match(render,/aria-label","Скачать оригинальное видео MP4"/);
+  assert.match(render,/instagram-grid-delete/);
+  assert.match(script,/async function downloadInstagramGridVideo\(item,button\)/);
+  assert.match(script,/\/admin\/instagram\/media\//);
+  assert.match(DASHBOARD_HTML,/instagram-grid-actions/);
+  assert.match(DASHBOARD_HTML,/@media\(max-width:760px\)/);
+});
+
+test("Instagram original video download is owner-only, verifies media type and streams only trusted Instagram CDN files", async () => {
+  const fn=functionSource(worker,"async function downloadInstagramGridVideo(request,mediaId,env)");
+  const calls=[];
+  const context={
+    adminContext:()=>({role:"owner"}),
+    isValidInstagramMediaId:id=>/^\d{5,30}$/.test(id),
+    resolveInstagramAccountId:()=> "17841473206961066",
+    json:(body,status=200)=>({body,status}),
+    graphGet:async(path,token)=>{calls.push({path,token});return {id:"17900000000000000",media_type:"VIDEO",media_product_type:"REELS",media_url:"https://scontent.cdninstagram.com/video.mp4"};},
+    fetch:async(url,options)=>{calls.push({url,options});return new Response("video-content",{status:200,headers:{"content-type":"video/mp4"}});},
+    insightsErrorMessage:error=>error.message,
+    env:{META_SYSTEM_USER_ACCESS_TOKEN:"read-token",DB:{prepare(){return {bind(){return this},first:async()=>({id:"channel-1"})}}}}
+  };
+  new vm.Script(fn).runInNewContext(context);
+  const response=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("content-type"),"video/mp4");
+  assert.match(response.headers.get("content-disposition"),/GlowRush_Reel_17900000000000000\.mp4/);
+  assert.equal(await response.text(),"video-content");
+  assert.equal(calls[0].token,"read-token");
+  assert.equal(calls[1].options.redirect,"follow");
+
+  context.adminContext=()=>({role:"viewer"});
+  const forbidden=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
+  assert.equal(forbidden.status,403);
+
+  context.adminContext=()=>({role:"owner"});
+  context.graphGet=async()=>({id:"17900000000000000",media_type:"IMAGE",media_product_type:"FEED",media_url:"https://scontent.cdninstagram.com/image.jpg"});
+  const image=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
+  assert.equal(image.status,422);
+
+  context.graphGet=async()=>({id:"17900000000000000",media_type:"VIDEO",media_product_type:"REELS",media_url:"https://evil.example/video.mp4"});
+  const unsafe=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
+  assert.equal(unsafe.status,502);
+});
