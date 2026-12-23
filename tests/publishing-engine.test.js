@@ -246,3 +246,25 @@ test("Instagram Trial Reel permalink import accepts only direct secure reel URLs
     assert.equal(normalizeInstagramTrialReelPermalink(invalid).ok,false,invalid);
   }
 });
+
+test("publisher checks one Instagram container status per request and returns a retry delay", () => {
+  const start=workerSource.indexOf("async function publishDraft(postId, env)");
+  const end=workerSource.indexOf("async function cleanupStaleUploads",start);
+  const publisher=workerSource.slice(start,end);
+  const statusStart=publisher.indexOf("const status=await graphGet");
+  const statusEnd=publisher.indexOf("// Persist the ambiguous state BEFORE calling media_publish",statusStart);
+  const statusCheck=publisher.slice(statusStart,statusEnd);
+  assert.ok(statusStart>=0&&statusEnd>statusStart);
+  assert.doesNotMatch(statusCheck,/for\s*\(/);
+  assert.match(statusCheck,/retryAfterMs:15000/);
+  assert.match(publisher,/containerId=post\.container_id/);
+});
+
+test("dashboard handles network failures, recovers publish state and exposes safe resume", () => {
+  const dashboardSource=readFileSync(new URL("../dashboard-ui.js",import.meta.url),"utf8");
+  assert.match(dashboardSource,/error\.code=\\"network_error\\"/);
+  assert.match(dashboardSource,/async function readPublishState/);
+  assert.match(dashboardSource,/publish_unknown/);
+  assert.match(dashboardSource,/Продолжить проверку/);
+  assert.match(dashboardSource,/retryAfterMs/);
+});
