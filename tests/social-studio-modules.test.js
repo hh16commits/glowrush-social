@@ -1341,9 +1341,10 @@ test("Reel viewer keeps publication context visible while comments and insights 
 test("Instagram comment count uses correct Russian singular, paucal and plural forms",()=>{
   const {script}=dashboard();
   const modal=functionSource(script,"function openInstagramGridMedia(item)");
-  assert.ok(modal.includes("commentCount%10===1&&commentCount%100!==11"));
-  assert.ok(modal.includes("commentCount%10>=2&&commentCount%10<=4"));
-  assert.ok(modal.includes("commentCount%100<12||commentCount%100>14"));
+  assert.ok(modal.includes("const commentWord=count=>count%10===1&&count%100!==11"));
+  assert.ok(modal.includes("count%10>=2&&count%10<=4"));
+  assert.ok(modal.includes("count%100<12||count%100>14"));
+  assert.ok(modal.includes("commentWord(commentsDisplayed)"));
 });
 
 
