@@ -1182,3 +1182,22 @@ test("Instagram original video download is owner-only, verifies media type and s
   const unsafe=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
   assert.equal(unsafe.status,502);
 });
+
+
+test("Instagram Reel viewer keeps the media stage mounted and shows engagement actions over the vertical video",()=>{
+  const {script}=dashboard();
+  const modal=functionSource(script,"function openInstagramGridMedia(item)");
+  for(const expected of [
+    "const mediaStage=document.createElement",
+    "mediaStage.replaceChildren(empty)",
+    "mediaStage.replaceChildren(video)",
+    "mediaStage.replaceChildren(image)",
+    "if(!media||viewerClosed)return;",
+    "mediaWrap.append(engagementButtons)",
+    "viewerClosed=true;"
+  ])assert.ok(modal.includes(expected),"Reel viewer is missing: "+expected);
+  assert.ok(!modal.includes("mediaWrap.isConnected"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-dialog-media>.instagram-grid-engagement{"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-media-content video,"));
+  assert.ok(DASHBOARD_HTML.includes("grid-template-rows:minmax(280px,60dvh)"));
+});
