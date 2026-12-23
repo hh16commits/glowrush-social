@@ -284,10 +284,24 @@ async function downloadInstagramGridVideo(request,mediaId,env){
   const trustedHost=host=>host==="cdninstagram.com"||host.endsWith(".cdninstagram.com")||host==="fbcdn.net"||host.endsWith(".fbcdn.net");
   if(sourceUrl.protocol!=="https:"||!trustedHost(sourceUrl.hostname.toLowerCase()))return json({ok:false,error:"instagram_media_host_rejected"},502);
   let upstream;
-  try{const range=request.headers?.get?.("range")||null;const rangeMatch=range&&/^bytes=\d*-\d*$/.test(range)?range:null;const upstreamHeaders={accept:"video/mp4,video/*;q=0.9,application/octet-stream;q=0.8"};if(rangeMatch)upstreamHeaders.range=rangeMatch;upstream=await fetch(sourceUrl.href,{headers:upstreamHeaders,redirect:"follow"})}
-  catch{return json({ok:false,error:"instagram_media_download_failed",message:"Не удалось получить видео с CDN Instagram. Повторите попытку."},502)}
-  const finalUrl=upstream.url?new URL(upstream.url):sourceUrl;
-  if(finalUrl.protocol!=="https:"||!trustedHost(finalUrl.hostname.toLowerCase()))return json({ok:false,error:"instagram_media_redirect_rejected"},502);
+  try{
+    const range=request.headers?.get?.("range")||null;
+    const rangeMatch=range&&/^bytes=\d*-\d*$/.test(range)?range:null;
+    const upstreamHeaders={accept:"video/mp4,video/*;q=0.9,application/octet-stream;q=0.8"};
+    if(rangeMatch)upstreamHeaders.range=rangeMatch;
+    let currentUrl=sourceUrl;
+    for(let redirectCount=0;redirectCount<=5;redirectCount++){
+      if(currentUrl.protocol!=="https:"||!trustedHost(currentUrl.hostname.toLowerCase()))return json({ok:false,error:"instagram_media_redirect_rejected"},502);
+      upstream=await fetch(currentUrl.href,{headers:upstreamHeaders,redirect:"manual"});
+      if(![301,302,303,307,308].includes(upstream.status))break;
+      const location=upstream.headers.get("location");
+      if(!location||redirectCount===5)return json({ok:false,error:"instagram_media_redirect_limit"},502);
+      let nextUrl;
+      try{nextUrl=new URL(location,currentUrl)}catch{return json({ok:false,error:"instagram_media_redirect_invalid"},502)}
+      if(nextUrl.protocol!=="https:"||!trustedHost(nextUrl.hostname.toLowerCase()))return json({ok:false,error:"instagram_media_redirect_rejected"},502);
+      currentUrl=nextUrl;
+    }
+  }catch{return json({ok:false,error:"instagram_media_download_failed",message:"Не удалось получить видео с CDN Instagram. Повторите попытку."},502)}
   if(!upstream.ok||!upstream.body)return json({ok:false,error:"instagram_media_download_failed",message:"CDN Instagram не отдал видеофайл."},502);
   const contentType=(upstream.headers.get("content-type")||"video/mp4").split(";")[0].trim().toLowerCase();
   if(!(contentType.startsWith("video/")||contentType==="application/octet-stream"))return json({ok:false,error:"instagram_media_not_video",message:"Источник вернул не видеофайл."},502);
