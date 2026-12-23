@@ -1229,3 +1229,18 @@ test("Instagram Grid exposes manual Trial Reel link import for items outside aut
     "добавьте ссылку вручную в блок выше"
   ])assert.ok(DASHBOARD_HTML.includes(expected),"Trial Reel import UI is missing: "+expected);
 });
+
+
+test("Instagram Reel viewer fills the viewport and removes outer gutters at every breakpoint",async()=>{
+  const {DASHBOARD_DESIGN_CSS}=await import("../dashboard-design-system.js");
+  for(const expected of [
+    "position:fixed!important;inset:0!important",
+    "width:100vw!important;height:100vh!important;height:100dvh!important",
+    "margin:0!important;padding:0!important;border:0!important;border-radius:0!important",
+    "grid-template-columns:clamp(168px,18vw,240px) minmax(0,1fr) clamp(280px,29vw,380px)",
+    "@media(max-width:860px)",
+    "grid-template-rows:auto minmax(230px,min(54dvh,520px)) minmax(0,1fr)",
+    "@media(max-width:520px)",
+    "@media(max-width:360px)"
+  ])assert.ok(DASHBOARD_DESIGN_CSS.includes(expected),"fullscreen responsive viewer is missing: "+expected);
+});
