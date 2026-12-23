@@ -750,7 +750,7 @@ function gridMediaPreview(item){
     productType:item?.media_product_type||null,
     timestamp:item?.timestamp||null,
     permalink:item?.permalink||null,
-    thumbnailUrl:typeof thumbnail==="string"&&thumbnail.startsWith("https://")?thumbnail:null,
+    thumbnailUrl:typeof thumbnail==="string"&&thumbnail.startsWith("https://")?thumbnail:null,\n    videoUrl:isVideo&&typeof item?.media_url==="string"&&item.media_url.startsWith("https://")?item.media_url:null,
     childCount:children.length
   };
 }
@@ -1414,7 +1414,7 @@ async function getInstagramGrid(env){
     for(let offset=0;offset<trialRows.length;offset+=4){
       const batch=trialRows.slice(offset,offset+4);
       const details=await Promise.allSettled(batch.map(row=>graphGet(
-        "/"+encodeURIComponent(String(row.external_post_id))+"?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url",
+        "/"+encodeURIComponent(String(row.external_post_id))+"?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url",
         token
       )));
       details.forEach((result,index)=>{
