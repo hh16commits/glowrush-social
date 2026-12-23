@@ -1344,7 +1344,7 @@ test("Instagram comment count uses correct Russian singular, paucal and plural f
   assert.ok(modal.includes("const commentWord=count=>count%10===1&&count%100!==11"));
   assert.ok(modal.includes("count%10>=2&&count%10<=4"));
   assert.ok(modal.includes("count%100<12||count%100>14"));
-  assert.ok(modal.includes("commentWord(commentsDisplayed)"));
+  assert.ok(modal.includes("setCommentsStatus(commentsDisplayed)"));
 });
 
 
