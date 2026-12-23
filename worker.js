@@ -312,7 +312,7 @@ async function downloadInstagramGridVideo(request,mediaId,env){
   if(Number.isFinite(completeLength)&&completeLength>250*1024*1024)return json({ok:false,error:"instagram_media_too_large",message:"Видео превышает допустимый размер скачивания 250 МБ."},413);
   const responseHeaders=new Headers({
     "Content-Type":contentType,
-    "Content-Disposition":"attachment; filename=\\"GlowRush_Reel_"+mediaId+(contentType==="video/webm"?".webm":contentType==="video/quicktime"?".mov":".mp4")+"\\"",
+    "Content-Disposition":"attachment; filename=\"GlowRush_Reel_"+mediaId+(contentType==="video/webm"?".webm":contentType==="video/quicktime"?".mov":".mp4")+"\"",
     "Cache-Control":"private, no-store, max-age=0",
     "X-Content-Type-Options":"nosniff",
     "Accept-Ranges":upstream.headers.get("accept-ranges")||"bytes"
