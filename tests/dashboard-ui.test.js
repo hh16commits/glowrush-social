@@ -369,7 +369,7 @@ test("Instagram Grid provides a rich delete preview, display settings and video 
   assert.ok(script.includes("instagram-grid-metrics"));
   assert.ok(script.includes("/admin/grid/insights?ids="));
   assert.ok(script.includes("data-grid-video-metrics"));
-  assert.ok(workerSource.includes('encodeURIComponent("views,likes,reposts")'));
+  assert.ok(workerSource.includes('encodeURIComponent(metricNames.join(","))'));
   assert.ok(script.includes("async function deleteInstagramMedia(item,button)"));
   assert.ok(script.includes("/admin/instagram/media/"));
   assert.ok(script.includes('method:"DELETE"'));
