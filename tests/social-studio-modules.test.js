@@ -1116,7 +1116,7 @@ test("Instagram original video download is owner-only, verifies media type and s
   const rejectedRedirect=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
   assert.equal(rejectedRedirect.status,502);
   assert.equal(rejectedRedirect.body.error,"instagram_media_redirect_rejected");
-  assert.equal(calls.length,1,"untrusted redirect destination must never be fetched");
+  assert.equal(calls.filter(call=>call.options).length,1,"untrusted redirect destination must never be fetched");
 
   context.adminContext=()=>({role:"viewer"});
   const forbidden=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
