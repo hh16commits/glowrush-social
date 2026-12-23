@@ -1184,6 +1184,16 @@ test("Instagram original video download is owner-only, verifies media type and s
 });
 
 
+
+test("Fullscreen Reel viewer locks background page scroll and restores it after the last viewer closes",()=>{
+  const {script}=dashboard();
+  const modal=functionSource(script,"function openInstagramGridMedia(item)");
+  assert.ok(modal.includes('document.documentElement.classList.add("instagram-grid-viewer-open")'));
+  assert.ok(modal.includes('document.body.classList.add("instagram-grid-viewer-open")'));
+  assert.ok(modal.includes('document.querySelector(".instagram-grid-dialog[open]")'));
+  assert.ok(DASHBOARD_HTML.includes("html.instagram-grid-viewer-open"));
+});
+
 test("Instagram Reel viewer combines searchable Social Workspace navigation with an immersive Cinema player",()=>{
   const {script}=dashboard();
   const modal=functionSource(script,"function openInstagramGridMedia(item)");
@@ -1243,4 +1253,52 @@ test("Instagram Reel viewer fills the viewport and removes outer gutters at ever
     "@media(max-width:520px)",
     "@media(max-width:360px)"
   ])assert.ok(DASHBOARD_DESIGN_CSS.includes(expected),"fullscreen responsive viewer is missing: "+expected);
+});
+
+
+test("JSON response helper supports both numeric statuses and ResponseInit options",async()=>{
+  const jsonFn=functionSource(worker,"function json(data, statusOrInit = 200)");
+  const context={Response,Headers};
+  new vm.Script(jsonFn).runInNewContext(context);
+  const normal=context.json({ok:true},403);
+  assert.equal(normal.status,403);
+  const optionResponse=context.json({ok:true,items:[]},{headers:{"Cache-Control":"private, no-store, max-age=0"}});
+  assert.equal(optionResponse.status,200);
+  assert.equal(optionResponse.headers.get("cache-control"),"private, no-store, max-age=0");
+  assert.deepEqual(await optionResponse.json(),{ok:true,items:[]});
+});
+
+test("Instagram Grid comments endpoint returns a successful JSON response with private cache headers",async()=>{
+  const jsonFn=functionSource(worker,"function json(data, statusOrInit = 200)");
+  const commentsFn=functionSource(worker,"async function getInstagramGridComments(request,url,env)");
+  const calls=[];
+  const context={
+    Response,Headers,
+    adminContext:()=>({role:"owner"}),
+    resolveInstagramAccountId:()=> "17841473206961066",
+    insightsErrorMessage:error=>error.message,
+    graphGet:async(path,token)=>{
+      calls.push({path,token});
+      if(path==="/17841473206961066/media?fields=id&limit=100")return {data:[{id:"17900000000000000"}]};
+      if(path==="/17900000000000000/comments?fields=id,text,timestamp,username,like_count&limit=12")
+        return {data:[{id:"comment-1",text:"Красиво!",username:"customer",timestamp:"2026-12-23T09:00:00+0000",like_count:2}]};
+      throw new Error("Unexpected Graph request: "+path);
+    },
+    env:{
+      META_SYSTEM_USER_ACCESS_TOKEN:"read-token",
+      DB:{prepare(){return {bind(){return this},first:async()=>({id:"channel-1"})}}}
+    }
+  };
+  new vm.Script(jsonFn).runInNewContext(context);
+  new vm.Script(commentsFn).runInNewContext(context);
+  const url=new URL("https://glowrush-social.test/admin/grid/comments?media_id=17900000000000000");
+  const request=new Request("https://glowrush-social.test/admin/grid/comments");
+  const response=await context.getInstagramGridComments(request,url,context.env);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("cache-control"),"private, no-store, max-age=0");
+  const payload=await response.json();
+  assert.equal(payload.ok,true);
+  assert.equal(payload.items.length,1);
+  assert.equal(payload.items[0].username,"customer");
+  assert.equal(calls.length,2);
 });
