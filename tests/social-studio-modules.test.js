@@ -1085,7 +1085,7 @@ test("Instagram original video download is owner-only, verifies media type and s
   assert.match(response.headers.get("content-disposition"),/GlowRush_Reel_17900000000000000\.mp4/);
   assert.equal(await response.text(),"video-content");
   assert.equal(calls[0].token,"read-token");
-  assert.equal(calls[1].options.redirect,"follow");
+  assert.equal(calls[1].options.redirect,"manual");
   assert.equal(response.headers.get("accept-ranges"),"bytes");
 
   calls.length=0;
@@ -1095,6 +1095,28 @@ test("Instagram original video download is owner-only, verifies media type and s
   assert.equal(ranged.headers.get("content-range"),"bytes 0-12/100");
   assert.equal(ranged.headers.get("content-length"),"13");
   assert.equal(calls[1].options.headers.range,"bytes=0-12");
+
+  calls.length=0;
+  context.fetch=async(url,options)=>{
+    calls.push({url,options});
+    if(calls.length===1)return new Response(null,{status:302,headers:{location:"https://video.cdninstagram.com/final.mp4"}});
+    return new Response("redirected-video",{status:200,headers:{"content-type":"video/mp4"}});
+  };
+  const redirected=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
+  assert.equal(redirected.status,200);
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].options.redirect,"manual");
+  assert.equal(calls[1].url,"https://video.cdninstagram.com/final.mp4");
+
+  calls.length=0;
+  context.fetch=async(url,options)=>{
+    calls.push({url,options});
+    return new Response(null,{status:302,headers:{location:"https://evil.example/steal"}});
+  };
+  const rejectedRedirect=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
+  assert.equal(rejectedRedirect.status,502);
+  assert.equal(rejectedRedirect.body.error,"instagram_media_redirect_rejected");
+  assert.equal(calls.length,1,"untrusted redirect destination must never be fetched");
 
   context.adminContext=()=>({role:"viewer"});
   const forbidden=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
