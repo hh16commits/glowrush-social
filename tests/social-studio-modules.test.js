@@ -991,6 +991,18 @@ test("Instagram Grid identifies scheduled local Reels as ordinary Reels and keep
   assert.deepEqual(JSON.parse(JSON.stringify(classify({mediaType:"IMAGE",productType:"FEED"}))),{trial:false,regular:false});
 });
 
+test("Instagram Grid refreshes expired preview URLs from Meta on demand",()=>{
+  const {script:ui}=dashboard();
+  const modal=functionSource(ui,"function openInstagramGridMedia(item)");
+  assert.match(modal,/refreshPreview\(false\)/);
+  assert.match(modal,/\/admin\/instagram\/media\//);
+  assert.match(modal,/\/preview/);
+  assert.match(modal,/Повторить загрузку/);
+  assert.match(worker,/async function getInstagramGridMediaPreview\(request,mediaId,env\)/);
+  assert.match(worker,/instagramMediaPreviewMatch/);
+  assert.match(worker,/media_url,children\{media_type,media_url,thumbnail_url\}/);
+});
+
 test("Instagram Grid opens Instagram media in an in-app dialog and streams original downloads",()=>{
   const {script:ui}=dashboard();
   assert.ok(ui.includes("function openInstagramGridMedia(item)"));
