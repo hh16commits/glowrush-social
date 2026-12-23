@@ -228,6 +228,32 @@ async function graphGet(path, token) {
   return body;
 }
 
+async function getInstagramGridMediaPreview(request,mediaId,env){
+  const identity=adminContext(request);
+  if(!["owner","admin","editor","approver","viewer"].includes(identity.role))return json({ok:false,error:"forbidden"},403);
+  if(!isValidInstagramMediaId(mediaId))return json({ok:false,error:"invalid_instagram_media_id"},400);
+  const accountId=resolveInstagramAccountId(env);
+  if(!accountId)return json({ok:false,error:"instagram_account_not_configured"},503);
+  const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
+  if(!token)return json({ok:false,error:"instagram_grid_read_token_missing"},503);
+  if(!env.DB)return json({ok:false,error:"database_not_ready"},503);
+  const channel=await env.DB.prepare(
+    "SELECT id FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
+  ).bind(accountId).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
+  let detail;
+  try{
+    detail=await graphGet("/"+encodeURIComponent(mediaId)+"?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,children{media_type,media_url,thumbnail_url}",token);
+  }catch(error){
+    const metaError=error?.metaError||{};
+    return json({ok:false,error:"instagram_media_preview_lookup_failed",metaCode:metaError.code??null,metaSubcode:metaError.subcode??null,message:insightsErrorMessage(error)},502);
+  }
+  if(String(detail.id||"")!==mediaId)return json({ok:false,error:"instagram_media_not_found"},404);
+  return json({ok:true,media:gridMediaPreview(detail),refreshedAt:new Date().toISOString()},{
+    headers:{"Cache-Control":"private, no-store, max-age=0"}
+  });
+}
+
 async function downloadInstagramGridVideo(request,mediaId,env){
   const identity=adminContext(request);
   if(!["owner","admin"].includes(identity.role))return json({ok:false,error:"forbidden",message:"Скачивание оригиналов доступно только владельцу и администраторам."},403);
@@ -4124,7 +4150,9 @@ export default {
           return await publishDraft(publishMatch[1], env);
         }
 
-        if (request.method === "POST" && url.pathname === "/admin/ai/caption") {
+        if (request.method === "POST" && url.pathname ===        const instagramMediaPreviewMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/preview$/);
+        if(request.method==="GET"&&instagramMediaPreviewMatch)return await getInstagramGridMediaPreview(request,instagramMediaPreviewMatch[1],env);
+ "/admin/ai/caption") {
           return await generateCaption(request,env);
         }
         if(request.method==="POST"&&url.pathname==="/admin/ai/translate")return await translateCaption(request,env);
