@@ -1085,7 +1085,7 @@ test("Instagram original video download is owner-only, verifies media type and s
   assert.match(response.headers.get("content-disposition"),/GlowRush_Reel_17900000000000000\.mp4/);
   assert.equal(await response.text(),"video-content");
   assert.equal(calls[0].token,"read-token");
-  assert.equal(calls[1].options.redirect,"manual");
+  assert.equal(calls.find(call=>call.options)?.options.redirect,"manual");
   assert.equal(response.headers.get("accept-ranges"),"bytes");
 
   calls.length=0;
@@ -1094,7 +1094,7 @@ test("Instagram original video download is owner-only, verifies media type and s
   assert.equal(ranged.status,206);
   assert.equal(ranged.headers.get("content-range"),"bytes 0-12/100");
   assert.equal(ranged.headers.get("content-length"),"13");
-  assert.equal(calls[1].options.headers.range,"bytes=0-12");
+  assert.equal(calls.find(call=>call.options?.headers?.range)?.options.headers.range,"bytes=0-12");
 
   calls.length=0;
   context.fetch=async(url,options)=>{
