@@ -1310,6 +1310,7 @@ test("Reel viewer keeps publication context visible while comments and insights 
   for(const expected of [
     "instagram-grid-post-summary",
     "instagram-grid-caption-toggle",
+    "Показать или свернуть описание публикации",
     "instagram-grid-dialog-info-scroll",
     "info.append(postSummary,infoScroll,actions)",
     "infoScroll.scrollTo({top:0,behavior:\"smooth\"})",
