@@ -1201,3 +1201,23 @@ test("Instagram Reel viewer keeps the media stage mounted and shows engagement a
   assert.ok(DASHBOARD_HTML.includes(".instagram-grid-media-content video,"));
   assert.ok(DASHBOARD_HTML.includes("grid-template-rows:minmax(280px,60dvh)"));
 });
+
+
+test("Instagram Grid exposes manual Trial Reel link import for items outside automatic discovery",()=>{
+  const {script}=dashboard();
+  for(const expected of [
+    "async function importInstagramTrialReels()",
+    "/admin/grid/trial-reels/import",
+    "body:JSON.stringify({permalinks})",
+    "permalinks.length>25",
+    "gridTrialReelImportForm",
+    "gridTrialReelImportSubmit"
+  ])assert.ok(script.includes(expected),"manual Trial Reel import is missing: "+expected);
+  for(const expected of [
+    "Добавить Trial Reels по ссылке",
+    "Ссылки на Trial Reels",
+    "Будет сохранена только ссылка в GlowRush Social",
+    "максимум 25 за раз",
+    "добавьте ссылку вручную в блок выше"
+  ])assert.ok(DASHBOARD_HTML.includes(expected),"Trial Reel import UI is missing: "+expected);
+});
