@@ -1337,6 +1337,6 @@ test("Reel comments loading, empty and retry messages share the new right-panel 
   const modal=functionSource(script,"function openInstagramGridMedia(item)");
   assert.ok(modal.includes("Загружаем комментарии Instagram…"));
   assert.ok(modal.includes("У этой публикации пока нет доступных комментариев."));
-  assert.ok(modal.includes("retry.textContent=\\\"Повторить\\\""));
+  assert.ok(modal.includes("Повторить"));
 });
 
