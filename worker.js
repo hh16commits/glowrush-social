@@ -3524,7 +3524,8 @@ async function publishDraft(postId, env) {
             ok:true,processing:true,postId,containerId:null,
             status:childStatus.status_code||"IN_PROGRESS",
             pendingMediaId:asset.id,
-            message:"Instagram is still processing a Carousel slide. Retry later; completed child containers are saved and will not be recreated."
+            retryAfterMs:15000,
+            message:"Instagram is still processing a Carousel slide. Check again in about 15 seconds; completed child containers are saved and will not be recreated."
           },202);
         }
       }
@@ -3565,15 +3566,10 @@ async function publishDraft(postId, env) {
       await saveParentContainer(containerId);
     }
 
-    let status=null;
-    for(let attempt=0;attempt<6;attempt++){
-      status=await graphGet("/"+encodeURIComponent(containerId)+"?fields=status_code,status",token);
-      if(status.status_code==="FINISHED")break;
-      if(status.status_code==="ERROR"||status.status_code==="EXPIRED"){
-        if(isMultiContainer)await clearMultiContainers();
-        throw new Error("Meta media container status: "+status.status_code+(status.status?" — "+status.status:""));
-      }
-      if(attempt<5)await new Promise(resolve=>setTimeout(resolve,1500));
+    const status=await graphGet("/"+encodeURIComponent(containerId)+"?fields=status_code,status",token);
+    if(status?.status_code==="ERROR"||status?.status_code==="EXPIRED"){
+      if(isMultiContainer)await clearMultiContainers();
+      throw new Error("Meta media container status: "+status.status_code+(status.status?" — "+status.status:""));
     }
     if(!status||status.status_code!=="FINISHED"){
       outcome="processing";
@@ -3581,7 +3577,8 @@ async function publishDraft(postId, env) {
       return json({
         ok:true,processing:true,postId,containerId,
         status:status?.status_code||"IN_PROGRESS",
-        message:"Meta is still processing the media. Retry later to continue the same container."
+        retryAfterMs:15000,
+        message:"Instagram is still processing the media. Check again in about 15 seconds; the existing container will be reused."
       },202);
     }
 
@@ -4098,7 +4095,7 @@ export default {
 
         if (request.method === "GET" && url.pathname === "/admin/posts") {
           const result = await env.DB.prepare(
-            "SELECT p.id, p.caption, p.post_type, p.status, p.approval_status, p.scheduled_at, p.published_at, p.created_at, p.trial_strategy, t.status AS target_status, t.external_post_id, t.publish_lock_token, t.publish_lock_expires_at, t.media_ids_json, json_extract(t.media_ids_json, '$[0]') AS media_id, m.mime_type, m.original_filename, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
+            "SELECT p.id, p.caption, p.post_type, p.status, p.approval_status, p.scheduled_at, p.published_at, p.created_at, p.trial_strategy, t.status AS target_status, t.external_post_id, t.error_message, t.publish_lock_token, t.publish_lock_expires_at, t.media_ids_json, json_extract(t.media_ids_json, '$[0]') AS media_id, m.mime_type, m.original_filename, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
           ).all();
           return json({ ok: true, posts: (result.results || []).map(post=>({...post,is_trial_reel:post.trial_strategy!=="none"?1:0,trial_graduation_strategy:post.trial_strategy==="SS_PERFORMANCE"?"SS_PERFORMANCE":"MANUAL"})) });
         }
