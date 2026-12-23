@@ -4150,9 +4150,7 @@ export default {
           return await publishDraft(publishMatch[1], env);
         }
 
-        if (request.method === "POST" && url.pathname ===        const instagramMediaPreviewMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/preview$/);
-        if(request.method==="GET"&&instagramMediaPreviewMatch)return await getInstagramGridMediaPreview(request,instagramMediaPreviewMatch[1],env);
- "/admin/ai/caption") {
+        if (request.method === "POST" && url.pathname === "/admin/ai/caption") {
           return await generateCaption(request,env);
         }
         if(request.method==="POST"&&url.pathname==="/admin/ai/translate")return await translateCaption(request,env);
@@ -4172,6 +4170,8 @@ export default {
         if (request.method === "GET" && url.pathname === "/admin/grid/insights") {
           return await getInstagramGridInsights(url,env);
         }
+        const instagramMediaPreviewMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/preview$/);
+        if(request.method==="GET"&&instagramMediaPreviewMatch)return await getInstagramGridMediaPreview(request,instagramMediaPreviewMatch[1],env);
         const instagramMediaDownloadMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/download$/);
         if(request.method==="GET"&&instagramMediaDownloadMatch)return await downloadInstagramGridVideo(request,instagramMediaDownloadMatch[1],env);
         if(request.method==="POST"&&url.pathname==="/admin/grid/trial-reels/sync")return await syncInstagramTrialReels(request,env);
