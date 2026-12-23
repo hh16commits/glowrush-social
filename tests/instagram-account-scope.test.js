@@ -40,7 +40,7 @@ test("Staging Worker keeps isolated bindings, explicit environment guard and Cro
 });
 
 test("Instagram media deletion is owner/admin-only, confirmed and scoped to the connected account", () => {
-  assert.ok(worker.includes('import { isSupportedInstagramMediaType, normalizeInstagramDeleteError } from "./instagram-media-capability.js";'));
+  assert.ok(worker.includes('import { isSupportedInstagramMediaType, normalizeInstagramDeleteError, normalizeInstagramMediaReadError } from "./instagram-media-capability.js";'));
   const deleteStart = worker.indexOf("async function deleteInstagramMedia(request,mediaId,env) {");
   const deleteEnd = worker.indexOf("async function testTelegram(request,env){", deleteStart);
   assert.ok(deleteStart >= 0 && deleteEnd > deleteStart, "Instagram delete handler exists");
@@ -52,7 +52,8 @@ test("Instagram media deletion is owner/admin-only, confirmed and scoped to the 
   assert.ok(handler.includes('"/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type,timestamp,permalink&limit=100"'));
   assert.ok(handler.includes('String(item?.id||"")===mediaId'));
   assert.ok(handler.includes('isSupportedInstagramMediaType(media.media_type)'));
-  assert.ok(handler.includes('graphDelete("/"+encodeURIComponent(mediaId),token)'));
+  assert.ok(handler.includes('graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type,timestamp,permalink&limit=100",readToken)'));
+  assert.ok(handler.includes('graphDelete("/"+encodeURIComponent(mediaId),deleteToken)'));
   assert.ok(handler.includes('recordActivity(env'));
   assert.equal(handler.includes("env.MEDIA.delete"), false);
   assert.equal(worker.includes("getInstagramCleanupStatus"), false);
