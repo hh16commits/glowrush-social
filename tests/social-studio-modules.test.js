@@ -1106,7 +1106,7 @@ test("Instagram Grid Insights and comments endpoints return only owned-media met
   assert.ok(worker.includes('url.pathname==="/admin/grid/comments"'));
   assert.ok(worker.includes('url.pathname==="/admin/grid/comment-replies"'));
   assert.ok(worker.includes('url.pathname==="/admin/grid/comment-action"'));
-  assert.ok(worker.includes('"/"+encodeURIComponent(mediaId)+"/comments?fields=id,text,timestamp,username,like_count&limit=12"'));
+  assert.ok(worker.includes('"/"+encodeURIComponent(mediaId)+"/comments?fields=id,text,timestamp,username,like_count,hidden,comment_count,parent_id&limit=12"'));
   assert.ok(worker.includes("instagram_media_not_owned"));
   assert.ok(worker.includes("shareCount"));
 });
@@ -1282,11 +1282,11 @@ test("Instagram Grid comments endpoint paginates with a validated cursor and pri
     graphGet:async(path,token)=>{
       calls.push({path,token});
       if(path==="/17841473206961066/media?fields=id&limit=100")return {data:[{id:"17900000000000000"}]};
-      if(path==="/17900000000000000/comments?fields=id,text,timestamp,username,like_count&limit=12")return {
+      if(path==="/17900000000000000/comments?fields=id,text,timestamp,username,like_count,hidden,comment_count,parent_id&limit=12")return {
         data:[{id:"comment-1",text:"Красиво!",username:"customer",timestamp:"2026-12-23T09:00:00+0000",like_count:2}],
         paging:{next:"https://graph.example/next",cursors:{after:"cursor-2"}}
       };
-      if(path==="/17900000000000000/comments?fields=id,text,timestamp,username,like_count&limit=12&after=cursor-2")
+      if(path==="/17900000000000000/comments?fields=id,text,timestamp,username,like_count,hidden,comment_count,parent_id&limit=12&after=cursor-2")
         return {data:[{id:"comment-2",text:"Спасибо!",username:"glowrush",timestamp:"2026-12-23T10:00:00+0000",like_count:0}]};
       throw new Error("Unexpected Graph request: "+path);
     },
