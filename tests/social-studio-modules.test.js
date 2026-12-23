@@ -1086,7 +1086,7 @@ test("Instagram Grid viewer exposes original download, sound, playback, metrics,
   for(const expected of [
     "instagram-grid-dialog-actions","Скачать оригинал","downloadInstagramGridVideo(item,b)",
     "Открыть в Instagram","Удалить","instagram-grid-audio-toggle","Звук выключен",
-    "video.muted=true","video.muted=!video.muted","video.autoplay=true",
+    "video.muted=true","video.muted=!video.muted","video.autoplay=false",'video.addEventListener("click"',"instagram-grid-play-overlay","mediaStage.replaceChildren(video,playToggle)",
     "instagram-grid-engagement","Поделиться","navigator.share","navigator.clipboard",
     "/admin/grid/comments?media_id=","Статистика публикации","Поделились"
   ])assert.ok(modal.includes(expected),"viewer is missing: "+expected);
@@ -1339,5 +1339,24 @@ test("Reel comments loading, empty and retry messages share the new right-panel 
   assert.ok(modal.includes("Загружаем комментарии Instagram…"));
   assert.ok(modal.includes("У этой публикации пока нет доступных комментариев."));
   assert.ok(modal.includes("Повторить"));
+});
+
+
+test("Instagram Reel opens paused on its poster with a centered play overlay and preserves intrinsic video ratio",()=>{
+  const {script}=dashboard();
+  const modal=functionSource(script,"function openInstagramGridMedia(item)");
+  for(const expected of [
+    "video.autoplay=false",
+    "video.poster=posterUrl",
+    "playToggle.className=\"instagram-grid-play-overlay\"",
+    "playToggle.hidden=!video.paused",
+    "mediaStage.replaceChildren(video,playToggle)",
+    'video.addEventListener("click"'
+  ])assert.ok(modal.includes(expected),"Instagram-style playback is missing: "+expected);
+  assert.ok(!modal.includes("video.autoplay=true"));
+  assert.ok(!modal.includes("mediaStage.replaceChildren(video,playToggle);mediaWrap.append(audioToggle);video.play()"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-play-overlay{"));
+  assert.ok(DASHBOARD_HTML.includes("width:auto!important;height:100%!important"));
+  assert.ok(DASHBOARD_HTML.includes("object-fit:contain!important"));
 });
 
