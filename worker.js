@@ -17,6 +17,7 @@ const META_API_VERSION = "v27.0";
 const VERIFIED_FACEBOOK_PAGE_ID = "1267430826461289";
 const META_SYSTEM_USER_REQUIRED_SCOPES = Object.freeze({
   grid: ["instagram_basic", "pages_show_list", "pages_read_engagement"],
+  comments: ["instagram_basic", "instagram_manage_comments", "pages_read_engagement"],
   publishing: ["instagram_content_publish"],
   insights: ["instagram_manage_insights"]
 });
@@ -1259,16 +1260,104 @@ async function getInstagramGridComments(request,url,env){
   }
   if(!owned)return json({ok:false,error:"instagram_media_not_owned"},404);
   try{
-    const commentsPath="/"+encodeURIComponent(mediaId)+"/comments?fields=id,text,timestamp,username,like_count&limit=12"+(after?"&after="+encodeURIComponent(after):"");
+    const commentsPath="/"+encodeURIComponent(mediaId)+"/comments?fields=id,text,timestamp,username,like_count,hidden,comment_count,parent_id&limit=12"+(after?"&after="+encodeURIComponent(after):"");
     const response=await graphGet(commentsPath,token);
     const items=(Array.isArray(response.data)?response.data:[]).map(item=>({
       id:String(item.id||""),text:String(item.text||""),username:String(item.username||"Instagram user"),
-      timestamp:item.timestamp||null,likeCount:Number.isFinite(Number(item.like_count))?Number(item.like_count):null
+      timestamp:item.timestamp||null,likeCount:Number.isFinite(Number(item.like_count))?Number(item.like_count):null,
+      hidden:item.hidden===true,replyCount:Number.isFinite(Number(item.comment_count))?Number(item.comment_count):0,
+      parentId:item.parent_id?String(item.parent_id):null
     })).filter(item=>item.id&&item.text);
     const nextAfter=typeof response.paging?.cursors?.after==="string"?response.paging.cursors.after:"";
     const hasMore=Boolean(response.paging?.next&&nextAfter);
     return json({ok:true,items,hasMore,nextAfter:hasMore?nextAfter:null,generatedAt:new Date().toISOString()},{headers:{"Cache-Control":"private, no-store, max-age=0"}});
   }catch(error){return json({ok:false,error:"instagram_comments_unavailable",message:insightsErrorMessage(error)},502)}
+}
+async function getInstagramGridCommentContext(request,mediaId,commentId,env,write=false){
+  if(!/^[0-9]{5,30}$/.test(String(mediaId||"")))return {ok:false,response:json({ok:false,error:"invalid_instagram_media_id"},400)};
+  if(!/^[0-9]{5,30}$/.test(String(commentId||"")))return {ok:false,response:json({ok:false,error:"invalid_instagram_comment_id"},400)};
+  const identity=adminContext(request);
+  const allowed=write?["owner","admin"]:["owner","admin","editor","approver","viewer"];
+  if(!allowed.includes(identity.role))return {ok:false,response:json({ok:false,error:"forbidden",message:write?"Ответы и модерация доступны только владельцу и администраторам.":"forbidden"},403)};
+  const accountId=resolveInstagramAccountId(env),token=env.META_SYSTEM_USER_ACCESS_TOKEN;
+  if(!accountId)return {ok:false,response:json({ok:false,error:"instagram_account_not_configured"},503)};
+  if(!token)return {ok:false,response:json({ok:false,error:"meta_token_missing"},503)};
+  if(!env.DB)return {ok:false,response:json({ok:false,error:"database_not_ready"},503)};
+  const channel=await env.DB.prepare("SELECT id FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1").bind(accountId).first();
+  if(!channel?.id)return {ok:false,response:json({ok:false,error:"instagram_channel_not_connected"},409)};
+  let owned=false;
+  try{
+    const feed=await graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id&limit=100",token);
+    owned=(Array.isArray(feed.data)?feed.data:[]).some(item=>String(item?.id||"")===String(mediaId));
+  }catch(error){
+    return {ok:false,response:json({ok:false,error:"instagram_media_lookup_failed",message:insightsErrorMessage(error)},502)};
+  }
+  if(!owned){
+    const row=await env.DB.prepare("SELECT 1 AS found FROM social_trial_reel_catalog WHERE channel_id=? AND instagram_account_id=? AND media_id=? AND deleted_at IS NULL LIMIT 1").bind(channel.id,accountId,String(mediaId)).first().catch(()=>null);
+    owned=Boolean(row?.found);
+  }
+  if(!owned)return {ok:false,response:json({ok:false,error:"instagram_media_not_owned"},404)};
+  let comment;
+  try{comment=await graphGet("/"+encodeURIComponent(commentId)+"?fields=id,hidden,media{id},parent_id",token)}
+  catch(error){
+    return {ok:false,response:json({ok:false,error:"instagram_comment_lookup_failed",message:insightsErrorMessage(error),metaCode:error?.metaError?.code??null,metaSubcode:error?.metaError?.subcode??null},502)};
+  }
+  if(String(comment.id||"")!==String(commentId)||String(comment.media?.id||"")!==String(mediaId))
+    return {ok:false,response:json({ok:false,error:"instagram_comment_not_on_media"},404)};
+  return {ok:true,accountId,token,channel,comment,identity};
+}
+async function getInstagramGridCommentReplies(request,url,env){
+  const mediaId=String(url.searchParams.get("media_id")||"").trim();
+  const commentId=String(url.searchParams.get("comment_id")||"").trim();
+  const after=String(url.searchParams.get("after")||"").trim();
+  if(after&&!/^[A-Za-z0-9+/_=-]{1,512}$/.test(after))return json({ok:false,error:"invalid_instagram_comments_cursor"},400);
+  const context=await getInstagramGridCommentContext(request,mediaId,commentId,env,false);
+  if(!context.ok)return context.response;
+  try{
+    const path="/"+encodeURIComponent(commentId)+"/replies?fields=id,text,timestamp,username,like_count,hidden,parent_id&limit=12"+(after?"&after="+encodeURIComponent(after):"");
+    const response=await graphGet(path,context.token);
+    const items=(Array.isArray(response.data)?response.data:[]).map(item=>({
+      id:String(item.id||""),text:String(item.text||""),username:String(item.username||"Instagram user"),
+      timestamp:item.timestamp||null,likeCount:Number.isFinite(Number(item.like_count))?Number(item.like_count):null,
+      hidden:item.hidden===true,parentId:item.parent_id?String(item.parent_id):null
+    })).filter(item=>item.id&&item.text);
+    const nextAfter=typeof response.paging?.cursors?.after==="string"?response.paging.cursors.after:"";
+    const hasMore=Boolean(response.paging?.next&&nextAfter);
+    return json({ok:true,items,hasMore,nextAfter:hasMore?nextAfter:null},{headers:{"Cache-Control":"private, no-store, max-age=0"}});
+  }catch(error){
+    return json({ok:false,error:"instagram_comment_replies_unavailable",message:insightsErrorMessage(error),metaCode:error?.metaError?.code??null,metaSubcode:error?.metaError?.subcode??null},502);
+  }
+}
+async function postInstagramGridCommentAction(request,env){
+  const parsed=await readAiJson(request,8192);
+  if(!parsed.ok)return json({ok:false,error:parsed.error},parsed.status);
+  const input=parsed.value&&typeof parsed.value==="object"&&!Array.isArray(parsed.value)?parsed.value:{};
+  const mediaId=String(input.mediaId||"").trim(),commentId=String(input.commentId||"").trim();
+  const action=String(input.action||"").trim();
+  if(!["reply","hide","unhide"].includes(action))return json({ok:false,error:"instagram_comment_action_invalid"},400);
+  const context=await getInstagramGridCommentContext(request,mediaId,commentId,env,true);
+  if(!context.ok)return context.response;
+  if(action==="reply"){
+    const message=typeof input.message==="string"?input.message.trim():"";
+    if(!message||message.length>1000)return json({ok:false,error:"instagram_comment_reply_message_invalid",message:"Ответ должен содержать от 1 до 1000 символов."},400);
+    if(context.comment.hidden===true)return json({ok:false,error:"instagram_hidden_comment_cannot_be_replied_to",message:"Сначала покажите комментарий, затем можно будет ответить."},409);
+    try{
+      const result=await graphPost("/"+encodeURIComponent(commentId)+"/replies",context.token,{message});
+      return json({ok:true,action,commentId,replyId:result.id?String(result.id):null,generatedAt:new Date().toISOString()},{headers:{"Cache-Control":"private, no-store, max-age=0"}});
+    }catch(error){
+      const metaCode=error?.metaError?.code??null;
+      return json({ok:false,error:"instagram_comment_reply_failed",message:Number(metaCode)===200?"Meta отклонила публичный ответ. Проверьте instagram_manage_comments, доступ System User к Instagram и ограничения Meta.":insightsErrorMessage(error),metaCode,metaSubcode:error?.metaError?.subcode??null},502);
+    }
+  }
+  const desiredHidden=action==="hide";
+  if(context.comment.hidden===desiredHidden)return json({ok:true,action,commentId,hidden:desiredHidden,unchanged:true});
+  try{
+    await graphPost("/"+encodeURIComponent(commentId)+"?hide="+String(desiredHidden),context.token,{});
+    return json({ok:true,action,commentId,hidden:desiredHidden,generatedAt:new Date().toISOString()},{headers:{"Cache-Control":"private, no-store, max-age=0"}});
+  }catch(error){
+    const metaCode=error?.metaError?.code??null;
+    return json({ok:false,error:"instagram_comment_moderation_failed",message:Number(metaCode)===200?"Meta отклонила модерацию. Проверьте instagram_manage_comments и доступ System User к публикации.":insightsErrorMessage(error),metaCode,metaSubcode:error?.metaError?.subcode??null},502);
+  }
 }
 async function importInstagramTrialReels(request,env){
   const identity=adminContext(request);
@@ -4025,9 +4114,11 @@ export default {
             ?"Meta блокирует API-доступ на уровне приложения, разработчика или бизнес-безопасности. Проверьте Meta for Developers → Требуются действия, подтверждение аккаунта разработчика и ограничения Business Portfolio. Не перевыпускайте токены до снятия ограничения."
             :(!tokenPermissions.capabilities.grid.ready
               ?"В System User Token отсутствуют или не подтверждены права для чтения Instagram/Page. Для Grid нужны: "+META_SYSTEM_USER_REQUIRED_SCOPES.grid.join(", ")+"."
-              :(!facebookPage.verified
-                ?"System User Token не подтвердил доступ к Facebook Page и её связь с ожидаемым Instagram Business Account. Проверьте назначение Page и Instagram как активов этому System User."
-                :null));
+              :(!tokenPermissions.capabilities.comments.ready
+                ?"Для ответов и модерации комментариев не хватает разрешений: "+META_SYSTEM_USER_REQUIRED_SCOPES.comments.filter(scope=>!grantedScopes.includes(scope)).join(", ")+"."
+                :(!facebookPage.verified
+                  ?"System User Token не подтвердил доступ к Facebook Page и её связь с ожидаемым Instagram Business Account. Проверьте назначение Page и Instagram как активов этому System User."
+                  :null)));
           const connectedChannel=channelResult.status==="fulfilled"?channelResult.value:null;
           const channelRead=connectedChannel?.id&&String(connectedChannel.external_account_id)===accountId
             ?{verified:true,username:connectedChannel.username||null,error:null}
@@ -4240,6 +4331,8 @@ export default {
           return await getInstagramGridInsights(url,env);
         }
         if(request.method==="GET"&&url.pathname==="/admin/grid/comments")return await getInstagramGridComments(request,url,env);
+        if(request.method==="GET"&&url.pathname==="/admin/grid/comment-replies")return await getInstagramGridCommentReplies(request,url,env);
+        if(request.method==="POST"&&url.pathname==="/admin/grid/comment-action")return await postInstagramGridCommentAction(request,env);
         const instagramMediaPreviewMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/preview$/);
         if(request.method==="GET"&&instagramMediaPreviewMatch)return await getInstagramGridMediaPreview(request,instagramMediaPreviewMatch[1],env);
         const instagramMediaDownloadMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/download$/);
