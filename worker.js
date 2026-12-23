@@ -3,7 +3,7 @@ import { normalizeMetaGraphError, formatMetaGraphError } from "./meta-api-error.
 import { normalizePostMediaIds, validatePostMediaAssets, buildCarouselChildPayload, buildCarouselParentPayload, buildStoryContainerPayload, expectedInstagramMediaType, normalizeCarouselContainerState, resolveInstagramAccountId, isValidInstagramMediaId, normalizeInstagramTrialReelPermalink } from "./publishing-engine.js";
 import { normalizeFetchLayerTrialReels } from "./trial-reel-discovery.js";
 import { callFetchLayerTrialReels } from "./fetchlayer-mcp.js";
-import { isSupportedInstagramMediaType, normalizeInstagramDeleteError } from "./instagram-media-capability.js";
+import { isSupportedInstagramMediaType, normalizeInstagramDeleteError, normalizeInstagramMediaReadError } from "./instagram-media-capability.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
 import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct, summarizeCampaignPerformance } from "./growth-workspace.js";
@@ -2243,11 +2243,19 @@ async function deleteInstagramMedia(request,mediaId,env) {
   if(!env.DB)return json({ok:false,error:"database_not_ready"},503);
   const accountId=resolveInstagramAccountId(env);
   if(!accountId)return json({ok:false,error:"instagram_account_not_configured"},503);
-  const token=env.META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN;
-  if(!token)return json({
+  const readToken=env.META_SYSTEM_USER_ACCESS_TOKEN;
+  if(!readToken)return json({
+    ok:false,
+    error:"instagram_grid_read_token_missing",
+    phase:"ownership_check",
+    message:"Для проверки принадлежности публикации не настроен META_SYSTEM_USER_ACCESS_TOKEN. Токен удаления не использовался."
+  },503);
+  const deleteToken=env.META_INSTAGRAM_DELETE_USER_ACCESS_TOKEN;
+  if(!deleteToken)return json({
     ok:false,
     error:"instagram_delete_user_token_missing",
-    message:"Для удаления нужен отдельный Facebook User Access Token с instagram_basic и instagram_manage_contents. META_SYSTEM_USER_ACCESS_TOKEN предназначен для других серверных операций и не заменяет этот токен."
+    phase:"instagram_delete",
+    message:"Для удаления нужен отдельный Facebook User Access Token с instagram_manage_contents. META_SYSTEM_USER_ACCESS_TOKEN используется только для чтения Grid и не заменяет токен удаления."
   },503);
   const channel=await env.DB.prepare(
     "SELECT id,external_account_id,username FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
@@ -2260,10 +2268,11 @@ async function deleteInstagramMedia(request,mediaId,env) {
   let media;
   if(trialRecord){
     try{
-      media=await graphGet("/"+encodeURIComponent(mediaId)+"?fields=id,media_type,media_product_type,timestamp,permalink",token);
+      media=await graphGet("/"+encodeURIComponent(mediaId)+"?fields=id,media_type,media_product_type,timestamp,permalink",readToken);
     }catch(error){
-      const failure=normalizeInstagramDeleteError(error?.metaError||{});
-      return json({ok:false,error:failure.error,message:"Meta не подтвердила доступ к найденному Trial Reel. "+failure.message},failure.status);
+      const metaError=error?.metaError||{};
+      const failure=normalizeInstagramMediaReadError(metaError);
+      return json({ok:false,error:failure.error,phase:"ownership_check",metaCode:metaError.code??null,metaSubcode:metaError.subcode??null,fbtraceId:metaError.fbtraceId??null,message:"Meta не подтвердила чтение найденного Trial Reel. "+failure.message},failure.status);
     }
     let graphShortcode=null;
     if(typeof media.permalink==="string"){
@@ -2282,20 +2291,22 @@ async function deleteInstagramMedia(request,mediaId,env) {
   }else{
     let mediaEdge;
     try{
-      mediaEdge=await graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type,timestamp,permalink&limit=100",token);
+      mediaEdge=await graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type,timestamp,permalink&limit=100",readToken);
     }catch(error){
-      const failure=normalizeInstagramDeleteError(error?.metaError||{});
-      return json({ok:false,error:failure.error,message:failure.message},failure.status);
+      const metaError=error?.metaError||{};
+      const failure=normalizeInstagramMediaReadError(metaError);
+      return json({ok:false,error:failure.error,phase:"ownership_check",metaCode:metaError.code??null,metaSubcode:metaError.subcode??null,fbtraceId:metaError.fbtraceId??null,message:failure.message},failure.status);
     }
     media=(Array.isArray(mediaEdge.data)?mediaEdge.data:[]).find(item=>String(item?.id||"")===mediaId);
     if(!media)return json({ok:false,error:"instagram_media_not_owned_or_not_in_recent_grid",message:"Материал не найден среди последних публикаций подключённого Instagram-аккаунта. Удаление остановлено: проверьте аккаунт и обновите сетку."},404);
     if(!isSupportedInstagramMediaType(media.media_type))return json({ok:false,error:"instagram_media_type_unsupported",message:"Этот тип материала нельзя удалить из текущей сетки. Для карусели выберите всю публикацию, а не отдельный элемент."},422);
   }
   let result;
-  try{result=await graphDelete("/"+encodeURIComponent(mediaId),token)}
+  try{result=await graphDelete("/"+encodeURIComponent(mediaId),deleteToken)}
   catch(error){
-    const failure=normalizeInstagramDeleteError(error?.metaError||{});
-    return json({ok:false,error:failure.error,message:failure.message},failure.status);
+    const metaError=error?.metaError||{};
+    const failure=normalizeInstagramDeleteError(metaError);
+    return json({ok:false,error:failure.error,phase:"instagram_delete",metaCode:metaError.code??null,metaSubcode:metaError.subcode??null,fbtraceId:metaError.fbtraceId??null,message:failure.message},failure.status);
   }
   if(result?.success!==true&&String(result?.deleted_id||"")!==mediaId)return json({ok:false,error:"instagram_delete_result_unconfirmed",message:"Meta вернула ответ без подтверждения удаления. Не повторяйте действие вслепую: обновите сетку и проверьте публикацию в Instagram."},502);
   if(trialRecord){
