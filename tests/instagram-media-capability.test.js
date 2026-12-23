@@ -475,9 +475,9 @@ test("Instagram Grid Insights are authenticated, account-scoped and return real 
     const body=await response.json();
     assert.equal(response.status,200);
     assert.equal(body.ok,true);
-    assert.deepEqual(body.items,[{id:MEDIA_ID,views:12500,likes:325,reposts:18,error:null}]);
+    assert.deepEqual(body.items,[{id:MEDIA_ID,views:12500,likes:325,comments:null,shares:null,reposts:18,shareCount:18,error:null}]);
     assert.equal(calls.length,2);
-    assert.equal(calls[1].metric,"views,likes,reposts");
+    assert.equal(calls[1].metric,"views,likes,comments,shares,reposts");
   }finally{globalThis.fetch=previousFetch}
 });
 
