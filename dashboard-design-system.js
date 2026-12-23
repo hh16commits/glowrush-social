@@ -830,4 +830,71 @@ html[data-theme="dark"] .instagram-grid-card .instagram-grid-unlink{
   .instagram-grid-dialog-media>.instagram-grid-engagement span{font-size:8px}
 }
 
+
+/* Cinema View + Social Workspace */
+.instagram-grid-dialog{width:min(1480px,calc(100vw - 24px));height:min(900px,calc(100dvh - 24px));max-width:1480px;max-height:calc(100dvh - 24px)}
+.instagram-grid-dialog-head{height:58px;padding:0 19px}
+.instagram-grid-dialog-body{display:grid;grid-template-columns:minmax(190px,212px) minmax(0,1fr) minmax(330px,365px);grid-template-rows:minmax(0,1fr);gap:0;padding:0;height:calc(100% - 58px);min-height:0;overflow:hidden}
+.instagram-grid-reel-rail{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border-right:1px solid var(--ui-line);background:var(--ui-surface-soft)}
+.instagram-grid-reel-rail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 13px 11px;border-bottom:1px solid var(--ui-line)}
+.instagram-grid-reel-rail-head strong{font-size:12px;font-weight:850;color:var(--ui-ink)}.instagram-grid-reel-rail-head span{font-size:9px;color:var(--ui-muted);white-space:nowrap}
+.instagram-grid-reel-rail-controls{display:grid;gap:7px;padding:11px 10px;border-bottom:1px solid var(--ui-line)}
+.instagram-grid-reel-search,.instagram-grid-reel-filter{width:100%;min-width:0;height:36px;padding:0 10px;border:1px solid var(--ui-line);border-radius:10px;background:var(--ui-surface);color:var(--ui-ink);font:600 10px/1.2 inherit;outline:none}
+.instagram-grid-reel-search:focus,.instagram-grid-reel-filter:focus{border-color:var(--ui-accent);box-shadow:0 0 0 3px rgba(217,67,135,.11)}
+.instagram-grid-reel-list{display:grid;align-content:start;gap:5px;min-height:0;overflow:auto;padding:8px;overscroll-behavior:contain;scrollbar-width:thin}
+.instagram-grid-reel-item{display:grid;grid-template-columns:43px minmax(0,1fr);align-items:center;gap:9px;width:100%;min-width:0;padding:7px;border:1px solid transparent;border-radius:11px;background:transparent;color:var(--ui-ink);text-align:left;cursor:pointer;transition:background .16s,border-color .16s,transform .16s}
+.instagram-grid-reel-item:hover{background:var(--ui-surface);border-color:var(--ui-line);transform:translateX(1px)}
+.instagram-grid-reel-item.active{background:var(--ui-accent-soft);border-color:rgba(217,67,135,.3);box-shadow:inset 3px 0 0 var(--ui-accent)}.instagram-grid-reel-item[hidden]{display:none}
+.instagram-grid-reel-thumb{display:grid;place-items:center;width:43px;height:54px;overflow:hidden;border-radius:8px;background:linear-gradient(145deg,#f3dce9,#e6d9ed);color:#a72f69;font-size:15px;font-weight:900}
+.instagram-grid-reel-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.instagram-grid-reel-copy{display:grid;gap:5px;min-width:0}
+.instagram-grid-reel-copy strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--ui-ink);font-size:10px;font-weight:780;line-height:1.4;overflow-wrap:anywhere}
+.instagram-grid-reel-copy small{color:var(--ui-muted);font-size:8px;line-height:1.3}
+.instagram-grid-video-workspace{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:#09070b}
+.instagram-grid-dialog-media{position:relative;display:grid;place-items:center;flex:1 1 auto;width:100%;min-width:0;min-height:0;height:auto;max-height:none;overflow:hidden;border:0;border-radius:0;background:#09070b}
+.instagram-grid-media-toolbar{flex:0 0 auto;display:flex;align-items:center;justify-content:center;min-height:68px;padding:9px 13px;border-top:1px solid rgba(255,255,255,.1);background:linear-gradient(180deg,#17121a,#100c13)}
+.instagram-grid-media-toolbar .instagram-grid-engagement{position:static;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;width:100%;max-width:570px;margin:0;padding:0;transform:none}
+.instagram-grid-media-toolbar .instagram-grid-engagement button{display:flex;flex:1 1 0;flex-direction:row;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:43px;padding:8px 10px;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(255,255,255,.06);color:#fff;box-shadow:none;backdrop-filter:blur(10px)}
+.instagram-grid-media-toolbar .instagram-grid-engagement button:hover{border-color:rgba(255,255,255,.34);background:rgba(255,255,255,.12);transform:translateY(-1px)}
+.instagram-grid-media-toolbar .instagram-grid-engagement b{font-size:19px;color:#fff}.instagram-grid-media-toolbar .instagram-grid-engagement span{font-size:9px;line-height:1.2;color:#f5edf5;text-align:left}
+.instagram-grid-dialog-info{display:flex;flex-direction:column;gap:0;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;border-left:1px solid var(--ui-line);background:var(--ui-surface)}
+.instagram-grid-profile{padding:15px 16px}.instagram-grid-detail-caption{padding:13px 16px 8px;font-size:12px;line-height:1.65}
+.instagram-grid-detail-hashtags{padding:0 16px 9px}.instagram-grid-detail-date{padding:0 16px 12px}
+.instagram-grid-detail-section{padding:13px 16px}.instagram-grid-detail-section h3{margin-bottom:10px;font-size:11px}
+.instagram-grid-detail-stats{gap:7px}.instagram-grid-stat{padding:9px 10px;border-radius:11px}.instagram-grid-stat strong{font-size:17px}.instagram-grid-comment-list{gap:10px}
+.instagram-grid-dialog-actions{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;gap:7px;margin-top:auto;padding:12px 14px;background:var(--ui-surface);border-top:1px solid var(--ui-line)}
+.instagram-grid-dialog-actions button,.instagram-grid-dialog-actions a{flex:1 1 auto;min-height:37px;padding:0 10px;font-size:10px}
+.instagram-grid-dialog-media .instagram-grid-audio-toggle{right:14px;bottom:14px;z-index:13;min-height:37px;padding:0 12px;border-radius:999px;font-size:10px}
+.instagram-grid-dialog-media .instagram-grid-audio-toggle[style*="left"]{left:14px!important;right:auto}.instagram-grid-viewer-nav{z-index:11}
+html[data-theme="dark"] .instagram-grid-reel-rail{background:#1d1722;border-color:#3d3043}html[data-theme="dark"] .instagram-grid-reel-rail-head{border-color:#3d3043}
+html[data-theme="dark"] .instagram-grid-reel-rail-head strong,html[data-theme="dark"] .instagram-grid-reel-copy strong{color:#f3e7f2}
+html[data-theme="dark"] .instagram-grid-reel-search,html[data-theme="dark"] .instagram-grid-reel-filter{background:#231d28;border-color:#49384d;color:#f5eaf4}
+html[data-theme="dark"] .instagram-grid-reel-item.active{background:#4b2b43;border-color:#80516d}
+@media(max-width:1050px) and (min-width:761px){
+ .instagram-grid-dialog-body{grid-template-columns:minmax(166px,185px) minmax(0,1fr) minmax(295px,325px)}
+ .instagram-grid-reel-rail-head{padding:13px 10px 9px}.instagram-grid-reel-rail-controls{padding:9px 8px}.instagram-grid-reel-list{padding:6px}
+ .instagram-grid-reel-item{grid-template-columns:37px minmax(0,1fr);gap:7px;padding:6px}.instagram-grid-reel-thumb{width:37px;height:49px}.instagram-grid-reel-copy strong{font-size:9px}
+ .instagram-grid-media-toolbar{min-height:62px;padding:8px}.instagram-grid-media-toolbar .instagram-grid-engagement button{min-height:40px;padding:7px}
+ .instagram-grid-dialog-info .instagram-grid-profile{padding:12px}.instagram-grid-detail-section{padding:11px 12px}.instagram-grid-detail-caption{padding:11px 12px 7px}.instagram-grid-detail-hashtags{padding:0 12px 8px}.instagram-grid-detail-date{padding:0 12px 10px}
+}
+@media(max-width:760px){
+ .instagram-grid-dialog{width:calc(100vw - 8px);height:calc(100dvh - 8px);max-height:calc(100dvh - 8px);border-radius:17px}.instagram-grid-dialog-head{height:52px;padding:0 13px}
+ .instagram-grid-dialog-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(250px,54dvh) minmax(0,1fr);height:calc(100% - 52px);overflow:hidden}
+ .instagram-grid-reel-rail{grid-row:1;max-height:145px;min-height:0;border-right:0;border-bottom:1px solid var(--ui-line)}.instagram-grid-reel-rail-head{padding:8px 11px 5px}
+ .instagram-grid-reel-rail-controls{grid-template-columns:minmax(0,1fr) minmax(105px,.55fr);gap:6px;padding:6px 9px}.instagram-grid-reel-search,.instagram-grid-reel-filter{height:31px}
+ .instagram-grid-reel-list{display:flex;flex-direction:row;align-items:stretch;gap:6px;overflow-x:auto;overflow-y:hidden;padding:6px 9px;scroll-snap-type:x proximity}
+ .instagram-grid-reel-item{flex:0 0 168px;grid-template-columns:34px minmax(0,1fr);gap:7px;padding:5px;border:1px solid var(--ui-line);background:var(--ui-surface);scroll-snap-align:start}.instagram-grid-reel-item.active{background:var(--ui-accent-soft)}
+ .instagram-grid-reel-thumb{width:34px;height:45px}.instagram-grid-reel-copy strong{font-size:9px}.instagram-grid-reel-copy small{font-size:7px}
+ .instagram-grid-video-workspace{grid-row:2;min-height:0}.instagram-grid-dialog-media{min-height:0;max-height:none;height:100%}
+ .instagram-grid-media-toolbar{min-height:57px;padding:7px}.instagram-grid-media-toolbar .instagram-grid-engagement{gap:5px}
+ .instagram-grid-media-toolbar .instagram-grid-engagement button{min-height:39px;padding:6px 5px;gap:5px}.instagram-grid-media-toolbar .instagram-grid-engagement b{font-size:17px}.instagram-grid-media-toolbar .instagram-grid-engagement span{font-size:8px}
+ .instagram-grid-dialog-info{grid-row:3;min-height:0;overflow:auto;border-left:0;border-top:1px solid var(--ui-line)}
+ .instagram-grid-profile{padding:11px 13px}.instagram-grid-detail-caption{padding:10px 13px 6px}.instagram-grid-detail-hashtags{padding:0 13px 7px}.instagram-grid-detail-date{padding:0 13px 9px}
+ .instagram-grid-detail-section{padding:10px 13px}.instagram-grid-dialog-actions{padding:9px 11px}
+}
+@media(max-width:420px){
+ .instagram-grid-dialog-body{grid-template-rows:auto minmax(230px,51dvh) minmax(0,1fr)}.instagram-grid-reel-rail{max-height:137px}.instagram-grid-reel-item{flex-basis:154px}
+ .instagram-grid-detail-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.instagram-grid-media-toolbar .instagram-grid-engagement button{border-radius:10px}
+}
+
 `;
