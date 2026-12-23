@@ -1329,3 +1329,14 @@ test("Instagram comment count uses correct Russian singular, paucal and plural f
   assert.ok(modal.includes("commentCount%100<12||commentCount%100>14"));
 });
 
+
+test("Reel comments loading, empty and retry messages share the new right-panel status styling",()=>{
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-dialog-info-scroll .instagram-grid-dialog-status{"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-dialog-info-scroll .instagram-grid-comment-list:empty+.instagram-grid-dialog-status{"));
+  const {script}=dashboard();
+  const modal=functionSource(script,"function openInstagramGridMedia(item)");
+  assert.ok(modal.includes("commentsStatus.textContent=\\\"Загружаем комментарии Instagram…\\\""));
+  assert.ok(modal.includes("У этой публикации пока нет доступных комментариев."));
+  assert.ok(modal.includes("retry.textContent=\\\"Повторить\\\""));
+});
+
