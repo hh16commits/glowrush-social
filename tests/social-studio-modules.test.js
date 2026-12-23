@@ -1041,7 +1041,7 @@ test("Instagram original video download is owner-only, verifies media type and s
     graphGet:async(path,token)=>{calls.push({path,token});return {id:"17900000000000000",media_type:"VIDEO",media_product_type:"REELS",media_url:"https://scontent.cdninstagram.com/video.mp4"};},
     fetch:async(url,options)=>{calls.push({url,options});return new Response("video-content",{status:200,headers:{"content-type":"video/mp4"}});},
     insightsErrorMessage:error=>error.message,
-    Response,URL,
+    Response,Headers,URL,
     env:{META_SYSTEM_USER_ACCESS_TOKEN:"read-token",DB:{prepare(){return {bind(){return this},first:async()=>({id:"channel-1"})}}}}
   };
   new vm.Script(fn).runInNewContext(context);
