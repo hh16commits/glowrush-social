@@ -1015,15 +1015,16 @@ test("Instagram Grid Mix uses responsive editorial cards, reduced-motion support
   assert.ok(worker.includes('origin:"fetchlayer_trial_reel_catalog"'));
 });
 
-test("Instagram Grid renders compact accessible download/delete actions for owned video media", () => {
-  const { script } = dashboard();
-  const render=functionSource(script,"function renderInstagramGrid()");
-  assert.match(render,/instagram-grid-actions/);
-  assert.match(render,/instagram-grid-download/);
-  assert.match(render,/downloadInstagramGridVideo\(item,download\)/);
-  assert.match(render,/aria-label","Скачать оригинальное видео MP4"/);
-  assert.match(render,/instagram-grid-delete/);
+test("Instagram Grid keeps media actions in the detail dialog and retains delete controls",()=>{
+  const {script}=dashboard();
+  const modal=functionSource(script,"function openInstagramGridMedia(item)");
+  assert.match(modal,/instagram-grid-dialog-actions/);
+  assert.match(modal,/Скачать оригинал/);
+  assert.match(modal,/downloadInstagramGridVideo\(item,b\)/);
+  assert.match(modal,/Открыть в Instagram/);
+  assert.match(modal,/Удалить/);
   assert.match(script,/async function downloadInstagramGridVideo\(item,button\)/);
+  assert.match(script,/response\.body\.getReader\(\)/);
   assert.match(script,/\/admin\/instagram\/media\//);
   assert.match(DASHBOARD_HTML,/instagram-grid-actions/);
   assert.match(DASHBOARD_HTML,/@media\(max-width:760px\)/);
