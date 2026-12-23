@@ -201,7 +201,7 @@ test("Deleting a discovered Trial Reel checks its exact Meta object ID and remov
     calls.push({method:options.method||"GET",url:parsed});
     if((options.method||"GET")==="GET"){
       assert.equal(parsed.pathname,"/v27.0/"+MEDIA_ID);
-      assert.equal(parsed.searchParams.get("access_token"),TOKEN);
+      assert.equal(parsed.searchParams.get("access_token"),"system-user-token");
       return new Response(JSON.stringify({
         id:MEDIA_ID,media_type:"VIDEO",media_product_type:"REELS",
         permalink:"https://www.instagram.com/reel/"+SHORTCODE+"/"
