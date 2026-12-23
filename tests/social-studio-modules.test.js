@@ -1052,6 +1052,15 @@ test("Instagram original video download is owner-only, verifies media type and s
   assert.equal(await response.text(),"video-content");
   assert.equal(calls[0].token,"read-token");
   assert.equal(calls[1].options.redirect,"follow");
+  assert.equal(response.headers.get("accept-ranges"),"bytes");
+
+  calls.length=0;
+  context.fetch=async(url,options)=>{calls.push({url,options});return new Response("partial-video",{status:206,headers:{"content-type":"video/mp4","content-length":"13","content-range":"bytes 0-12/100","accept-ranges":"bytes"}})};
+  const ranged=await context.downloadInstagramGridVideo({headers:{get:name=>name.toLowerCase()==="range"?"bytes=0-12":null}}, "17900000000000000", context.env);
+  assert.equal(ranged.status,206);
+  assert.equal(ranged.headers.get("content-range"),"bytes 0-12/100");
+  assert.equal(ranged.headers.get("content-length"),"13");
+  assert.equal(calls[1].options.headers.range,"bytes=0-12");
 
   context.adminContext=()=>({role:"viewer"});
   const forbidden=await context.downloadInstagramGridVideo({}, "17900000000000000", context.env);
