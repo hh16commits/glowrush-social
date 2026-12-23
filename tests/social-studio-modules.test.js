@@ -1095,6 +1095,11 @@ test("Instagram original video download is owner-only, verifies media type and s
   assert.equal(ranged.headers.get("content-range"),"bytes 0-12/100");
   assert.equal(ranged.headers.get("content-length"),"13");
   assert.equal(calls.find(call=>call.options?.headers?.range)?.options.headers.range,"bytes=0-12");
+  context.fetch=async(url,options)=>new Response("partial-video",{status:206,headers:{"content-type":"video/mp4","content-length":"13","content-range":"bytes 0-12/300000000","accept-ranges":"bytes"}});
+  const oversizedRange=await context.downloadInstagramGridVideo({headers:{get:name=>name.toLowerCase()==="range"?"bytes=0-12":null}}, "17900000000000000", context.env);
+  assert.equal(oversizedRange.status,413);
+  assert.equal(oversizedRange.body.error,"instagram_media_too_large");
+
 
   calls.length=0;
   context.fetch=async(url,options)=>{
