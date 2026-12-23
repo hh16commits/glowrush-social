@@ -1104,6 +1104,8 @@ test("Instagram Grid viewer exposes original download, sound, playback, metrics,
 test("Instagram Grid Insights and comments endpoints return only owned-media metrics and comments",()=>{
   assert.ok(worker.includes('["views","likes","comments","shares","reposts"]'));
   assert.ok(worker.includes('url.pathname==="/admin/grid/comments"'));
+  assert.ok(worker.includes('url.pathname==="/admin/grid/comment-replies"'));
+  assert.ok(worker.includes('url.pathname==="/admin/grid/comment-action"'));
   assert.ok(worker.includes('"/"+encodeURIComponent(mediaId)+"/comments?fields=id,text,timestamp,username,like_count&limit=12"'));
   assert.ok(worker.includes("instagram_media_not_owned"));
   assert.ok(worker.includes("shareCount"));
@@ -1408,5 +1410,119 @@ test("Reel comments load on open, support refresh and append cursor pages withou
   assert.ok(DASHBOARD_HTML.includes(".instagram-grid-comments-head{"));
   assert.ok(DASHBOARD_HTML.includes(".instagram-grid-comments-more{"));
   assert.ok(DASHBOARD_HTML.includes(".instagram-grid-comment-time"));
+});
+
+
+test("Instagram comment reply and hide/unhide mutations are restricted to owned comments and owner/admin roles",async()=>{
+  const jsonFn=functionSource(worker,"function json(data, statusOrInit = 200)");
+  const readJsonFn=functionSource(worker,"async function readAiJson(request,maxBytes=8192)");
+  const contextFn=functionSource(worker,"async function getInstagramGridCommentContext(request,mediaId,commentId,env,write=false)");
+  const actionFn=functionSource(worker,"async function postInstagramGridCommentAction(request,env)");
+  const graphCalls=[];
+  let role="owner",commentHidden=false,commentMediaId="17900000000000000";
+  const context={
+    Response,Headers,TextEncoder,URLSearchParams,
+    META_API_VERSION:"v27.0",
+    adminContext:()=>({role}),
+    resolveInstagramAccountId:()=>"17841473206961066",
+    insightsErrorMessage:error=>error.message,
+    graphGet:async(path)=>{
+      graphCalls.push({method:"GET",path});
+      if(path==="/17841473206961066/media?fields=id&limit=100")return {data:[{id:"17900000000000000"}]};
+      if(path==="/17900000000000000?fields=id,hidden,media{id},parent_id")return {id:"17900000000000000",hidden:commentHidden,media:{id:commentMediaId},parent_id:null};
+      throw new Error("Unexpected Graph read: "+path);
+    },
+    graphPost:async(path,token,params)=>{
+      graphCalls.push({method:"POST",path,params});
+      if(path.endsWith("/replies"))return {id:"18000000000000001"};
+      if(path.includes("?hide=")){commentHidden=path.endsWith("true");return {success:true}}
+      throw new Error("Unexpected Graph write: "+path);
+    },
+    env:{META_SYSTEM_USER_ACCESS_TOKEN:"token",DB:{prepare(){return {bind(){return this},first:async()=>({id:"channel-1"})}}}}
+  };
+  new vm.Script(jsonFn).runInNewContext(context);
+  new vm.Script(readJsonFn).runInNewContext(context);
+  new vm.Script(contextFn).runInNewContext(context);
+  new vm.Script(actionFn).runInNewContext(context);
+  const send=async body=>context.postInstagramGridCommentAction(new Request("https://glowrush-social.test/admin/grid/comment-action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),context.env);
+  const base={mediaId:"17900000000000000",commentId:"17900000000000000"};
+  const reply=await send({...base,action:"reply",message:"Спасибо за отзыв!"});
+  assert.equal(reply.status,200);
+  assert.equal((await reply.json()).replyId,"18000000000000001");
+  assert.ok(graphCalls.some(x=>x.method==="POST"&&x.path==="/17900000000000000/replies"&&x.params.message==="Спасибо за отзыв!"));
+  const hidden=await send({...base,action:"hide"});
+  assert.equal((await hidden.json()).hidden,true);
+  assert.ok(graphCalls.some(x=>x.path==="/17900000000000000?hide=true"));
+  const unhidden=await send({...base,action:"unhide"});
+  assert.equal((await unhidden.json()).hidden,false);
+  assert.ok(graphCalls.some(x=>x.path==="/17900000000000000?hide=false"));
+  commentHidden=true;
+  const blockedReply=await send({...base,action:"reply",message:"Новый ответ"});
+  assert.equal(blockedReply.status,409);
+  assert.equal((await blockedReply.json()).error,"instagram_hidden_comment_cannot_be_replied_to");
+  commentHidden=false;commentMediaId="17999999999999999";
+  const wrongMedia=await send({...base,action:"hide"});
+  assert.equal(wrongMedia.status,404);
+  assert.equal((await wrongMedia.json()).error,"instagram_comment_not_on_media");
+  role="editor";commentMediaId="17900000000000000";
+  const forbidden=await send({...base,action:"hide"});
+  assert.equal(forbidden.status,403);
+});
+
+test("Instagram comment replies endpoint returns scoped reply threads and validates cursor",async()=>{
+  const jsonFn=functionSource(worker,"function json(data, statusOrInit = 200)");
+  const contextFn=functionSource(worker,"async function getInstagramGridCommentContext(request,mediaId,commentId,env,write=false)");
+  const repliesFn=functionSource(worker,"async function getInstagramGridCommentReplies(request,url,env)");
+  const graphCalls=[];
+  const context={
+    Response,Headers,
+    adminContext:()=>({role:"viewer"}),
+    resolveInstagramAccountId:()=>"17841473206961066",
+    insightsErrorMessage:error=>error.message,
+    graphGet:async(path)=>{
+      graphCalls.push(path);
+      if(path==="/17841473206961066/media?fields=id&limit=100")return {data:[{id:"17900000000000000"}]};
+      if(path==="/17900000000000000?fields=id,hidden,media{id},parent_id")return {id:"17900000000000000",media:{id:"17900000000000000"},hidden:false};
+      if(path==="/17900000000000000/replies?fields=id,text,timestamp,username,like_count,hidden,parent_id&limit=12")
+        return {data:[{id:"18000000000000001",text:"Спасибо!",username:"glowrush",hidden:false,parent_id:"17900000000000000"}],paging:{next:"https://graph.example/next",cursors:{after:"reply-cursor"}}};
+      if(path.endsWith("&after=reply-cursor"))return {data:[{id:"18000000000000002",text:"Уточнили наличие!",username:"glowrush",hidden:false,parent_id:"17900000000000000"}]};
+      throw new Error("Unexpected Graph read: "+path);
+    },
+    env:{META_SYSTEM_USER_ACCESS_TOKEN:"token",DB:{prepare(){return {bind(){return this},first:async()=>({id:"channel-1"})}}}}
+  };
+  new vm.Script(jsonFn).runInNewContext(context);
+  new vm.Script(contextFn).runInNewContext(context);
+  new vm.Script(repliesFn).runInNewContext(context);
+  const request=new Request("https://glowrush-social.test/admin/grid/comment-replies");
+  const firstUrl=new URL("https://glowrush-social.test/admin/grid/comment-replies?media_id=17900000000000000&comment_id=17900000000000000");
+  const first=await context.getInstagramGridCommentReplies(request,firstUrl,context.env);
+  const payload=await first.json();
+  assert.equal(first.status,200);
+  assert.equal(payload.items[0].text,"Спасибо!");
+  assert.equal(payload.hasMore,true);
+  assert.equal(payload.nextAfter,"reply-cursor");
+  const secondUrl=new URL(firstUrl);secondUrl.searchParams.set("after","reply-cursor");
+  const second=await context.getInstagramGridCommentReplies(request,secondUrl,context.env);
+  assert.equal((await second.json()).items[0].text,"Уточнили наличие!");
+  const invalidUrl=new URL(firstUrl);invalidUrl.searchParams.set("after","bad cursor!");
+  const invalid=await context.getInstagramGridCommentReplies(request,invalidUrl,context.env);
+  assert.equal(invalid.status,400);
+  assert.equal((await invalid.json()).error,"invalid_instagram_comments_cursor");
+});
+
+test("Instagram comment moderation controls require a writable role and render hidden state and public reply actions",()=>{
+  const {script}=dashboard();
+  const modal=functionSource(script,"function openInstagramGridMedia(item)");
+  for(const expected of [
+    "canModerateComments=connected&&!trialMode&&[\"owner\",\"admin\"].includes(adminRole)",
+    "submitCommentAction",
+    "instagram-grid-comment-hidden",
+    "instagram-grid-comment-reply-form",
+    "instagram-grid-comment-replies",
+    "/admin/grid/comment-replies?media_id=",
+    "Публичный ответ от @glowrush.uz"
+  ])assert.ok(modal.includes(expected),"comment moderation UI is missing: "+expected);
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-comment-reply-form{"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-comment-replies{"));
 });
 
