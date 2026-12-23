@@ -1041,6 +1041,19 @@ test("Instagram Grid Mix uses responsive editorial cards, reduced-motion support
   assert.ok(worker.includes('origin:"fetchlayer_trial_reel_catalog"'));
 });
 
+test("GlowRush Premium Editorial system covers every workspace and responsive breakpoints",async()=>{
+  const {DASHBOARD_DESIGN_CSS}=await import("../dashboard-design-system.js");
+  for(const selector of [
+    ".caption-ai-layout",".calendar-grid",".planner-form-grid",".brand-grid",".growth-grid",
+    ".activity-list",".analytics-grid",".analytics-panels",".media-grid",".grid-preview-card",
+    ".instagram-grid-dialog",".instagram-grid-audio-toggle"
+  ])assert.ok(DASHBOARD_DESIGN_CSS.includes(selector),"missing design selector: "+selector);
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("@media(max-width:1100px)"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("@media(max-width:760px)"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("@media(max-width:420px)"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes('html[data-theme="dark"]'));
+});
+
 test("Instagram Grid dialog has responsive premium styling and reduced-motion support",async()=>{
   const {DASHBOARD_DESIGN_CSS}=await import("../dashboard-design-system.js");
   assert.ok(DASHBOARD_DESIGN_CSS.includes(".instagram-grid-dialog-body{"));
