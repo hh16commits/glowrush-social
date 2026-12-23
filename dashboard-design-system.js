@@ -1060,4 +1060,43 @@ body.instagram-grid-viewer-open{overflow:hidden!important;overscroll-behavior:no
   .instagram-grid-dialog-info-scroll .instagram-grid-dialog-status{padding:8px 9px;font-size:9px}
 }
 
+
+/* Instagram-style paused Reel: native aspect ratio + centered play affordance. */
+.instagram-grid-media-content{
+  display:flex!important;align-items:center!important;justify-content:center!important;
+}
+.instagram-grid-media-content video{
+  display:block!important;width:auto!important;height:100%!important;
+  max-width:100%!important;max-height:100%!important;
+  aspect-ratio:auto!important;object-fit:contain!important;
+  flex:0 1 auto;background:#09070b;
+}
+.instagram-grid-play-overlay{
+  position:absolute!important;left:50%!important;top:50%!important;
+  z-index:14!important;display:grid!important;place-items:center!important;
+  width:clamp(72px,8vw,94px)!important;height:clamp(72px,8vw,94px)!important;
+  min-width:0!important;min-height:0!important;padding:0 0 0 5px!important;
+  border:1px solid rgba(255,255,255,.72)!important;border-radius:50%!important;
+  background:rgba(255,255,255,.88)!important;color:#332a34!important;
+  font-family:Arial,sans-serif!important;font-size:clamp(27px,3vw,36px)!important;
+  line-height:1!important;box-shadow:0 10px 36px rgba(0,0,0,.28)!important;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  transform:translate(-50%,-50%)!important;cursor:pointer;
+  transition:opacity .18s ease,transform .18s ease,background .18s ease;
+}
+.instagram-grid-play-overlay[hidden]{display:none!important}
+.instagram-grid-play-overlay:hover{
+  background:#fff!important;transform:translate(-50%,-50%) scale(1.06)!important;
+}
+.instagram-grid-play-overlay:focus-visible{
+  outline:3px solid rgba(255,255,255,.85);outline-offset:5px;
+}
+.instagram-grid-media-content video{cursor:pointer}
+@media(max-width:520px){
+ .instagram-grid-play-overlay{width:68px!important;height:68px!important;font-size:26px!important}
+}
+@media(prefers-reduced-motion:reduce){
+ .instagram-grid-play-overlay{transition:none}
+}
+
 `;
