@@ -1070,6 +1070,16 @@ test("Instagram Grid dialog has responsive premium styling and reduced-motion su
   assert.ok(DASHBOARD_DESIGN_CSS.includes("@media(prefers-reduced-motion:reduce)"));
 });
 
+test("Instagram Grid destructive actions stay in a footer beneath the media",async()=>{
+  const {DASHBOARD_DESIGN_CSS}=await import("../dashboard-design-system.js");
+  assert.ok(DASHBOARD_DESIGN_CSS.includes(".instagram-grid-card .instagram-grid-actions{"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("position:relative;"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("border-top:1px solid var(--ui-line);"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes(".instagram-grid-card .instagram-grid-delete{"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("@media(max-width:760px)"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("@media(max-width:420px)"));
+});
+
 test("Instagram Grid viewer exposes original download, sound, playback, metrics, comments and share actions",()=>{
   const {script}=dashboard();
   const modal=functionSource(script,"function openInstagramGridMedia(item)");
