@@ -991,6 +991,13 @@ test("Instagram Grid identifies scheduled local Reels as ordinary Reels and keep
   assert.deepEqual(JSON.parse(JSON.stringify(classify({mediaType:"IMAGE",productType:"FEED"}))),{trial:false,regular:false});
 });
 
+test("Instagram Grid hydrates saved Trial Reels and FetchLayer previews with bounded concurrency",()=>{
+  assert.match(worker,/for\(let offset=0;offset<trialRows\.length;offset\+=8\)/);
+  assert.match(worker,/trialRows\.slice\(offset,offset\+8\)/);
+  assert.match(worker,/for\(let offset=0;offset<catalogRows\.length;offset\+=8\)/);
+  assert.match(worker,/catalogRows\.slice\(offset,offset\+8\)/);
+});
+
 test("Instagram Grid retries missing video thumbnails with bounded metadata requests",()=>{
   assert.match(worker,/const missingPreview=raw\.filter/);
   assert.ok(worker.includes("missingPreview.length"));
