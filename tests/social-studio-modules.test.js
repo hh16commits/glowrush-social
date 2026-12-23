@@ -1059,7 +1059,8 @@ test("Instagram Grid viewer exposes original download, sound, playback, metrics,
     "instagram-grid-engagement","Поделиться","navigator.share","navigator.clipboard",
     "/admin/grid/comments?media_id=","Статистика публикации","Поделились"
   ])assert.ok(modal.includes(expected),"viewer is missing: "+expected);
-  assert.ok(script.includes("async function downloadInstagramGridVideo(item,button)"));\n  assert.ok(script.includes("response.body.getReader()"));
+  assert.ok(script.includes("async function downloadInstagramGridVideo(item,button)"));
+  assert.ok(script.includes("response.body.getReader()"));
   assert.ok(DASHBOARD_HTML.includes("instagram-grid-actions"));
   assert.ok(DASHBOARD_HTML.includes("@media(max-width:760px)"));
 });
