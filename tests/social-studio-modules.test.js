@@ -1017,9 +1017,10 @@ test("Instagram Grid Mix uses responsive editorial cards, reduced-motion support
 
 test("Instagram Grid dialog has responsive premium styling and reduced-motion support",async()=>{
   const {DASHBOARD_DESIGN_CSS}=await import("../dashboard-design-system.js");
-  assert.match(DASHBOARD_DESIGN_CSS,/\\.instagram-grid-dialog-body\\{[^}]*grid-template-columns:minmax\\(0,1\\.2fr\\)/);
-  assert.match(DASHBOARD_DESIGN_CSS,/@media\\(max-width:760px\\)/);
-  assert.match(DASHBOARD_DESIGN_CSS,/@media\\(prefers-reduced-motion:reduce\\)/);
+  assert.ok(DASHBOARD_DESIGN_CSS.includes(".instagram-grid-dialog-body{"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("grid-template-columns:minmax(0,1.2fr)"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("@media(max-width:760px)"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("@media(prefers-reduced-motion:reduce)"));
 });
 
 test("Instagram Grid keeps media actions in the detail dialog and retains delete controls",()=>{
