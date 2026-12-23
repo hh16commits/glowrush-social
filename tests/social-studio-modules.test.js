@@ -991,6 +991,13 @@ test("Instagram Grid identifies scheduled local Reels as ordinary Reels and keep
   assert.deepEqual(JSON.parse(JSON.stringify(classify({mediaType:"IMAGE",productType:"FEED"}))),{trial:false,regular:false});
 });
 
+test("Instagram Grid retries missing video thumbnails with bounded metadata requests",()=>{
+  assert.match(worker,/const missingPreview=raw\.filter/);
+  assert.match(worker,/missingPreview\.slice\(0,12\)/);
+  assert.match(worker,/for\(let offset=0;offset<missingPreview\.length;offset\+=4\)/);
+  assert.match(worker,/Некоторые видео не получили миниатюры от Instagram/);
+});
+
 test("Instagram Grid refreshes expired preview URLs from Meta on demand",()=>{
   const {script:ui}=dashboard();
   const modal=functionSource(ui,"function openInstagramGridMedia(item)");
