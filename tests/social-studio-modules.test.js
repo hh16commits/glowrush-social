@@ -1342,6 +1342,16 @@ test("Reel comments loading, empty and retry messages share the new right-panel 
 });
 
 
+
+test("Reel letterbox canvas is white in light mode and dark only in dark mode",async()=>{
+  const {DASHBOARD_DESIGN_CSS}=await import("../dashboard-design-system.js");
+  assert.ok(DASHBOARD_DESIGN_CSS.includes(".instagram-grid-video-workspace,"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("background:#fff!important;"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("html[data-theme=\"dark\"] .instagram-grid-video-workspace,"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("background:#17121b!important;"));
+  assert.ok(DASHBOARD_DESIGN_CSS.includes("object-fit:contain!important"));
+});
+
 test("Instagram Reel opens paused on its poster with a centered play overlay and preserves intrinsic video ratio",()=>{
   const {script}=dashboard();
   const modal=functionSource(script,"function openInstagramGridMedia(item)");
