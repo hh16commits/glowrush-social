@@ -991,7 +991,7 @@ test("Instagram Grid identifies scheduled local Reels as ordinary Reels and keep
   assert.deepEqual(JSON.parse(JSON.stringify(classify({mediaType:"IMAGE",productType:"FEED"}))),{trial:false,regular:false});
 });
 
-test("Instagram Grid renders compact accessible download/delete actions for owned video media", () => {
+test("Instagram Grid Mix uses responsive editorial cards, reduced-motion support and video fallback metadata", () => {\n  const { html, script } = dashboard();\n  assert.match(html,/Instagram Grid Mix 2\\.0/);\n  assert.match(html,/@media\\(min-width:1180px\\)/);\n  assert.match(html,/@media\\(max-width:600px\\)/);\n  assert.match(html,/@media\\(prefers-reduced-motion:reduce\\)/);\n  assert.match(script,/gridSafeUrl\\(item\\.videoUrl\\)/);\n  assert.match(script,/Предпросмотр видео Instagram/);\n  assert.match(worker,/videoUrl:isVideo&&typeof item\\?\\.media_url===\\"string\\"/);\n  assert.match(worker,/thumbnail_url,media_url/);\n});\n\ntest("Instagram Grid renders compact accessible download/delete actions for owned video media", () => {
   const { script } = dashboard();
   const render=functionSource(script,"function renderInstagramGrid()");
   assert.match(render,/instagram-grid-actions/);
