@@ -1186,61 +1186,80 @@ async function deleteAiCaptionVariant(id,request,env){
 }
 
 async function getInstagramGridInsights(url,env){
-  const requested=(url.searchParams.get("ids")||"").split(",").map(value=>value.trim()).filter(Boolean);
-  const ids=[...new Set(requested)];
-  if(!ids.length||ids.length>12||ids.some(id=>!/^\d{5,30}$/.test(id))){
-    return json({ok:false,error:"invalid_grid_insights_ids",message:"Запрашивайте от 1 до 12 корректных ID видео за один пакет."},400);
-  }
-  const accountId=resolveInstagramAccountId(env);
+  const ids=[...new Set((url.searchParams.get("ids")||"").split(",").map(value=>value.trim()).filter(Boolean))];
+  if(!ids.length||ids.length>12||ids.some(id=>!/^[0-9]{5,30}$/.test(id)))return json({ok:false,error:"invalid_grid_insights_ids",message:"Запрашивайте от 1 до 12 корректных ID видео за один пакет."},400);
+  const accountId=resolveInstagramAccountId(env),token=env.META_SYSTEM_USER_ACCESS_TOKEN;
   if(!accountId)return json({ok:false,error:"instagram_account_not_configured"},503);
-  const token=env.META_SYSTEM_USER_ACCESS_TOKEN;
   if(!token)return json({ok:false,error:"meta_token_missing"},503);
-  const channel=await env.DB.prepare(
-    "SELECT id FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1"
-  ).bind(accountId).first();
+  const channel=await env.DB.prepare("SELECT id FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1").bind(accountId).first();
   if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
-
   let mediaResponse;
-  try{
-    mediaResponse=await graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type&limit=100",token);
-  }catch(error){
-    return json({ok:false,error:"instagram_media_lookup_failed",message:insightsErrorMessage(error)},502);
-  }
-  const ownedVideos=new Set((Array.isArray(mediaResponse.data)?mediaResponse.data:[])
-    .filter(item=>item&&item.id&&(item.media_type==="VIDEO"||item.media_type==="REELS"||item.media_product_type==="REELS"))
-    .map(item=>String(item.id)));
-  const results=[];
-  const accepted=ids.filter(id=>ownedVideos.has(id));
+  try{mediaResponse=await graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id,media_type,media_product_type&limit=100",token)}
+  catch(error){return json({ok:false,error:"instagram_media_lookup_failed",message:insightsErrorMessage(error)},502)}
+  const owned=new Set((Array.isArray(mediaResponse.data)?mediaResponse.data:[]).filter(item=>item&&item.id&&(item.media_type==="VIDEO"||item.media_type==="REELS"||item.media_product_type==="REELS")).map(item=>String(item.id)));
+  const metricNames=["views","likes","comments","shares","reposts"],results=[];
+  const makeResult=(id,totals,error=null)=>({
+    id,views:Number.isFinite(totals.views)?Math.round(totals.views):null,
+    likes:Number.isFinite(totals.likes)?Math.round(totals.likes):null,
+    comments:Number.isFinite(totals.comments)?Math.round(totals.comments):null,
+    shares:Number.isFinite(totals.shares)?Math.round(totals.shares):null,
+    reposts:Number.isFinite(totals.reposts)?Math.round(totals.reposts):null,
+    shareCount:Number.isFinite(totals.shares)?Math.round(totals.shares):Number.isFinite(totals.reposts)?Math.round(totals.reposts):null,error
+  });
+  const accepted=ids.filter(id=>owned.has(id));
   for(let offset=0;offset<accepted.length;offset+=4){
     const batch=accepted.slice(offset,offset+4);
     const settled=await Promise.all(batch.map(async id=>{
       try{
-        const response=await graphGet("/"+encodeURIComponent(id)+"/insights?metric="+encodeURIComponent("views,likes,reposts"),token);
-        const totals=mapInsightTotals(response.data);
-        return {id,views:Number.isFinite(totals.views)?Math.round(totals.views):null,likes:Number.isFinite(totals.likes)?Math.round(totals.likes):null,reposts:Number.isFinite(totals.reposts)?Math.round(totals.reposts):null,error:null};
+        const response=await graphGet("/"+encodeURIComponent(id)+"/insights?metric="+encodeURIComponent(metricNames.join(",")),token);
+        return makeResult(id,mapInsightTotals(response.data));
       }catch(error){
         if(error?.metaError?.code===100){
-          const individual=await Promise.all(["views","likes","reposts"].map(async metric=>{
-            try{
-              const response=await graphGet("/"+encodeURIComponent(id)+"/insights?metric="+encodeURIComponent(metric),token);
-              const totals=mapInsightTotals(response.data);
-              return Number.isFinite(totals[metric])?Math.round(totals[metric]):null;
-            }catch{return null}
+          const values=await Promise.all(metricNames.map(async metric=>{
+            try{const response=await graphGet("/"+encodeURIComponent(id)+"/insights?metric="+encodeURIComponent(metric),token);const totals=mapInsightTotals(response.data);return Number.isFinite(totals[metric])?Math.round(totals[metric]):null}
+            catch{return null}
           }));
-          const [views,likes,reposts]=individual;
-          return {id,views,likes,reposts,error:views===null&&likes===null&&reposts===null?insightsErrorMessage(error):null};
+          const totals=Object.fromEntries(metricNames.map((metric,index)=>[metric,values[index]]));
+          return makeResult(id,totals,values.some(Number.isFinite)?null:insightsErrorMessage(error));
         }
-        return {id,views:null,likes:null,reposts:null,error:insightsErrorMessage(error)};
+        return makeResult(id,{},insightsErrorMessage(error));
       }
     }));
     results.push(...settled);
   }
-  for(const id of ids){
-    if(!ownedVideos.has(id))results.push({id,views:null,likes:null,reposts:null,error:"Показатели доступны только для видео и Reels подключённого Instagram-аккаунта."});
-  }
+  for(const id of ids)if(!owned.has(id))results.push(makeResult(id,{},"Показатели доступны только для видео и Reels подключённого Instagram-аккаунта."));
   return json({ok:true,generatedAt:new Date().toISOString(),items:results});
 }
 
+async function getInstagramGridComments(request,url,env){
+  const mediaId=String(url.searchParams.get("media_id")||"").trim();
+  if(!/^[0-9]{5,30}$/.test(mediaId))return json({ok:false,error:"invalid_instagram_media_id"},400);
+  const identity=adminContext(request);
+  if(!["owner","admin","editor","approver","viewer"].includes(identity.role))return json({ok:false,error:"forbidden"},403);
+  const accountId=resolveInstagramAccountId(env),token=env.META_SYSTEM_USER_ACCESS_TOKEN;
+  if(!accountId)return json({ok:false,error:"instagram_account_not_configured"},503);
+  if(!token)return json({ok:false,error:"meta_token_missing"},503);
+  if(!env.DB)return json({ok:false,error:"database_not_ready"},503);
+  const channel=await env.DB.prepare("SELECT id FROM social_channels WHERE platform='instagram' AND status='connected' AND external_account_id=? LIMIT 1").bind(accountId).first();
+  if(!channel?.id)return json({ok:false,error:"instagram_channel_not_connected"},409);
+  let feed;
+  try{feed=await graphGet("/"+encodeURIComponent(accountId)+"/media?fields=id&limit=100",token)}
+  catch(error){return json({ok:false,error:"instagram_media_lookup_failed",message:insightsErrorMessage(error)},502)}
+  let owned=(Array.isArray(feed.data)?feed.data:[]).some(item=>String(item?.id||"")===mediaId);
+  if(!owned){
+    const row=await env.DB.prepare("SELECT 1 AS found FROM social_trial_reel_catalog WHERE channel_id=? AND instagram_account_id=? AND media_id=? AND deleted_at IS NULL LIMIT 1").bind(channel.id,accountId,mediaId).first().catch(()=>null);
+    owned=Boolean(row?.found);
+  }
+  if(!owned)return json({ok:false,error:"instagram_media_not_owned"},404);
+  try{
+    const response=await graphGet("/"+encodeURIComponent(mediaId)+"/comments?fields=id,text,timestamp,username,like_count&limit=12",token);
+    const items=(Array.isArray(response.data)?response.data:[]).map(item=>({
+      id:String(item.id||""),text:String(item.text||""),username:String(item.username||"Instagram user"),
+      timestamp:item.timestamp||null,likeCount:Number.isFinite(Number(item.like_count))?Number(item.like_count):null
+    })).filter(item=>item.id&&item.text);
+    return json({ok:true,items,hasMore:Boolean(response.paging?.next),generatedAt:new Date().toISOString()},{headers:{"Cache-Control":"private, no-store, max-age=0"}});
+  }catch(error){return json({ok:false,error:"instagram_comments_unavailable",message:insightsErrorMessage(error)},502)}
+}
 async function importInstagramTrialReels(request,env){
   const identity=adminContext(request);
   if(!["owner","admin"].includes(identity.role))return json({ok:false,error:"forbidden",message:"Импорт Trial Reels доступен только владельцу и администраторам."},403);
@@ -4210,6 +4229,7 @@ export default {
         if (request.method === "GET" && url.pathname === "/admin/grid/insights") {
           return await getInstagramGridInsights(url,env);
         }
+        if(request.method==="GET"&&url.pathname==="/admin/grid/comments")return await getInstagramGridComments(request,url,env);
         const instagramMediaPreviewMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/preview$/);
         if(request.method==="GET"&&instagramMediaPreviewMatch)return await getInstagramGridMediaPreview(request,instagramMediaPreviewMatch[1],env);
         const instagramMediaDownloadMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/download$/);
