@@ -1268,7 +1268,7 @@ test("JSON response helper supports both numeric statuses and ResponseInit optio
   assert.deepEqual(await optionResponse.json(),{ok:true,items:[]});
 });
 
-test("Instagram Grid comments endpoint returns a successful JSON response with private cache headers",async()=>{
+test("Instagram Grid comments endpoint paginates with a validated cursor and private cache headers",async()=>{
   const jsonFn=functionSource(worker,"function json(data, statusOrInit = 200)");
   const commentsFn=functionSource(worker,"async function getInstagramGridComments(request,url,env)");
   const calls=[];
@@ -1280,8 +1280,12 @@ test("Instagram Grid comments endpoint returns a successful JSON response with p
     graphGet:async(path,token)=>{
       calls.push({path,token});
       if(path==="/17841473206961066/media?fields=id&limit=100")return {data:[{id:"17900000000000000"}]};
-      if(path==="/17900000000000000/comments?fields=id,text,timestamp,username,like_count&limit=12")
-        return {data:[{id:"comment-1",text:"Красиво!",username:"customer",timestamp:"2026-12-23T09:00:00+0000",like_count:2}]};
+      if(path==="/17900000000000000/comments?fields=id,text,timestamp,username,like_count&limit=12")return {
+        data:[{id:"comment-1",text:"Красиво!",username:"customer",timestamp:"2026-12-23T09:00:00+0000",like_count:2}],
+        paging:{next:"https://graph.example/next",cursors:{after:"cursor-2"}}
+      };
+      if(path==="/17900000000000000/comments?fields=id,text,timestamp,username,like_count&limit=12&after=cursor-2")
+        return {data:[{id:"comment-2",text:"Спасибо!",username:"glowrush",timestamp:"2026-12-23T10:00:00+0000",like_count:0}]};
       throw new Error("Unexpected Graph request: "+path);
     },
     env:{
@@ -1291,16 +1295,28 @@ test("Instagram Grid comments endpoint returns a successful JSON response with p
   };
   new vm.Script(jsonFn).runInNewContext(context);
   new vm.Script(commentsFn).runInNewContext(context);
-  const url=new URL("https://glowrush-social.test/admin/grid/comments?media_id=17900000000000000");
   const request=new Request("https://glowrush-social.test/admin/grid/comments");
-  const response=await context.getInstagramGridComments(request,url,context.env);
-  assert.equal(response.status,200);
-  assert.equal(response.headers.get("cache-control"),"private, no-store, max-age=0");
-  const payload=await response.json();
-  assert.equal(payload.ok,true);
-  assert.equal(payload.items.length,1);
-  assert.equal(payload.items[0].username,"customer");
-  assert.equal(calls.length,2);
+  const firstUrl=new URL("https://glowrush-social.test/admin/grid/comments?media_id=17900000000000000");
+  const first=await context.getInstagramGridComments(request,firstUrl,context.env);
+  assert.equal(first.status,200);
+  assert.equal(first.headers.get("cache-control"),"private, no-store, max-age=0");
+  const firstPayload=await first.json();
+  assert.equal(firstPayload.ok,true);
+  assert.equal(firstPayload.items[0].username,"customer");
+  assert.equal(firstPayload.hasMore,true);
+  assert.equal(firstPayload.nextAfter,"cursor-2");
+  const secondUrl=new URL("https://glowrush-social.test/admin/grid/comments?media_id=17900000000000000&after=cursor-2");
+  const second=await context.getInstagramGridComments(request,secondUrl,context.env);
+  const secondPayload=await second.json();
+  assert.equal(secondPayload.items[0].text,"Спасибо!");
+  assert.equal(secondPayload.hasMore,false);
+  assert.equal(secondPayload.nextAfter,null);
+  assert.equal(calls.length,4);
+  const invalidUrl=new URL("https://glowrush-social.test/admin/grid/comments?media_id=17900000000000000&after=cursor%3Fbad");
+  const invalid=await context.getInstagramGridComments(request,invalidUrl,context.env);
+  assert.equal(invalid.status,400);
+  assert.equal((await invalid.json()).error,"invalid_instagram_comments_cursor");
+  assert.equal(calls.length,4,"invalid cursors must be rejected before calling Graph");
 });
 
 
@@ -1368,5 +1384,28 @@ test("Instagram Reel opens paused on its poster with a centered play overlay and
   assert.ok(DASHBOARD_HTML.includes(".instagram-grid-play-overlay{"));
   assert.ok(DASHBOARD_HTML.includes("width:auto!important;height:100%!important"));
   assert.ok(DASHBOARD_HTML.includes("object-fit:contain!important"));
+});
+
+
+test("Reel comments load on open, support refresh and append cursor pages without losing prior messages",()=>{
+  const {script}=dashboard();
+  const modal=functionSource(script,"function openInstagramGridMedia(item)");
+  for(const expected of [
+    "commentsRefresh",
+    "commentsMoreButton",
+    "loadComments(options={})",
+    "options.append===true",
+    "options.refresh===true",
+    "commentsList.replaceChildren()",
+    "commentsDisplayed+=items.length",
+    "commentsCursor=typeof data.nextAfter",
+    "new Date(comment.timestamp)",
+    "loadComments({refresh:true})",
+    "loadComments({append:commentsHasMore})",
+    "if(connected&&!trialMode"
+  ])assert.ok(modal.includes(expected),"comments UX is missing: "+expected);
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-comments-head{"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-comments-more{"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-comment-time"));
 });
 
