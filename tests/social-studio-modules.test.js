@@ -1184,7 +1184,7 @@ test("Instagram original video download is owner-only, verifies media type and s
 });
 
 
-test("Instagram Reel viewer keeps the media stage mounted and shows engagement actions over the vertical video",()=>{
+test("Instagram Reel viewer combines searchable Social Workspace navigation with an immersive Cinema player",()=>{
   const {script}=dashboard();
   const modal=functionSource(script,"function openInstagramGridMedia(item)");
   for(const expected of [
@@ -1193,13 +1193,21 @@ test("Instagram Reel viewer keeps the media stage mounted and shows engagement a
     "mediaStage.replaceChildren(video)",
     "mediaStage.replaceChildren(image)",
     "if(!media||viewerClosed)return;",
-    "mediaWrap.append(engagementButtons)",
+    "instagram-grid-reel-rail",
+    "instagram-grid-reel-search",
+    "instagram-grid-reel-filter",
+    "gridIsTrialReel(entry)",
+    "videoWorkspace.append(mediaWrap,mediaToolbar)",
+    "mediaToolbar.append(engagementButtons)",
+    "body.append(reelRail,videoWorkspace,info)",
     "viewerClosed=true;"
   ])assert.ok(modal.includes(expected),"Reel viewer is missing: "+expected);
   assert.ok(!modal.includes("mediaWrap.isConnected"));
-  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-dialog-media>.instagram-grid-engagement{"));
-  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-media-content video,"));
-  assert.ok(DASHBOARD_HTML.includes("grid-template-rows:minmax(280px,60dvh)"));
+  assert.ok(!modal.includes("mediaWrap.append(engagementButtons)"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-reel-rail{"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-media-toolbar .instagram-grid-engagement"));
+  assert.ok(DASHBOARD_HTML.includes("grid-template-columns:minmax(190px,212px) minmax(0,1fr) minmax(330px,365px)"));
+  assert.ok(DASHBOARD_HTML.includes("grid-template-rows:auto minmax(250px,54dvh) minmax(0,1fr)"));
 });
 
 
