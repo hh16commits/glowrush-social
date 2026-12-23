@@ -306,10 +306,13 @@ async function downloadInstagramGridVideo(request,mediaId,env){
   const contentType=(upstream.headers.get("content-type")||"video/mp4").split(";")[0].trim().toLowerCase();
   if(!(contentType.startsWith("video/")||contentType==="application/octet-stream"))return json({ok:false,error:"instagram_media_not_video",message:"Источник вернул не видеофайл."},502);
   const contentLength=Number(upstream.headers.get("content-length")||0);
-  if(contentLength>250*1024*1024)return json({ok:false,error:"instagram_media_too_large",message:"Видео превышает допустимый размер скачивания 250 МБ."},413);
+  const contentRange=upstream.headers.get("content-range")||"";
+  const contentRangeMatch=contentRange.match(/^bytes\\s+\\d+-\\d+\\/(\\d+|\\*)$/i);
+  const completeLength=contentRangeMatch&&contentRangeMatch[1]!=="*"?Number(contentRangeMatch[1]):contentLength;
+  if(Number.isFinite(completeLength)&&completeLength>250*1024*1024)return json({ok:false,error:"instagram_media_too_large",message:"Видео превышает допустимый размер скачивания 250 МБ."},413);
   const responseHeaders=new Headers({
     "Content-Type":contentType,
-    "Content-Disposition":"attachment; filename=\"GlowRush_Reel_"+mediaId+".mp4\"",
+    "Content-Disposition":"attachment; filename=\\"GlowRush_Reel_"+mediaId+(contentType==="video/webm"?".webm":contentType==="video/quicktime"?".mov":".mp4")+"\\"",
     "Cache-Control":"private, no-store, max-age=0",
     "X-Content-Type-Options":"nosniff",
     "Accept-Ranges":upstream.headers.get("accept-ranges")||"bytes"
