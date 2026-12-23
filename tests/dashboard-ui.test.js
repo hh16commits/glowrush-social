@@ -440,7 +440,7 @@ test("GlowRush Social premium design layer and separate Reels filters are presen
 });
 
 
-test("Trial Reel Grid discovers real old trials automatically and offers original-media deletion", () => {
+test("Trial Reel Grid discovers old trials, supports manual imports and offers original-media deletion", () => {
   assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelSyncButton"'));
   assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelSyncStatus"'));
   assert.ok(script.includes('"/admin/grid/trial-reels/sync"'));
@@ -448,6 +448,7 @@ test("Trial Reel Grid discovers real old trials automatically and offers origina
   assert.ok(script.includes("gridTrialScan=data.trialScan"));
   assert.ok(script.includes("Удалить Trial Reel Instagram"));
   assert.ok(script.includes("gridTrialReels=gridTrialReels.filter"));
-  assert.equal(DASHBOARD_HTML.includes('id="gridTrialReelImportForm"'),false);
-  assert.equal(script.includes("async function importInstagramTrialReels()"),false);
+  assert.ok(DASHBOARD_HTML.includes('id="gridTrialReelImportForm"'));
+  assert.ok(script.includes("async function importInstagramTrialReels()"));
+  assert.ok(script.includes("/admin/grid/trial-reels/import"));
 });
