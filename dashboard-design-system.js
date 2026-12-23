@@ -1044,4 +1044,20 @@ body.instagram-grid-viewer-open{overflow:hidden!important;overscroll-behavior:no
  .instagram-grid-dialog-info-scroll .instagram-grid-detail-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
+
+.instagram-grid-dialog-info-scroll .instagram-grid-dialog-status{
+  margin:8px 0 0;padding:9px 10px;border:1px solid var(--ui-line);
+  border-radius:10px;background:var(--ui-surface-soft);
+  color:var(--ui-muted);font-size:10px;line-height:1.5;overflow-wrap:anywhere;
+}
+.instagram-grid-dialog-info-scroll .instagram-grid-comment-list:empty+.instagram-grid-dialog-status{
+  margin-top:0;
+}
+.instagram-grid-dialog-info-scroll .instagram-grid-comment-list button{
+  min-height:34px;border-radius:10px;
+}
+@media(max-width:520px){
+  .instagram-grid-dialog-info-scroll .instagram-grid-dialog-status{padding:8px 9px;font-size:9px}
+}
+
 `;
