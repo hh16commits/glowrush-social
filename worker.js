@@ -1238,7 +1238,9 @@ async function getInstagramGridInsights(url,env){
 
 async function getInstagramGridComments(request,url,env){
   const mediaId=String(url.searchParams.get("media_id")||"").trim();
+  const after=String(url.searchParams.get("after")||"").trim();
   if(!/^[0-9]{5,30}$/.test(mediaId))return json({ok:false,error:"invalid_instagram_media_id"},400);
+  if(after&&!/^[A-Za-z0-9+/_=-]{1,512}$/.test(after))return json({ok:false,error:"invalid_instagram_comments_cursor"},400);
   const identity=adminContext(request);
   if(!["owner","admin","editor","approver","viewer"].includes(identity.role))return json({ok:false,error:"forbidden"},403);
   const accountId=resolveInstagramAccountId(env),token=env.META_SYSTEM_USER_ACCESS_TOKEN;
@@ -1257,12 +1259,15 @@ async function getInstagramGridComments(request,url,env){
   }
   if(!owned)return json({ok:false,error:"instagram_media_not_owned"},404);
   try{
-    const response=await graphGet("/"+encodeURIComponent(mediaId)+"/comments?fields=id,text,timestamp,username,like_count&limit=12",token);
+    const commentsPath="/"+encodeURIComponent(mediaId)+"/comments?fields=id,text,timestamp,username,like_count&limit=12"+(after?"&after="+encodeURIComponent(after):"");
+    const response=await graphGet(commentsPath,token);
     const items=(Array.isArray(response.data)?response.data:[]).map(item=>({
       id:String(item.id||""),text:String(item.text||""),username:String(item.username||"Instagram user"),
       timestamp:item.timestamp||null,likeCount:Number.isFinite(Number(item.like_count))?Number(item.like_count):null
     })).filter(item=>item.id&&item.text);
-    return json({ok:true,items,hasMore:Boolean(response.paging?.next),generatedAt:new Date().toISOString()},{headers:{"Cache-Control":"private, no-store, max-age=0"}});
+    const nextAfter=typeof response.paging?.cursors?.after==="string"?response.paging.cursors.after:"";
+    const hasMore=Boolean(response.paging?.next&&nextAfter);
+    return json({ok:true,items,hasMore,nextAfter:hasMore?nextAfter:null,generatedAt:new Date().toISOString()},{headers:{"Cache-Control":"private, no-store, max-age=0"}});
   }catch(error){return json({ok:false,error:"instagram_comments_unavailable",message:insightsErrorMessage(error)},502)}
 }
 async function importInstagramTrialReels(request,env){
