@@ -1000,4 +1000,9 @@ html[data-theme="dark"] .instagram-grid-reel-item.active{background:#4b2b43;bord
   .instagram-grid-media-toolbar .instagram-grid-engagement button{justify-content:center}
 }
 
+
+/* Keep the document behind a fullscreen Reel dialog from adding a second page scrollbar. */
+html.instagram-grid-viewer-open,
+body.instagram-grid-viewer-open{overflow:hidden!important;overscroll-behavior:none!important}
+
 `;
