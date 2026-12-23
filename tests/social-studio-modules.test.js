@@ -993,15 +993,15 @@ test("Instagram Grid identifies scheduled local Reels as ordinary Reels and keep
 
 test("Instagram Grid Mix uses responsive editorial cards, reduced-motion support and video fallback metadata", () => {
   const { html, script } = dashboard();
-  assert.match(html,/Instagram Grid Mix 2\\.0/);
-  assert.match(html,/@media\\(min-width:1180px\\)/);
-  assert.match(html,/@media\\(max-width:600px\\)/);
-  assert.match(html,/@media\\(prefers-reduced-motion:reduce\\)/);
-  assert.match(script,/gridSafeUrl\\(item\\.videoUrl\\)/);
-  assert.match(script,/Предпросмотр видео Instagram/);
-  assert.match(worker,/videoUrl:isVideo&&typeof item\\?\\.media_url===\\"string\\"/);
-  assert.match(worker,/thumbnail_url,media_url/);
-  assert.match(worker,/origin:\\\"fetchlayer_trial_reel_catalog\\\"/);
+  assert.ok(html.includes("Instagram Grid Mix 2.0"));
+  assert.ok(html.includes("@media(min-width:1180px)"));
+  assert.ok(html.includes("@media(max-width:600px)"));
+  assert.ok(html.includes("@media(prefers-reduced-motion:reduce)"));
+  assert.ok(script.includes("gridSafeUrl(item.videoUrl)"));
+  assert.ok(script.includes("Предпросмотр видео Instagram"));
+  assert.ok(worker.includes('videoUrl:isVideo&&typeof item?.media_url==="string"'));
+  assert.ok(worker.includes("thumbnail_url,media_url"));
+  assert.ok(worker.includes('origin:"fetchlayer_trial_reel_catalog"'));
 });
 
 test("Instagram Grid renders compact accessible download/delete actions for owned video media", () => {
