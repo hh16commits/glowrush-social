@@ -1302,3 +1302,30 @@ test("Instagram Grid comments endpoint returns a successful JSON response with p
   assert.equal(payload.items[0].username,"customer");
   assert.equal(calls.length,2);
 });
+
+
+test("Reel viewer keeps publication context visible while comments and insights scroll independently",()=>{
+  const {script}=dashboard();
+  const modal=functionSource(script,"function openInstagramGridMedia(item)");
+  for(const expected of [
+    "instagram-grid-post-summary",
+    "instagram-grid-caption-toggle",
+    "instagram-grid-dialog-info-scroll",
+    "info.append(postSummary,infoScroll,actions)",
+    "infoScroll.scrollTo({top:0,behavior:\"smooth\"})",
+    "commentsSection,performance,engagement"
+  ])assert.ok(modal.includes(expected),"sticky post context is missing: "+expected);
+  assert.ok(!modal.includes("commentsSection.scrollIntoView"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-post-summary{"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-dialog-info-scroll{"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-detail-caption.is-collapsible:not(.expanded)"));
+});
+
+test("Instagram comment count uses correct Russian singular, paucal and plural forms",()=>{
+  const {script}=dashboard();
+  const modal=functionSource(script,"function openInstagramGridMedia(item)");
+  assert.ok(modal.includes("commentCount%10===1&&commentCount%100!==11"));
+  assert.ok(modal.includes("commentCount%10>=2&&commentCount%10<=4"));
+  assert.ok(modal.includes("commentCount%100<12||commentCount%100>14"));
+});
+
