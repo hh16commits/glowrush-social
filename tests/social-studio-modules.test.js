@@ -1526,3 +1526,21 @@ test("Instagram comment moderation controls require a writable role and render h
   assert.ok(DASHBOARD_HTML.includes(".instagram-grid-comment-replies{"));
 });
 
+
+test("Instagram profile Reel tiles show centered real like/comment counts and a native promotion handoff",()=>{
+  const {script}=dashboard();
+  const render=functionSource(script,"function renderGridVideoMetrics(host,id)");
+  const grid=functionSource(script,"function renderInstagramGrid()");
+  assert.ok(render.includes('{key:"likes",icon:"♥",label:"Лайки"}'));
+  assert.ok(render.includes('{key:"comments",icon:"▢",label:"Комментарии"}'));
+  assert.ok(grid.includes("metrics.dataset.gridVideoMetrics=String(item.id)"));
+  assert.ok(grid.includes("comments:Number.isFinite(item.comments)?item.comments:null"));
+  assert.ok(grid.includes("const canPromote=isRegularReel"));
+  assert.ok(grid.includes('promote.textContent="Продвигать видео Reels"'));
+  assert.ok(grid.includes("promote.href=promoteUrl"));
+  assert.ok(grid.includes('promote.target="_blank"'));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-card.has-reel-promo:hover .instagram-grid-promote"));
+  assert.ok(DASHBOARD_HTML.includes(".instagram-grid-hover-engagement"));
+  assert.ok(worker.includes('const metricNames=["views","likes","comments","shares","reposts"]'));
+});
+
