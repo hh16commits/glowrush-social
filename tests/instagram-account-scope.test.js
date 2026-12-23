@@ -66,5 +66,5 @@ test("Instagram Grid loads Trial Reels from saved trial metadata, not from media
   assert.ok(worker.includes("trialReels.push({"));
   assert.ok(worker.includes('origin:"glowrush_trial_publish"'));
   assert.ok(worker.includes("trialReels,"));
-  assert.ok(worker.includes('"/"+encodeURIComponent(String(row.external_post_id))+"?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url"'));
+  assert.ok(worker.includes('"/"+encodeURIComponent(String(row.external_post_id))+"?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url"'));
 });
