@@ -1200,7 +1200,7 @@ test("Instagram Reel viewer combines searchable Social Workspace navigation with
   for(const expected of [
     "const mediaStage=document.createElement",
     "mediaStage.replaceChildren(empty)",
-    "mediaStage.replaceChildren(video)",
+    "mediaStage.replaceChildren(video,playToggle)",
     "mediaStage.replaceChildren(image)",
     "if(!media||viewerClosed)return;",
     "instagram-grid-reel-rail",
