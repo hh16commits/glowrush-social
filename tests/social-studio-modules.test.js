@@ -1534,7 +1534,7 @@ test("Instagram profile Reel tiles show centered real like/comment counts and a 
   assert.ok(render.includes('{key:"likes",icon:"♥",label:"Лайки"}'));
   assert.ok(render.includes('{key:"comments",icon:"▢",label:"Комментарии"}'));
   assert.ok(grid.includes("metrics.dataset.gridVideoMetrics=String(item.id)"));
-  assert.ok(grid.includes("comments:Number.isFinite(item.comments)?item.comments:null"));
+  assert.ok(script.includes("comments:Number.isFinite(item.comments)?item.comments:null"));
   assert.ok(grid.includes("const canPromote=isRegularReel"));
   assert.ok(grid.includes('promote.textContent="Продвигать видео Reels"'));
   assert.ok(grid.includes("promote.href=promoteUrl"));
