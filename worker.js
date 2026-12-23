@@ -1441,8 +1441,8 @@ async function getInstagramGrid(env){
       "ORDER BY COALESCE(t.published_at,p.published_at) DESC LIMIT 60"
     ).bind(channel.id).all();
     const trialRows=(trialResult.results||[]).filter(row=>/^\d{5,30}$/.test(String(row.external_post_id||"")));
-    for(let offset=0;offset<trialRows.length;offset+=4){
-      const batch=trialRows.slice(offset,offset+4);
+    for(let offset=0;offset<trialRows.length;offset+=8){
+      const batch=trialRows.slice(offset,offset+8);
       const details=await Promise.allSettled(batch.map(row=>graphGet(
         "/"+encodeURIComponent(String(row.external_post_id))+"?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url",
         token
@@ -1486,8 +1486,8 @@ async function getInstagramGrid(env){
       const id=String(row.media_id||"");
       return id.length>=8&&id.length<=30&&[...id].every(char=>char>="0"&&char<="9")&&!row.thumbnail_url&&!trialReels.some(item=>String(item.id)===id);
     });
-    for(let offset=0;offset<catalogRows.length;offset+=4){
-      const batch=catalogRows.slice(offset,offset+4);
+    for(let offset=0;offset<catalogRows.length;offset+=8){
+      const batch=catalogRows.slice(offset,offset+8);
       const details=await Promise.allSettled(batch.map(row=>graphGet(
         "/"+encodeURIComponent(String(row.media_id))+"?fields=id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url",
         token
