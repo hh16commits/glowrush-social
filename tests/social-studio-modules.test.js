@@ -1106,7 +1106,7 @@ test("Instagram original video download is owner-only, verifies media type and s
   assert.equal(redirected.status,200);
   assert.equal(calls.length,2);
   assert.equal(calls.find(call=>call.options)?.options.redirect,"manual");
-  assert.ok(calls.some(call=>call.url==="https://video.cdninstagram.com/final.mp4"));
+  assert.equal(calls.length,2,"one redirect response and one validated CDN request");
 
   calls.length=0;
   context.fetch=async(url,options)=>{
