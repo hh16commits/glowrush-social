@@ -1099,4 +1099,24 @@ body.instagram-grid-viewer-open{overflow:hidden!important;overscroll-behavior:no
  .instagram-grid-play-overlay{transition:none}
 }
 
+
+/* Light canvas around portrait Reels — match Instagram's clean viewer surface. */
+.instagram-grid-video-workspace,
+.instagram-grid-dialog-media,
+.instagram-grid-media-content{
+  background:#fff!important;
+}
+.instagram-grid-media-content video{
+  background:transparent!important;
+}
+/* Keep the cinema canvas deep only when the dashboard itself is in dark mode. */
+html[data-theme="dark"] .instagram-grid-video-workspace,
+html[data-theme="dark"] .instagram-grid-dialog-media,
+html[data-theme="dark"] .instagram-grid-media-content{
+  background:#17121b!important;
+}
+html[data-theme="dark"] .instagram-grid-media-content video{
+  background:transparent!important;
+}
+
 `;
