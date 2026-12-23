@@ -1455,7 +1455,7 @@ async function getInstagramGrid(env){
     ).bind(channel.id,accountId).all();
     const catalogRows=(catalog.results||[]).filter(row=>{
       const id=String(row.media_id||"");
-      return id.length>=8&&id.length<=30&&[...id].every(char=>char>="0"&&char<="9")&&!trialReels.some(item=>String(item.id)===id);
+      return id.length>=8&&id.length<=30&&[...id].every(char=>char>="0"&&char<="9")&&!row.thumbnail_url&&!trialReels.some(item=>String(item.id)===id);
     });
     for(let offset=0;offset<catalogRows.length;offset+=4){
       const batch=catalogRows.slice(offset,offset+4);
