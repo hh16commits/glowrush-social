@@ -307,7 +307,7 @@ async function downloadInstagramGridVideo(request,mediaId,env){
   if(!(contentType.startsWith("video/")||contentType==="application/octet-stream"))return json({ok:false,error:"instagram_media_not_video",message:"Источник вернул не видеофайл."},502);
   const contentLength=Number(upstream.headers.get("content-length")||0);
   const contentRange=upstream.headers.get("content-range")||"";
-  const contentRangeMatch=contentRange.match(/^bytes\\s+\\d+-\\d+\\/(\\d+|\\*)$/i);
+  const contentRangeMatch=contentRange.match(/^bytes\s+\d+-\d+\/(\d+|\*)$/i);
   const completeLength=contentRangeMatch&&contentRangeMatch[1]!=="*"?Number(contentRangeMatch[1]):contentLength;
   if(Number.isFinite(completeLength)&&completeLength>250*1024*1024)return json({ok:false,error:"instagram_media_too_large",message:"Видео превышает допустимый размер скачивания 250 МБ."},413);
   const responseHeaders=new Headers({
