@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker.js";
-import { isSupportedInstagramMediaType, normalizeInstagramDeleteError } from "../instagram-media-capability.js";
+import { isSupportedInstagramMediaType, normalizeInstagramDeleteError, normalizeInstagramMediaReadError } from "../instagram-media-capability.js";
 import { webcrypto } from "node:crypto";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
@@ -16,7 +16,7 @@ async function sha256(value) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function createDatabase({ member = null, channel = true } = {}) {
+function createDatabase({ member = null, channel = true, trialRecord = null } = {}) {
   const statements = [];
   return {
     statements,
@@ -27,6 +27,7 @@ function createDatabase({ member = null, channel = true } = {}) {
         async first() {
           if (sql.includes("FROM social_admin_users")) return member && member.key_hash === values[0] ? member : null;
           if (sql.includes("FROM social_channels")) return channel ? { id: "channel-1", external_account_id: ACCOUNT_ID, username: "glowrush.uz" } : null;
+          if (sql.includes("FROM social_trial_reel_catalog")) return trialRecord;
           return null;
         },
         async run() { statements.push(sql); return { meta: { changes: 1 } }; }
@@ -298,6 +299,12 @@ test("Instagram delete errors explain missing permission, unsupported media and 
   assert.equal(normalizeInstagramDeleteError({ code: 190 }).error, "meta_token_invalid");
 });
 
+test("Instagram Grid read errors are never mislabeled as delete-token failures", () => {
+  assert.equal(normalizeInstagramMediaReadError({code:190}).error,"instagram_grid_read_token_invalid");
+  assert.equal(normalizeInstagramMediaReadError({code:10}).error,"instagram_grid_read_permission_missing");
+  assert.equal(normalizeInstagramMediaReadError({code:100,subcode:33}).error,"instagram_media_lookup_failed");
+});
+
 test("Instagram media deletion requires authentication and never calls Meta for anonymous requests", async () => {
   let calls = 0;
   const previousFetch = globalThis.fetch;
@@ -367,7 +374,8 @@ test("Instagram delete verifies account ownership and records only confirmed Met
     assert.equal(body.deleted, true);
     assert.equal(body.mediaId, MEDIA_ID);
     assert.deepEqual(calls.map(call => call.method), ["GET", "DELETE"]);
-    assert.ok(calls.every(call => call.token === DELETE_TOKEN));
+    assert.equal(calls[0].token,TOKEN,"Grid ownership must be checked with the system-user read token");
+    assert.equal(calls[1].token,DELETE_TOKEN,"Only the destructive DELETE request may use the delete token");
     assert.ok(db.statements.some(sql => sql.includes("social_activity_log")));
   } finally {
     globalThis.fetch = previousFetch;
@@ -539,5 +547,47 @@ test("Instagram Grid Insights preserve missing metrics as null and explain permi
     assert.equal(body.items[0].likes,null);
     assert.equal(body.items[0].reposts,null);
     assert.match(body.items[0].error,/Meta не разрешила читать Insights/);
+  }finally{globalThis.fetch=previousFetch}
+});
+
+
+test("Trial Reel ownership lookup uses the Grid token and deletion uses only the delete token", async () => {
+  const db=createDatabase({trialRecord:{media_id:MEDIA_ID,shortcode:"ABC123xyz",permalink:"https://www.instagram.com/reel/ABC123xyz/"}});
+  const calls=[];
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async(input,options={})=>{
+    const url=new URL(String(input));
+    calls.push({method:options.method||"GET",path:url.pathname,token:url.searchParams.get("access_token")});
+    if(options.method==="DELETE")return new Response(JSON.stringify({success:true}),{status:200,headers:{"Content-Type":"application/json"}});
+    return new Response(JSON.stringify({id:MEDIA_ID,media_type:"VIDEO",media_product_type:"REELS",permalink:"https://www.instagram.com/reel/ABC123xyz/"}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try{
+    const response=await worker.fetch(deletionRequest(),environment(db));
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.isTrialReel,true);
+    assert.deepEqual(calls.map(call=>call.method),["GET","DELETE"]);
+    assert.equal(calls[0].token,TOKEN);
+    assert.equal(calls[1].token,DELETE_TOKEN);
+  }finally{globalThis.fetch=previousFetch}
+});
+
+test("Grid ownership lookup failure reports its own phase and never calls Instagram DELETE", async()=>{
+  const calls=[];
+  const previousFetch=globalThis.fetch;
+  globalThis.fetch=async(input,options={})=>{
+    const url=new URL(String(input));
+    calls.push({method:options.method||"GET",token:url.searchParams.get("access_token")});
+    return new Response(JSON.stringify({error:{type:"OAuthException",code:190,error_subcode:0,message:"Invalid OAuth access token"}}),{status:400,headers:{"Content-Type":"application/json"}});
+  };
+  try{
+    const response=await worker.fetch(deletionRequest(),environment(createDatabase()));
+    const body=await response.json();
+    assert.equal(response.status,503);
+    assert.equal(body.error,"instagram_grid_read_token_invalid");
+    assert.equal(body.phase,"ownership_check");
+    assert.equal(body.metaCode,190);
+    assert.deepEqual(calls.map(call=>call.method),["GET"]);
+    assert.equal(calls[0].token,TOKEN);
   }finally{globalThis.fetch=previousFetch}
 });
