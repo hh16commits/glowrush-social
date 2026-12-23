@@ -201,7 +201,7 @@ test("publisher processing retries preserve the same container and release only 
   const publisher=workerSource.slice(start,end);
   assert.match(publisher,/publish_lock_expires_at=datetime\('now','\+5 minutes'\)/);
   assert.match(publisher,/UPDATE social_post_targets SET container_id=\? WHERE id=\? AND publish_lock_token=\? AND status='publishing'/);
-  assert.match(publisher,/outcome="processing";[\s\S]*?containerId,[\s\S]*?Retry later to continue the same container/);
+  assert.match(publisher,/outcome="processing";[\s\S]*?containerId,[\s\S]*?Check again in about 15 seconds; the existing container will be reused/);
   assert.match(publisher,/UPDATE social_post_targets SET publish_lock_token=NULL,publish_lock_expires_at=NULL WHERE id=\? AND publish_lock_token=\?/);
 });
 
