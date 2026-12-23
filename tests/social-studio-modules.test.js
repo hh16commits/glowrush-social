@@ -1049,20 +1049,30 @@ test("Instagram Grid dialog has responsive premium styling and reduced-motion su
   assert.ok(DASHBOARD_DESIGN_CSS.includes("@media(prefers-reduced-motion:reduce)"));
 });
 
-test("Instagram Grid keeps media actions in the detail dialog and retains delete controls",()=>{
+test("Instagram Grid viewer exposes original download, sound, playback, metrics, comments and share actions",()=>{
   const {script}=dashboard();
   const modal=functionSource(script,"function openInstagramGridMedia(item)");
-  assert.match(modal,/instagram-grid-dialog-actions/);
-  assert.match(modal,/Скачать оригинал/);
-  assert.match(modal,/downloadInstagramGridVideo\(item,b\)/);
-  assert.match(modal,/Открыть в Instagram/);
-  assert.match(modal,/Удалить/);
-  assert.match(script,/async function downloadInstagramGridVideo\(item,button\)/);
-  assert.match(script,/response\.body\.getReader\(\)/);
-  assert.match(script,/\/admin\/instagram\/media\//);
-  assert.match(DASHBOARD_HTML,/instagram-grid-actions/);
-  assert.match(DASHBOARD_HTML,/@media\(max-width:760px\)/);
+  for(const expected of [
+    "instagram-grid-dialog-actions","Скачать оригинал","downloadInstagramGridVideo(item,b)",
+    "Открыть в Instagram","Удалить","instagram-grid-audio-toggle","Звук выключен",
+    "video.muted=true","video.muted=!video.muted","video.autoplay=true",
+    "instagram-grid-engagement","Поделиться","navigator.share","navigator.clipboard",
+    "/admin/grid/comments?media_id=","Статистика публикации","Поделились"
+  ])assert.ok(modal.includes(expected),"viewer is missing: "+expected);
+  assert.match(script,/async function downloadInstagramGridVideo\\(item,button\\)/);
+  assert.match(script,/response\\.body\\.getReader\\(\\)/);
+  assert.ok(DASHBOARD_HTML.includes("instagram-grid-actions"));
+  assert.ok(DASHBOARD_HTML.includes("@media(max-width:760px)"));
 });
+
+test("Instagram Grid Insights and comments endpoints return only owned-media metrics and comments",()=>{
+  assert.ok(worker.includes('["views","likes","comments","shares","reposts"]'));
+  assert.ok(worker.includes('url.pathname==="/admin/grid/comments"'));
+  assert.ok(worker.includes('"/"+encodeURIComponent(mediaId)+"/comments?fields=id,text,timestamp,username,like_count&limit=12"'));
+  assert.ok(worker.includes("instagram_media_not_owned"));
+  assert.ok(worker.includes("shareCount"));
+});
+
 
 test("Instagram original video download is owner-only, verifies media type and streams only trusted Instagram CDN files", async () => {
   const fn=functionSource(worker,"async function downloadInstagramGridVideo(request,mediaId,env)");
