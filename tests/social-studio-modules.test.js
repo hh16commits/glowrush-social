@@ -1397,6 +1397,7 @@ test("Reel comments load on open, support refresh and append cursor pages withou
     "commentsRefresh",
     "commentsMoreButton",
     "loadComments(options={})",
+    "if(commentsRequest||!connected||trialMode||!/^\\d{5,30}$/.test(mediaId))return;",
     "options.append===true",
     "options.refresh===true",
     "commentsList.replaceChildren()",
