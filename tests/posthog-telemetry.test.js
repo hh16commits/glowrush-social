@@ -209,3 +209,23 @@ test("AI telemetry is deferred with waitUntil and exception autocapture is disab
   assert.match(posthog, /ctx\.waitUntil\(telemetry\)/);
   assert.match(posthog, /enableExceptionAutocapture: false/);
 });
+
+
+test("all three AI endpoints route Workers AI through observeAI", () => {
+  const routes = [
+    /generateContentIdeas\\(request,observeAI\\(env,adminContext\\(request\\)\\.id,"content_ideas",ctx\\)\\)/,
+    /generateCaption\\(request,observeAI\\(env,adminContext\\(request\\)\\.id,"caption",ctx\\)\\)/,
+    /translateCaption\\(request,observeAI\\(env,adminContext\\(request\\)\\.id,"caption_translation",ctx\\)\\)/
+  ];
+  for (const route of routes) assert.match(worker, route);
+  assert.equal((worker.match(/env\\.AI\\.run\\(/g) || []).length, 3);
+});
+
+test("AI generation telemetry uses an allowlisted metadata payload only", () => {
+  const source = extractFunction(posthog, "async function captureGeneration(env, distinctId, spanName, model, options, result, failure, latency)");
+  assert.match(source, /\\$ai_model: model/);
+  assert.match(source, /\\$ai_input_tokens: result\\?\\.usage\\?\\.prompt_tokens/);
+  assert.match(source, /\\$ai_output_tokens: result\\?\\.usage\\?\\.completion_tokens/);
+  assert.match(source, /\\$ai_latency: latency/);
+  assert.doesNotMatch(source, /\\$ai_input\\s*:|\\$ai_output_choices\\s*:|options\\?\\.messages|result\\?\\.response/);
+});
