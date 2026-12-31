@@ -3950,7 +3950,7 @@ async function runScheduled(env) {
   const accountId=resolveInstagramAccountId(env);
   if(!accountId)return;
   const due = await env.DB.prepare(
-    "SELECT p.id FROM social_posts p WHERE p.status IN ('scheduled','publishing') AND p.scheduled_at IS NOT NULL AND datetime(p.scheduled_at) <= datetime('now') AND COALESCE(p.approval_status,'approved')='approved' AND EXISTS (SELECT 1 FROM social_post_targets t JOIN social_channels c ON c.id=t.channel_id WHERE t.post_id=p.id AND t.status != 'publish_unknown' AND c.platform='instagram' AND c.status='connected' AND c.external_account_id=?) ORDER BY p.scheduled_at ASC LIMIT 1"
+    "SELECT p.id FROM social_posts p WHERE p.status IN ('scheduled','publishing') AND p.scheduled_at IS NOT NULL AND datetime(p.scheduled_at) <= datetime('now') AND COALESCE(p.approval_status,'approved')='approved' AND EXISTS (SELECT 1 FROM social_post_targets t JOIN social_channels c ON c.id=t.channel_id WHERE t.post_id=p.id AND t.external_post_id IS NULL AND t.status IN ('pending','failed','publishing') AND (t.publish_lock_expires_at IS NULL OR datetime(t.publish_lock_expires_at) <= datetime('now')) AND c.platform='instagram' AND c.status='connected' AND c.external_account_id=?) ORDER BY p.scheduled_at ASC LIMIT 1"
   ).bind(accountId).all();
   for (const row of (due.results || [])) {
     const result = await publishDraft(row.id, env);
