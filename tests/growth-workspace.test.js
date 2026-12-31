@@ -147,7 +147,7 @@ test("main Worker wires team, approvals, CRM and growth tools behind admin auth"
   assert.match(worker, /if \(url\.pathname\.startsWith\("\/admin\/"\)\)/);
   assert.match(worker, /social_admin_users WHERE key_hash=\?/);
   assert.match(worker, /SOCIAL_ADMIN_API_KEY/);
-  assert.match(worker, /canAccessAdminRoute, normalizeAdminInvite/);
+  assert.match(worker, /canAccessAdminRoute, visiblePostTargetError, normalizeAdminInvite/);
   assert.ok(growthSource.includes("observations$/i.test(route)"), "Editors need competitor observation access");
   assert.ok(growthSource.includes("use$/i.test(route)"), "Editors need hashtag reuse access");
   for (const route of [
