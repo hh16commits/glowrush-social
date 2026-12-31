@@ -416,14 +416,18 @@ function calculateEngagementRate(interactions, reach) {
 }
 
 function insightsErrorMessage(error) {
-  const message = error instanceof Error ? error.message : String(error || "Unknown Meta error");
-  if (message.includes("(code 200)") || message.toLowerCase().includes("permission")) {
+  const code = Number(error?.metaError?.code);
+  const message = error instanceof Error ? error.message : String(error || "");
+  if (code === 200 || message.includes("(code 200)") || message.toLowerCase().includes("permission")) {
     return "Meta не разрешила читать Insights. Проверьте доступ instagram_manage_insights или instagram_business_manage_insights для способа авторизации приложения.";
   }
-  if (message.includes("(code 80002)") || message.includes("(code 80001)")) {
-    return "Meta временно ограничила частоту запросов. Подождите и обновите аналитику позже.";
+  if (code === 80002 || code === 80001 || message.includes("(code 80002)") || message.includes("(code 80001)")) {
+    return "Meta временно ограничила частоту запросов. Подождите и обновите данные позже.";
   }
-  return message;
+  if (code === 190 || message.includes("(code 190)")) {
+    return "Meta отклонила токен доступа. Проверьте срок действия и настройки авторизации Instagram.";
+  }
+  return "Не удалось получить данные Instagram от Meta. Повторите попытку позже.";
 }
 
 async function persistAnalyticsSnapshots(env,instagramUserId,points){
@@ -1735,7 +1739,7 @@ async function getInstagramGrid(env){
     }
     current.sort((a,b)=>new Date(b.timestamp||0)-new Date(a.timestamp||0));
   }catch(error){
-    liveError=error instanceof Error?error.message:"Не удалось получить текущую сетку Instagram.";
+    liveError=insightsErrorMessage(error);
   }
   return json({
     ok:true,
