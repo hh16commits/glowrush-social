@@ -3828,7 +3828,7 @@ async function publishDraft(postId, env) {
 
     const status=await graphGet("/"+encodeURIComponent(containerId)+"?fields=status_code,status",token);
     if(status?.status_code==="ERROR"||status?.status_code==="EXPIRED"){
-      if(isMultiContainer)await clearMultiContainers();
+      await clearMultiContainers();
       throw new Error("Meta media container status: "+status.status_code+(status.status?" — "+status.status:""));
     }
     if(!status||status.status_code!=="FINISHED"){
