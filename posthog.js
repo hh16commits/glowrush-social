@@ -85,7 +85,6 @@ async function captureGeneration(env, distinctId, spanName, model, options, resu
   try {
     const posthog = createPostHog(env);
     if (!posthog) return;
-    const text = typeof result === "string" ? result : result?.response;
     await posthog.captureAiImmediate({
       distinctId,
       event: "$ai_generation",
@@ -115,7 +114,9 @@ export async function reportException(env, error, distinctId) {
   try {
     const posthog = createPostHog(env);
     if (!posthog) return;
-    await posthog.captureExceptionImmediate(error, { distinctId });
+    const safeError = new Error(error?.name || "Error");
+    safeError.name = error?.name || "Error";
+    await posthog.captureExceptionImmediate(safeError, { distinctId });
     await posthog.shutdown(2000);
   } catch {}
 }
