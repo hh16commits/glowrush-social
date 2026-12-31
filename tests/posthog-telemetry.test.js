@@ -18,13 +18,13 @@ function extractFunction(source, marker) {
     const next = source[i + 1];
     if (state === "single" || state === "double" || state === "template") {
       if (escaped) escaped = false;
-      else if (ch === "\\\\") escaped = true;
+      else if (ch === "\\") escaped = true;
       else if ((state === "single" && ch === "'") ||
                (state === "double" && ch === '"') ||
                (state === "template" && ch === "`")) state = "code";
       continue;
     }
-    if (state === "line") { if (ch === "\\n") state = "code"; continue; }
+    if (state === "line") { if (ch === "\n") state = "code"; continue; }
     if (state === "block") {
       if (ch === "*" && next === "/") { state = "code"; i++; }
       continue;
@@ -46,7 +46,7 @@ function extractFunction(source, marker) {
 const helpers = [
   extractFunction(worker, "function deferTelemetry(ctx, task)"),
   extractFunction(worker, "async function captureOutcome(ctx,env,handled,describe)")
-].join("\\n");
+].join("\n");
 
 function makeContext() {
   const context = { events: [], logs: [] };
@@ -111,13 +111,13 @@ test("telemetry failures do not reject the deferred task", async () => {
 });
 
 test("all response-derived telemetry call sites pass the execution context", () => {
-  assert.equal((worker.match(/captureOutcome\\(env,/g) || []).length, 0);
-  assert.ok((worker.match(/captureOutcome\\(ctx,env,/g) || []).length >= 14);
-  assert.match(worker, /async fetch\\(request, env, ctx\\)/);
+  assert.equal((worker.match(/captureOutcome\(env,/g) || []).length, 0);
+  assert.ok((worker.match(/captureOutcome\(ctx,env,/g) || []).length >= 14);
+  assert.match(worker, /async fetch\(request, env, ctx\)/);
 });
 
 test("AI telemetry is deferred with waitUntil and exception autocapture is disabled", () => {
-  assert.match(posthog, /observeAI\\(env, distinctId, spanName, ctx\\)/);
-  assert.match(posthog, /ctx\\.waitUntil\\(telemetry\\)/);
+  assert.match(posthog, /observeAI\(env, distinctId, spanName, ctx\)/);
+  assert.match(posthog, /ctx\.waitUntil\(telemetry\)/);
   assert.match(posthog, /enableExceptionAutocapture: false/);
 });
