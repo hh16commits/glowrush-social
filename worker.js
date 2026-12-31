@@ -3959,14 +3959,20 @@ async function runScheduled(env) {
 // Schedule non-critical telemetry after the response path. Cloudflare keeps waitUntil work alive.
 function deferTelemetry(ctx, task){
   const work=Promise.resolve().then(task).catch(()=>{});
-  if(typeof ctx?.waitUntil==="function") ctx.waitUntil(work);
+  // Analytics is strictly best-effort: a broken/missing execution context must not
+  // turn a successful application operation into a failed HTTP response.
+  try{
+    if(typeof ctx?.waitUntil==="function") ctx.waitUntil(work);
+  }catch{}
 }
 
 // Captures events derived from a handler response without making the user wait for analytics.
 async function captureOutcome(ctx,env,distinctId,handled,describe){
   const response=await handled;
   // Clone before returning the response: the caller may start consuming its body immediately.
-  const telemetryResponse=response.clone();
+  // A non-cloneable/consumed response must still be returned unchanged.
+  let telemetryResponse;
+  try{ telemetryResponse=response.clone(); }catch{return response;}
   deferTelemetry(ctx,async()=>{
     try{
       const data=await telemetryResponse.json();
