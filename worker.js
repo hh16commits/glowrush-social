@@ -4271,21 +4271,21 @@ export default {
           return json({ok:true,user});
         }
         if(request.method==="GET"&&url.pathname==="/admin/team")return await listTeamMembers(env);
-        if(request.method==="POST"&&url.pathname==="/admin/team")return await captureOutcome(env,adminContext(request).id,createTeamMember(request,env),(data,response)=>
+        if(request.method==="POST"&&url.pathname==="/admin/team")return await captureOutcome(ctx,env,adminContext(request).id,createTeamMember(request,env),(data,response)=>
           response.ok?[["team_member_invited",{member_id:data.member.id,role:data.member.role}]]:[]);
         const teamMatch=url.pathname.match(/^\/admin\/team\/([0-9a-f-]{36})$/i);
         if(teamMatch&&request.method==="PUT")return await updateTeamMember(request,teamMatch[1],env);
-        if(teamMatch&&request.method==="DELETE")return await captureOutcome(env,adminContext(request).id,revokeTeamMember(teamMatch[1],request,env),(data,response)=>
+        if(teamMatch&&request.method==="DELETE")return await captureOutcome(ctx,env,adminContext(request).id,revokeTeamMember(teamMatch[1],request,env),(data,response)=>
           response.ok?[["team_member_revoked",{member_id:teamMatch[1]}]]:[]);
 
         if(request.method==="GET"&&url.pathname==="/admin/approvals")return await listApprovals(env);
         const approvalMatch=url.pathname.match(/^\/admin\/approvals\/([0-9a-f-]{36})$/i);
-        if(approvalMatch&&request.method==="POST")return await captureOutcome(env,adminContext(request).id,reviewApproval(request,approvalMatch[1],env),(data,response)=>
+        if(approvalMatch&&request.method==="POST")return await captureOutcome(ctx,env,adminContext(request).id,reviewApproval(request,approvalMatch[1],env),(data,response)=>
           response.ok?[["post_approval_reviewed",{post_id:data.postId,decision:data.decision}]]:[]);
 
         if(request.method==="GET"&&url.pathname==="/admin/campaigns/performance")return await getCampaignPerformance(env);
         if(request.method==="GET"&&url.pathname==="/admin/campaigns")return await listCampaigns(env);
-        if(request.method==="POST"&&url.pathname==="/admin/campaigns")return await captureOutcome(env,adminContext(request).id,createCampaign(request,env),(data,response)=>
+        if(request.method==="POST"&&url.pathname==="/admin/campaigns")return await captureOutcome(ctx,env,adminContext(request).id,createCampaign(request,env),(data,response)=>
           response.ok?[["campaign_created",{campaign_id:data.campaign.id,status:data.campaign.status}]]:[]);
         const campaignMatch=url.pathname.match(/^\/admin\/campaigns\/([0-9a-f-]{36})$/i);
         if(campaignMatch&&request.method==="PUT")return await updateCampaign(request,campaignMatch[1],env);
@@ -4315,7 +4315,7 @@ export default {
         const recycleMatch=url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})\/recycle$/i);
         if(recycleMatch&&request.method==="POST")return await recyclePost(request,recycleMatch[1],env);
         if(request.method==="GET"&&url.pathname==="/admin/catalog/search")return await searchGlowRushCatalog(url,request.signal);
-        if(request.method==="POST"&&url.pathname==="/admin/ai/ideas")return await captureOutcome(env,adminContext(request).id,generateContentIdeas(request,observeAI(env,adminContext(request).id,"content_ideas",ctx)),(data,response)=>
+        if(request.method==="POST"&&url.pathname==="/admin/ai/ideas")return await captureOutcome(ctx,env,adminContext(request).id,generateContentIdeas(request,observeAI(env,adminContext(request).id,"content_ideas",ctx)),(data,response)=>
           response.ok?[["ai_content_ideas_generated",{idea_count:data.ideas.length,product_id:data.product?.id||null}]]:[]);
         if(request.method==="GET"&&url.pathname==="/admin/integrations")return await integrationStatus(env);
         if(request.method==="POST"&&url.pathname==="/admin/integrations/telegram/test")return await testTelegram(request,env);
@@ -4327,12 +4327,12 @@ export default {
         if (request.method === "PUT" && vp) return await uploadVideoPart(request, env, vp[1], Number(vp[2]));
         const vc = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/complete$/i);
         // 201 only on the first completion; replays answer 200.
-        if (request.method === "POST" && vc) return await captureOutcome(env,adminContext(request).id,completeVideoUpload(env, vc[1]),(data,response)=>
+        if (request.method === "POST" && vc) return await captureOutcome(ctx,env,adminContext(request).id,completeVideoUpload(env, vc[1]),(data,response)=>
           response.status===201?[["media_uploaded",{media_id:data.media.id,mime_type:data.media.type,size_bytes:Number(data.media.sizeBytes)}]]:[]);
         const va = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/abort$/i);
         if (request.method === "POST" && va) return await abortVideoUpload(env, va[1]);
         if (request.method === "POST" && url.pathname === "/admin/media") {
-          return await captureOutcome(env,adminContext(request).id,uploadMedia(request, env),(data,response)=>
+          return await captureOutcome(ctx,env,adminContext(request).id,uploadMedia(request, env),(data,response)=>
             response.ok?[["media_uploaded",{media_id:data.media.id,mime_type:data.media.type,size_bytes:data.media.sizeBytes}]]:[]);
         }
         if (request.method === "GET" && url.pathname === "/admin/media") return await listMediaLibrary(url,env);
@@ -4347,7 +4347,7 @@ export default {
         if(mediaItemMatch&&request.method==="DELETE")return await deleteMediaItem(mediaItemMatch[1],env);
 
         if (request.method === "POST" && url.pathname === "/admin/posts") {
-          return await captureOutcome(env,adminContext(request).id,createDraft(request, env),(data,response)=>
+          return await captureOutcome(ctx,env,adminContext(request).id,createDraft(request, env),(data,response)=>
             response.ok?[["post_created",{post_id:data.post.id,post_type:data.post.type,status:data.post.status,approval_status:data.post.approvalStatus}]]:[]);
         }
 
@@ -4365,17 +4365,17 @@ export default {
 
         const publishMatch = url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})\/publish$/i);
         if (request.method === "POST" && publishMatch) {
-          return await captureOutcome(env,adminContext(request).id,publishDraft(publishMatch[1], env),(data,response)=>publishEvents(data,response,"manual"));
+          return await captureOutcome(ctx,env,adminContext(request).id,publishDraft(publishMatch[1], env),(data,response)=>publishEvents(data,response,"manual"));
         }
 
         if (request.method === "POST" && url.pathname === "/admin/ai/caption") {
-          return await captureOutcome(env,adminContext(request).id,generateCaption(request,observeAI(env,adminContext(request).id,"caption",ctx)),(data,response)=>
+          return await captureOutcome(ctx,env,adminContext(request).id,generateCaption(request,observeAI(env,adminContext(request).id,"caption",ctx)),(data,response)=>
             response.ok?[["ai_caption_generated",{language:data.language,format:data.format,style:data.style,length:data.length,product_id:data.catalogProduct?.id||null}]]:[]);
         }
-        if(request.method==="POST"&&url.pathname==="/admin/ai/translate")return await captureOutcome(env,adminContext(request).id,translateCaption(request,observeAI(env,adminContext(request).id,"caption_translation",ctx)),(data,response)=>
+        if(request.method==="POST"&&url.pathname==="/admin/ai/translate")return await captureOutcome(ctx,env,adminContext(request).id,translateCaption(request,observeAI(env,adminContext(request).id,"caption_translation",ctx)),(data,response)=>
           response.ok?[["ai_caption_translated",{source_language:data.sourceLanguage,target_language:data.language}]]:[]);
         if(request.method==="GET"&&url.pathname==="/admin/ai/captions")return await listAiCaptionVariants(url,request,env);
-        if(request.method==="POST"&&url.pathname==="/admin/ai/captions")return await captureOutcome(env,adminContext(request).id,saveAiCaptionVariant(request,env),(data,response)=>
+        if(request.method==="POST"&&url.pathname==="/admin/ai/captions")return await captureOutcome(ctx,env,adminContext(request).id,saveAiCaptionVariant(request,env),(data,response)=>
           response.ok?[["ai_caption_saved",{variant_id:data.item.id,language:data.item.language,style:data.item.style,variant_type:data.item.variantType,is_favorite:data.item.isFavorite}]]:[]);
         const aiCaptionVariantMatch=url.pathname.match(/^\/admin\/ai\/captions\/([0-9a-f-]{36})$/i);
         if(aiCaptionVariantMatch&&request.method==="PUT")return await updateAiCaptionVariant(request,aiCaptionVariantMatch[1],env);
@@ -4393,7 +4393,7 @@ export default {
         }
         if(request.method==="GET"&&url.pathname==="/admin/grid/comments")return await getInstagramGridComments(request,url,env);
         if(request.method==="GET"&&url.pathname==="/admin/grid/comment-replies")return await getInstagramGridCommentReplies(request,url,env);
-        if(request.method==="POST"&&url.pathname==="/admin/grid/comment-action")return await captureOutcome(env,adminContext(request).id,postInstagramGridCommentAction(request,env),(data,response)=>
+        if(request.method==="POST"&&url.pathname==="/admin/grid/comment-action")return await captureOutcome(ctx,env,adminContext(request).id,postInstagramGridCommentAction(request,env),(data,response)=>
           response.ok&&!data.unchanged?[["instagram_comment_moderated",{action:data.action}]]:[]);
         const instagramMediaPreviewMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/preview$/);
         if(request.method==="GET"&&instagramMediaPreviewMatch)return await getInstagramGridMediaPreview(request,instagramMediaPreviewMatch[1],env);
@@ -4415,7 +4415,7 @@ export default {
         if (request.method === "POST" && url.pathname === "/admin/planner") return await createPlannerItem(request,env);
         const plannerItemMatch=url.pathname.match(/^\/admin\/planner\/([0-9a-f-]{36})$/i);
         const plannerConvertMatch=url.pathname.startsWith("/admin/planner/")&&url.pathname.endsWith("/convert")?url.pathname.split("/")[3]:null;
-        if(plannerConvertMatch&&/^[0-9a-f-]{36}$/i.test(plannerConvertMatch)&&request.method==="POST")return await captureOutcome(env,adminContext(request).id,convertPlannerItem(request,plannerConvertMatch,env),(data,response)=>[
+        if(plannerConvertMatch&&/^[0-9a-f-]{36}$/i.test(plannerConvertMatch)&&request.method==="POST")return await captureOutcome(ctx,env,adminContext(request).id,convertPlannerItem(request,plannerConvertMatch,env),(data,response)=>[
           // A "publish now" conversion answers with the publish result instead of the converted post.
           ...(data.converted||data.published||data.processing?[["planner_item_converted",{planner_item_id:plannerConvertMatch,post_id:data.post?.id||data.postId}]]:[]),
           ...publishEvents(data,response,"manual")
