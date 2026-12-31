@@ -79,6 +79,31 @@ test("captureOutcome returns the original response without waiting for telemetry
   assert.equal(analyticsFinished, true);
 });
 
+test("captureOutcome clones the response before the caller can consume its body", async () => {
+  const context = makeContext();
+  let cloneCalled = false;
+  let background;
+  const ctx = { waitUntil(promise) { background = promise; } };
+  const response = new Response(JSON.stringify({ ok: true }));
+  const telemetryResponse = new Response(JSON.stringify({ ok: true }));
+  response.clone = () => {
+    cloneCalled = true;
+    return telemetryResponse;
+  };
+  context.ctx = ctx;
+  context.env = {};
+  context.response = response;
+  const returned = await vm.runInContext(
+    "captureOutcome(ctx, env, undefined, Promise.resolve(response), () => [['body_safe', {}]])",
+    context
+  );
+  assert.equal(returned, response);
+  assert.equal(cloneCalled, true);
+  await response.text();
+  await background;
+  assert.deepEqual(context.events.map(item => item[2]), ["body_safe"]);
+});
+
 test("captureOutcome registers work with waitUntil and dispatches all described events", async () => {
   const context = makeContext();
   const ctx = { waitUntil(promise) { this.promise = promise; } };
