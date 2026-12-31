@@ -1,0 +1,114 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+const posthog = readFileSync(new URL("../posthog.js", import.meta.url), "utf8");
+
+function extractFunction(source, marker) {
+  const start = source.indexOf(marker);
+  assert.notEqual(start, -1, `missing function: ${marker}`);
+  const open = source.indexOf("{", start);
+  let depth = 0;
+  let state = "code";
+  let escaped = false;
+  for (let i = open; i < source.length; i++) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (state === "single" || state === "double" || state === "template") {
+      if (escaped) escaped = false;
+      else if (ch === "\\\\") escaped = true;
+      else if ((state === "single" && ch === "'") ||
+               (state === "double" && ch === '"') ||
+               (state === "template" && ch === "`")) state = "code";
+      continue;
+    }
+    if (state === "line") { if (ch === "\\n") state = "code"; continue; }
+    if (state === "block") {
+      if (ch === "*" && next === "/") { state = "code"; i++; }
+      continue;
+    }
+    if (ch === "/" && next === "/") { state = "line"; i++; continue; }
+    if (ch === "/" && next === "*") { state = "block"; i++; continue; }
+    if (ch === "'") { state = "single"; continue; }
+    if (ch === '"') { state = "double"; continue; }
+    if (ch === "`") { state = "template"; continue; }
+    if (ch === "{") depth++;
+    else if (ch === "}" && --depth === 0) return source.slice(start, i + 1);
+  }
+  throw new Error(`unbalanced function: ${marker}`);
+}
+
+const helpers = [
+  extractFunction(worker, "function deferTelemetry(ctx, task)"),
+  extractFunction(worker, "async function captureOutcome(ctx,env,handled,describe)")
+].join("\\n");
+
+function makeContext() {
+  const context = { events: [], logs: [] };
+  context.captureEvent = async (...args) => { context.events.push(args); };
+  context.logPublishOutcome = async (...args) => { context.logs.push(args); };
+  vm.createContext(context);
+  new vm.Script(helpers).runInContext(context);
+  return context;
+}
+
+test("captureOutcome returns the original response without waiting for telemetry", async () => {
+  const context = makeContext();
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let background;
+  const ctx = { waitUntil(promise) { background = promise; } };
+  const response = new Response(JSON.stringify({ ok: true, id: "post-1" }));
+  const returned = await vm.runInContext(
+    "(async () => captureOutcome(ctx, env, Promise.resolve(response), () => [['post_created', {post_id:'post-1'}]]))()",
+    vm.createContext({ ...context, ctx, env: {}, response })
+  );
+  assert.equal(returned, response);
+  assert.ok(background instanceof Promise);
+  await background;
+});
+
+test("captureOutcome registers work with waitUntil and dispatches all described events", async () => {
+  const context = makeContext();
+  const ctx = { waitUntil(promise) { this.promise = promise; } };
+  const response = new Response(JSON.stringify({ ok: true }));
+  context.ctx = ctx;
+  context.env = {};
+  context.response = response;
+  await vm.runInContext(
+    "captureOutcome(ctx, env, Promise.resolve(response), () => [['one', {n:1}], ['two', {n:2}]])",
+    context
+  );
+  assert.ok(ctx.promise instanceof Promise);
+  await ctx.promise;
+  assert.deepEqual(context.events.map(item => item[2]), ["one", "two"]);
+  assert.equal(context.logs.length, 2);
+});
+
+test("telemetry failures do not reject the deferred task", async () => {
+  const context = makeContext();
+  context.captureEvent = async () => { throw new Error("analytics offline"); };
+  const ctx = { waitUntil(promise) { this.promise = promise; } };
+  context.ctx = ctx;
+  context.env = {};
+  context.response = new Response(JSON.stringify({ ok: true }));
+  await vm.runInContext(
+    "captureOutcome(ctx, env, Promise.resolve(response), () => [['event', {}]])",
+    context
+  );
+  await assert.doesNotReject(ctx.promise);
+});
+
+test("all response-derived telemetry call sites pass the execution context", () => {
+  assert.equal((worker.match(/captureOutcome\\(env,/g) || []).length, 0);
+  assert.ok((worker.match(/captureOutcome\\(ctx,env,/g) || []).length >= 14);
+  assert.match(worker, /async fetch\\(request, env, ctx\\)/);
+});
+
+test("AI telemetry is deferred with waitUntil and exception autocapture is disabled", () => {
+  assert.match(posthog, /observeAI\\(env, distinctId, spanName, ctx\\)/);
+  assert.match(posthog, /ctx\\.waitUntil\\(telemetry\\)/);
+  assert.match(posthog, /enableExceptionAutocapture: false/);
+});
