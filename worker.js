@@ -3980,7 +3980,7 @@ async function captureOutcome(ctx,env,distinctId,handled,describe){
 function logPublishOutcome(env,distinctId,event,{post_id,trigger}){
   if(event!=="post_published"&&event!=="post_publish_failed")return;
   const failed=event==="post_publish_failed";
-  return emitLog(env,failed?"warn":"info",failed?"Instagram publish failed":"Instagram publish succeeded",{post_id,trigger,posthogDistinctId:distinctId});
+  return emitLog(env,failed?"warn":"info",failed?"Instagram publish failed":"Instagram publish succeeded",{post_id,trigger});
 }
 function publishEvents(data,response,trigger){
   if(data.published)return [["post_published",{post_id:data.postId,trigger}]];
