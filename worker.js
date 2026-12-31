@@ -3965,9 +3965,11 @@ function deferTelemetry(ctx, task){
 // Captures events derived from a handler response without making the user wait for analytics.
 async function captureOutcome(ctx,env,distinctId,handled,describe){
   const response=await handled;
+  // Clone before returning the response: the caller may start consuming its body immediately.
+  const telemetryResponse=response.clone();
   deferTelemetry(ctx,async()=>{
     try{
-      const data=await response.clone().json();
+      const data=await telemetryResponse.json();
       const events=describe(data,response);
       await Promise.all(events.flatMap(([event,properties])=>[
         captureEvent(env,distinctId,event,properties),
