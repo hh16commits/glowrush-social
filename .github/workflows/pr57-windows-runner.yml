@@ -18,6 +18,11 @@ jobs:
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 20
     steps:
+      # This repository uses Git SHA-256 object format. Configure it before
+      # actions/checkout initializes its local repository.
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
+
       - name: Checkout PR #57 branch
         uses: actions/checkout@v4
         with:
