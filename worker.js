@@ -8,6 +8,7 @@ import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
 import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct, summarizeCampaignPerformance } from "./growth-workspace.js";
 import { buildBrandContext, normalizeBrandProfile, normalizeBrandFact } from "./brand-intelligence.js";
+import { reportException, identifyUser, captureEvent, observeAI, emitLog } from "./posthog.js";
 
 const PWA_MANIFEST = "{\"id\":\"/\",\"name\":\"GlowRush Social\",\"short_name\":\"GlowRush\",\"description\":\"Планирование и автопубликация контента GlowRush в Instagram\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"display_override\":[\"standalone\",\"minimal-ui\"],\"orientation\":\"portrait\",\"background_color\":\"#fff6fa\",\"theme_color\":\"#d94387\",\"categories\":[\"business\",\"productivity\",\"social\"],\"icons\":[{\"src\":\"/icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"},{\"src\":\"/icon.svg\",\"sizes\":\"192x192\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"},{\"src\":\"/icon.svg\",\"sizes\":\"512x512\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"}]}";
 const PWA_SERVICE_WORKER = "const CACHE=\"glowrush-social-shell-v5\";\nconst SHELL=[\"/\",\"/manifest.webmanifest\",\"/icon.svg\"];\nself.addEventListener(\"install\",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));\nself.addEventListener(\"activate\",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(\"glowrush-social-\")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));\nself.addEventListener(\"fetch\",e=>{const r=e.request,u=new URL(r.url);if(r.method!==\"GET\"||u.origin!==self.location.origin)return;if(u.pathname.startsWith(\"/admin/\")||u.pathname.startsWith(\"/media/\")||u.pathname===\"/health\")return;if(SHELL.includes(u.pathname)){e.respondWith(fetch(r).then(async response=>{try{const cache=await caches.open(CACHE);await cache.put(r,response.clone())}catch{}return response}).catch(()=>caches.match(r).then(response=>response||caches.match(\"/\"))));}});";
@@ -30,6 +31,8 @@ function publicOrigin(env) {
   return (configured || PUBLIC_ORIGIN).replace(/\/+$/, "");
 }
 const ADMIN_CONTEXT = new WeakMap();
+// Kept apart from ADMIN_CONTEXT, which /admin/session returns to the client.
+const ADMIN_EMAIL = new WeakMap();
 
 function json(data, statusOrInit = 200) {
   const init=typeof statusOrInit==="number"
@@ -204,6 +207,7 @@ async function isAuthorized(request, env) {
     const member=await env.DB.prepare("SELECT id,name,email,role FROM social_admin_users WHERE key_hash=? AND revoked_at IS NULL LIMIT 1").bind(hash).first();
     if(!member)return false;
     ADMIN_CONTEXT.set(request,{id:member.id,name:member.name,role:member.role,actor:member.name});
+    ADMIN_EMAIL.set(request,member.email);
     await env.DB.prepare("UPDATE social_admin_users SET last_used_at=CURRENT_TIMESTAMP WHERE id=?").bind(member.id).run().catch(()=>{});
     return true;
   }catch(_error){return false;}
@@ -3955,9 +3959,39 @@ async function runScheduled(env) {
   }
 }
 
+// Captures the events `describe` derives from a handler's JSON response, then returns that response unchanged.
+async function captureOutcome(env,distinctId,handled,describe){
+  const response=await handled;
+  try{
+    const data=await response.clone().json();
+    for(const [event,properties] of describe(data,response)){
+      await Promise.all([captureEvent(env,distinctId,event,properties),logPublishOutcome(env,distinctId,event,properties)]);
+    }
+  }catch{}
+  return response;
+}
+function logPublishOutcome(env,distinctId,event,{post_id,trigger}){
+  if(event!=="post_published"&&event!=="post_publish_failed")return;
+  const failed=event==="post_publish_failed";
+  return emitLog(env,failed?"warn":"info",failed?"Instagram publish failed":"Instagram publish succeeded",{post_id,trigger,posthogDistinctId:distinctId});
+}
+function publishEvents(data,response,trigger){
+  if(data.published)return [["post_published",{post_id:data.postId,trigger}]];
+  if(data.error==="instagram_publish_failed")return [["post_publish_failed",{post_id:data.postId,trigger}]];
+  return [];
+}
+
 export default {
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runScheduled(env));
+    // A cron run has no user, so its publish events are personless.
+    const run=runScheduled(env).then(result=>result&&captureOutcome(env,undefined,result,(data,response)=>publishEvents(data,response,"scheduled")));
+    ctx.waitUntil(run.catch(async (error) => {
+      await Promise.all([
+        reportException(env, error),
+        emitLog(env, "error", "Scheduled run failed", { error_type: error?.name })
+      ]);
+      throw error;
+    }));
   },
 
   async fetch(request, env) {
@@ -4220,20 +4254,32 @@ export default {
         const brandFactMatch=url.pathname.match(/^\/admin\/brand-intelligence\/facts\/([0-9a-f-]{36})$/i);
         if(brandFactMatch&&request.method==="PUT")return await updateBrandFact(request,brandFactMatch[1],env);
         if(brandFactMatch&&request.method==="DELETE")return await archiveBrandFact(brandFactMatch[1],request,env);
-        if(request.method==="GET"&&url.pathname==="/admin/session")return json({ok:true,user:adminContext(request)});
+        if(request.method==="GET"&&url.pathname==="/admin/session"){
+          // The dashboard calls this on sign-in, so the person profile is set here.
+          const user=adminContext(request);
+          await Promise.all([
+            identifyUser(env,user.id,{name:user.name,role:user.role,email:ADMIN_EMAIL.get(request)||undefined}),
+            emitLog(env,"info","Admin session started",{role:user.role,posthogDistinctId:user.id})
+          ]);
+          return json({ok:true,user});
+        }
         if(request.method==="GET"&&url.pathname==="/admin/team")return await listTeamMembers(env);
-        if(request.method==="POST"&&url.pathname==="/admin/team")return await createTeamMember(request,env);
+        if(request.method==="POST"&&url.pathname==="/admin/team")return await captureOutcome(env,adminContext(request).id,createTeamMember(request,env),(data,response)=>
+          response.ok?[["team_member_invited",{member_id:data.member.id,role:data.member.role}]]:[]);
         const teamMatch=url.pathname.match(/^\/admin\/team\/([0-9a-f-]{36})$/i);
         if(teamMatch&&request.method==="PUT")return await updateTeamMember(request,teamMatch[1],env);
-        if(teamMatch&&request.method==="DELETE")return await revokeTeamMember(teamMatch[1],request,env);
+        if(teamMatch&&request.method==="DELETE")return await captureOutcome(env,adminContext(request).id,revokeTeamMember(teamMatch[1],request,env),(data,response)=>
+          response.ok?[["team_member_revoked",{member_id:teamMatch[1]}]]:[]);
 
         if(request.method==="GET"&&url.pathname==="/admin/approvals")return await listApprovals(env);
         const approvalMatch=url.pathname.match(/^\/admin\/approvals\/([0-9a-f-]{36})$/i);
-        if(approvalMatch&&request.method==="POST")return await reviewApproval(request,approvalMatch[1],env);
+        if(approvalMatch&&request.method==="POST")return await captureOutcome(env,adminContext(request).id,reviewApproval(request,approvalMatch[1],env),(data,response)=>
+          response.ok?[["post_approval_reviewed",{post_id:data.postId,decision:data.decision}]]:[]);
 
         if(request.method==="GET"&&url.pathname==="/admin/campaigns/performance")return await getCampaignPerformance(env);
         if(request.method==="GET"&&url.pathname==="/admin/campaigns")return await listCampaigns(env);
-        if(request.method==="POST"&&url.pathname==="/admin/campaigns")return await createCampaign(request,env);
+        if(request.method==="POST"&&url.pathname==="/admin/campaigns")return await captureOutcome(env,adminContext(request).id,createCampaign(request,env),(data,response)=>
+          response.ok?[["campaign_created",{campaign_id:data.campaign.id,status:data.campaign.status}]]:[]);
         const campaignMatch=url.pathname.match(/^\/admin\/campaigns\/([0-9a-f-]{36})$/i);
         if(campaignMatch&&request.method==="PUT")return await updateCampaign(request,campaignMatch[1],env);
         if(campaignMatch&&request.method==="DELETE")return await archiveCampaign(campaignMatch[1],request,env);
@@ -4262,7 +4308,8 @@ export default {
         const recycleMatch=url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})\/recycle$/i);
         if(recycleMatch&&request.method==="POST")return await recyclePost(request,recycleMatch[1],env);
         if(request.method==="GET"&&url.pathname==="/admin/catalog/search")return await searchGlowRushCatalog(url,request.signal);
-        if(request.method==="POST"&&url.pathname==="/admin/ai/ideas")return await generateContentIdeas(request,env);
+        if(request.method==="POST"&&url.pathname==="/admin/ai/ideas")return await captureOutcome(env,adminContext(request).id,generateContentIdeas(request,observeAI(env,adminContext(request).id,"content_ideas")),(data,response)=>
+          response.ok?[["ai_content_ideas_generated",{idea_count:data.ideas.length,product_id:data.product?.id||null}]]:[]);
         if(request.method==="GET"&&url.pathname==="/admin/integrations")return await integrationStatus(env);
         if(request.method==="POST"&&url.pathname==="/admin/integrations/telegram/test")return await testTelegram(request,env);
 
@@ -4272,11 +4319,14 @@ export default {
         const vp = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/part\/(\d+)$/i);
         if (request.method === "PUT" && vp) return await uploadVideoPart(request, env, vp[1], Number(vp[2]));
         const vc = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/complete$/i);
-        if (request.method === "POST" && vc) return await completeVideoUpload(env, vc[1]);
+        // 201 only on the first completion; replays answer 200.
+        if (request.method === "POST" && vc) return await captureOutcome(env,adminContext(request).id,completeVideoUpload(env, vc[1]),(data,response)=>
+          response.status===201?[["media_uploaded",{media_id:data.media.id,mime_type:data.media.type,size_bytes:Number(data.media.sizeBytes)}]]:[]);
         const va = url.pathname.match(/^\/admin\/video\/([0-9a-f-]{36})\/abort$/i);
         if (request.method === "POST" && va) return await abortVideoUpload(env, va[1]);
         if (request.method === "POST" && url.pathname === "/admin/media") {
-          return await uploadMedia(request, env);
+          return await captureOutcome(env,adminContext(request).id,uploadMedia(request, env),(data,response)=>
+            response.ok?[["media_uploaded",{media_id:data.media.id,mime_type:data.media.type,size_bytes:data.media.sizeBytes}]]:[]);
         }
         if (request.method === "GET" && url.pathname === "/admin/media") return await listMediaLibrary(url,env);
         if (request.method === "POST" && url.pathname === "/admin/media/folders") return await createMediaFolder(request,env);
@@ -4290,7 +4340,8 @@ export default {
         if(mediaItemMatch&&request.method==="DELETE")return await deleteMediaItem(mediaItemMatch[1],env);
 
         if (request.method === "POST" && url.pathname === "/admin/posts") {
-          return await createDraft(request, env);
+          return await captureOutcome(env,adminContext(request).id,createDraft(request, env),(data,response)=>
+            response.ok?[["post_created",{post_id:data.post.id,post_type:data.post.type,status:data.post.status,approval_status:data.post.approvalStatus}]]:[]);
         }
 
         const postMatch = url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})$/i);
@@ -4307,15 +4358,18 @@ export default {
 
         const publishMatch = url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})\/publish$/i);
         if (request.method === "POST" && publishMatch) {
-          return await publishDraft(publishMatch[1], env);
+          return await captureOutcome(env,adminContext(request).id,publishDraft(publishMatch[1], env),(data,response)=>publishEvents(data,response,"manual"));
         }
 
         if (request.method === "POST" && url.pathname === "/admin/ai/caption") {
-          return await generateCaption(request,env);
+          return await captureOutcome(env,adminContext(request).id,generateCaption(request,observeAI(env,adminContext(request).id,"caption")),(data,response)=>
+            response.ok?[["ai_caption_generated",{language:data.language,format:data.format,style:data.style,length:data.length,product_id:data.catalogProduct?.id||null}]]:[]);
         }
-        if(request.method==="POST"&&url.pathname==="/admin/ai/translate")return await translateCaption(request,env);
+        if(request.method==="POST"&&url.pathname==="/admin/ai/translate")return await captureOutcome(env,adminContext(request).id,translateCaption(request,observeAI(env,adminContext(request).id,"caption_translation")),(data,response)=>
+          response.ok?[["ai_caption_translated",{source_language:data.sourceLanguage,target_language:data.language}]]:[]);
         if(request.method==="GET"&&url.pathname==="/admin/ai/captions")return await listAiCaptionVariants(url,request,env);
-        if(request.method==="POST"&&url.pathname==="/admin/ai/captions")return await saveAiCaptionVariant(request,env);
+        if(request.method==="POST"&&url.pathname==="/admin/ai/captions")return await captureOutcome(env,adminContext(request).id,saveAiCaptionVariant(request,env),(data,response)=>
+          response.ok?[["ai_caption_saved",{variant_id:data.item.id,language:data.item.language,style:data.item.style,variant_type:data.item.variantType,is_favorite:data.item.isFavorite}]]:[]);
         const aiCaptionVariantMatch=url.pathname.match(/^\/admin\/ai\/captions\/([0-9a-f-]{36})$/i);
         if(aiCaptionVariantMatch&&request.method==="PUT")return await updateAiCaptionVariant(request,aiCaptionVariantMatch[1],env);
         if(aiCaptionVariantMatch&&request.method==="DELETE")return await deleteAiCaptionVariant(aiCaptionVariantMatch[1],request,env);
@@ -4332,7 +4386,8 @@ export default {
         }
         if(request.method==="GET"&&url.pathname==="/admin/grid/comments")return await getInstagramGridComments(request,url,env);
         if(request.method==="GET"&&url.pathname==="/admin/grid/comment-replies")return await getInstagramGridCommentReplies(request,url,env);
-        if(request.method==="POST"&&url.pathname==="/admin/grid/comment-action")return await postInstagramGridCommentAction(request,env);
+        if(request.method==="POST"&&url.pathname==="/admin/grid/comment-action")return await captureOutcome(env,adminContext(request).id,postInstagramGridCommentAction(request,env),(data,response)=>
+          response.ok&&!data.unchanged?[["instagram_comment_moderated",{action:data.action}]]:[]);
         const instagramMediaPreviewMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/preview$/);
         if(request.method==="GET"&&instagramMediaPreviewMatch)return await getInstagramGridMediaPreview(request,instagramMediaPreviewMatch[1],env);
         const instagramMediaDownloadMatch=url.pathname.match(/^\/admin\/instagram\/media\/(\d{5,30})\/download$/);
@@ -4353,7 +4408,11 @@ export default {
         if (request.method === "POST" && url.pathname === "/admin/planner") return await createPlannerItem(request,env);
         const plannerItemMatch=url.pathname.match(/^\/admin\/planner\/([0-9a-f-]{36})$/i);
         const plannerConvertMatch=url.pathname.startsWith("/admin/planner/")&&url.pathname.endsWith("/convert")?url.pathname.split("/")[3]:null;
-        if(plannerConvertMatch&&/^[0-9a-f-]{36}$/i.test(plannerConvertMatch)&&request.method==="POST")return await convertPlannerItem(request,plannerConvertMatch,env);
+        if(plannerConvertMatch&&/^[0-9a-f-]{36}$/i.test(plannerConvertMatch)&&request.method==="POST")return await captureOutcome(env,adminContext(request).id,convertPlannerItem(request,plannerConvertMatch,env),(data,response)=>[
+          // A "publish now" conversion answers with the publish result instead of the converted post.
+          ...(data.converted||data.published||data.processing?[["planner_item_converted",{planner_item_id:plannerConvertMatch,post_id:data.post?.id||data.postId}]]:[]),
+          ...publishEvents(data,response,"manual")
+        ]);
         if(plannerItemMatch&&request.method==="PUT")return await updatePlannerItem(request,plannerItemMatch[1],env);
         if(plannerItemMatch&&request.method==="DELETE")return await deletePlannerItem(plannerItemMatch[1],env);
 
@@ -4369,6 +4428,11 @@ export default {
 
       return json({ ok: false, error: "not_found" }, 404);
     } catch (error) {
+      const distinctId = ADMIN_CONTEXT.get(request)?.id;
+      await Promise.all([
+        reportException(env, error, distinctId),
+        emitLog(env, "error", "Request failed with an unhandled error", { method: request.method, error_type: error?.name, posthogDistinctId: distinctId })
+      ]);
       return json({
         ok: false,
         error: "internal_error",
