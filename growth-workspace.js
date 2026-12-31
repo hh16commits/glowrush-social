@@ -157,6 +157,7 @@ export function canAccessAdminRoute(role, method, path) {
   const verb=String(method||"").toUpperCase();
   const route=String(path||"");
   if(role==="owner")return true;
+  if(route==="/admin/health")return verb==="GET"&&role==="admin";
   if(route.startsWith("/admin/team"))return verb==="GET"&&role==="admin";
   if(route.startsWith("/admin/approvals"))return verb==="GET"||(["admin","approver"].includes(role)&&verb==="POST");
   if(role==="admin")return true;
