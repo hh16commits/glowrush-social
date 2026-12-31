@@ -38,6 +38,9 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
+      - name: Validate Cloudflare Worker bundle (dry run only)
+        run: npx --yes wrangler@4.177.0 deploy --dry-run --outdir .wrangler-dry-run
+
       - name: Check JavaScript syntax and inline dashboard
         run: npm run check
 
