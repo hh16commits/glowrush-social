@@ -1,4 +1,4 @@
-import { PostHog } from "posthog-node";
+import { PostHog } from "posthog-node/edge";
 
 let warned = false;
 
@@ -59,8 +59,8 @@ export async function captureEvent(env, distinctId, event, properties) {
 }
 
 // AI Observability for Workers AI, which has no PostHog wrapper. Returns env with AI.run recording one
-// $ai_generation per call. Prompt and completion text is sent: drop $ai_input and $ai_output_choices
-// below to exclude it. Without PostHog or an AI binding, env is returned unchanged.
+// $ai_generation per call. Prompt and completion content is intentionally excluded for privacy.
+// Without PostHog or an AI binding, env is returned unchanged.
 export function observeAI(env, distinctId, spanName) {
   if (!env.POSTHOG_PROJECT_TOKEN || !env.POSTHOG_HOST || typeof env.AI?.run !== "function") return env;
   const run = async (model, options) => {
@@ -96,17 +96,13 @@ async function captureGeneration(env, distinctId, spanName, model, options, resu
         $ai_span_name: spanName,
         $ai_provider: "cloudflare",
         $ai_model: model,
-        $ai_input: options?.messages,
-        $ai_output_choices: result?.choices?.map((choice) => choice.message) ??
-          (text === undefined ? undefined : [{ role: "assistant", content: text }]),
         $ai_input_tokens: result?.usage?.prompt_tokens,
         $ai_output_tokens: result?.usage?.completion_tokens,
         $ai_stop_reason: result?.choices?.[0]?.finish_reason,
         $ai_temperature: options?.temperature,
         $ai_max_tokens: options?.max_completion_tokens,
         $ai_latency: latency,
-        $ai_is_error: failure !== undefined,
-        $ai_error: failure === undefined ? undefined : String(failure?.message ?? failure)
+        $ai_is_error: failure !== undefined
       }
     });
     await posthog.shutdown(2000);
