@@ -6,7 +6,7 @@ import { callFetchLayerTrialReels } from "./fetchlayer-mcp.js";
 import { isSupportedInstagramMediaType, normalizeInstagramDeleteError, normalizeInstagramMediaReadError } from "./instagram-media-capability.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
-import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct, summarizeCampaignPerformance } from "./growth-workspace.js";
+import { canAccessAdminRoute, visiblePostTargetError, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct, summarizeCampaignPerformance } from "./growth-workspace.js";
 import { buildBrandContext, normalizeBrandProfile, normalizeBrandFact } from "./brand-intelligence.js";
 import { reportException, identifyUser, captureEvent, observeAI, emitLog } from "./posthog.js";
 
@@ -4445,9 +4445,9 @@ export default {
 
         if (request.method === "GET" && url.pathname === "/admin/posts") {
           const result = await env.DB.prepare(
-            "SELECT p.id, p.caption, p.post_type, p.status, p.approval_status, p.scheduled_at, p.published_at, p.created_at, p.trial_strategy, t.status AS target_status, t.external_post_id, t.error_message, t.publish_lock_token, t.publish_lock_expires_at, t.media_ids_json, json_extract(t.media_ids_json, '$[0]') AS media_id, m.mime_type, m.original_filename, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
+            "SELECT p.id, p.caption, p.post_type, p.status, p.approval_status, p.scheduled_at, p.published_at, p.created_at, p.trial_strategy, t.status AS target_status, t.external_post_id, t.error_message, t.publish_lock_expires_at, t.media_ids_json, json_extract(t.media_ids_json, '$[0]') AS media_id, m.mime_type, m.original_filename, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
           ).all();
-          return json({ ok: true, posts: (result.results || []).map(post=>({...post,is_trial_reel:post.trial_strategy!=="none"?1:0,trial_graduation_strategy:post.trial_strategy==="SS_PERFORMANCE"?"SS_PERFORMANCE":"MANUAL"})) });
+          return json({ ok: true, posts: (result.results || []).map(post=>({...post,error_message:visiblePostTargetError(post.error_message,adminContext(request).role),is_trial_reel:post.trial_strategy!=="none"?1:0,trial_graduation_strategy:post.trial_strategy==="SS_PERFORMANCE"?"SS_PERFORMANCE":"MANUAL"})) });
         }
 
         return json({ ok: false, error: "admin_route_not_found" }, 404);
