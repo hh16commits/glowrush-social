@@ -1,4 +1,4 @@
-import { PostHog } from "posthog-node/edge";
+import { PostHog } from "posthog-node";
 
 let warned = false;
 
