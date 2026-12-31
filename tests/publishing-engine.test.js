@@ -268,3 +268,16 @@ test("dashboard handles network failures, recovers publish state and exposes saf
   assert.match(dashboardSource,/Продолжить проверку/);
   assert.match(dashboardSource,/retryAfterMs/);
 });
+
+test("expired or failed single-media containers are cleared before a retry", () => {
+  const start=workerSource.indexOf("async function publishDraft(postId, env)");
+  const end=workerSource.indexOf("async function cleanupStaleUploads",start);
+  const publisher=workerSource.slice(start,end);
+  const statusStart=publisher.indexOf('if(status?.status_code==="ERROR"||status?.status_code==="EXPIRED")');
+  const statusEnd=publisher.indexOf('throw new Error("Meta media container status:',statusStart);
+  const failureBranch=publisher.slice(statusStart,statusEnd);
+  assert.ok(statusStart>=0&&statusEnd>statusStart);
+  assert.match(failureBranch,/await clearMultiContainers\(\);/);
+  assert.doesNotMatch(failureBranch,/if\(isMultiContainer\)/);
+  assert.match(publisher,/const clearMultiContainers=async\(\)=>\{[\s\S]*?SET container_id=NULL,publish_media_state_json=NULL/);
+});
