@@ -75,8 +75,12 @@ export function observeAI(env, distinctId, spanName, ctx) {
       throw error;
     } finally {
       const telemetry = captureGeneration(env, distinctId, spanName, model, options, result, failure, (Date.now() - started) / 1000);
-      if (typeof ctx?.waitUntil === "function") ctx.waitUntil(telemetry);
-      else await telemetry;
+      if (typeof ctx?.waitUntil === "function") {
+        // Best-effort only: analytics scheduling must never replace the AI result/error.
+        try { ctx.waitUntil(telemetry); } catch {}
+      } else {
+        await telemetry;
+      }
     }
   };
   return { ...env, AI: { run } };
