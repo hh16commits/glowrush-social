@@ -328,3 +328,8 @@ test("post target errors and publish lock tokens are not exposed to read-only st
   assert.equal(visiblePostTargetError(null, "viewer"), null);
   assert.doesNotMatch(worker, /t\.publish_lock_token, t\.publish_lock_expires_at/);
 });
+
+test("upload cleanup logs never include raw upstream error details", () => {
+  assert.match(worker, /console\.error\("Failed to clean up unregistered image upload", id, cleanupError instanceof Error \? cleanupError\.name : "CleanupError"\)/);
+  assert.doesNotMatch(worker, /console\.error\([^\n]*cleanupError\);/);
+});
