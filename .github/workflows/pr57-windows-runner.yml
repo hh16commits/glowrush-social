@@ -1,0 +1,40 @@
+name: PR #57 - Windows self-hosted validation
+
+on:
+  push:
+    branches:
+      - fix/posthog-background-telemetry
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr57-windows-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Node checks and tests (Windows)
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 20
+    steps:
+      - name: Checkout PR #57 branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          clean: true
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Check JavaScript syntax and inline dashboard
+        run: npm run check
+
+      - name: Run Node test suite
+        run: npm test
