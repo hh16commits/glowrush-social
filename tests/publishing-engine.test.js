@@ -291,9 +291,9 @@ test("scheduled publishing skips a due post while another attempt still owns its
   const end=workerSource.indexOf("\n}\n\nexport default",start);
   const cron=workerSource.slice(start,end);
   const eligibility=cron.slice(cron.indexOf("const due ="),cron.indexOf(").bind(accountId)"));
-  assert.match(eligibility,/t\\.external_post_id IS NULL/);
-  assert.match(eligibility,/t\\.status IN \\('pending','failed','publishing'\\)/);
-  assert.match(eligibility,/t\\.publish_lock_expires_at IS NULL OR datetime\\(t\\.publish_lock_expires_at\\) <= datetime\\('now'\\)/);
+  assert.match(eligibility,/t\.external_post_id IS NULL/);
+  assert.match(eligibility,/t\.status IN \('pending','failed','publishing'\)/);
+  assert.match(eligibility,/t\.publish_lock_expires_at IS NULL OR datetime\(t\.publish_lock_expires_at\) <= datetime\('now'\)/);
   assert.ok(eligibility.indexOf("publish_lock_expires_at") < eligibility.indexOf("ORDER BY"),
     "active locks must be excluded before selecting the oldest due post");
 });
