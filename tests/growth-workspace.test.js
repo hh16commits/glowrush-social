@@ -19,7 +19,8 @@ import {
   normalizeContentIdeas,
   normalizeCatalogProduct,
   summarizeCampaignPerformance,
-  canAccessAdminRoute
+  canAccessAdminRoute,
+  visiblePostTargetError
 } from "../growth-workspace.js";
 
 test("admin invites validate identity and only allow supported staff roles", () => {
@@ -312,4 +313,18 @@ test("campaign performance endpoint reads linked Instagram targets and labels at
   assert.ok(worker.includes("Продажи и выручка не атрибутируются."));
   assert.ok(DASHBOARD_HTML.includes("Эффективность по Instagram Insights"));
   assert.ok(DASHBOARD_HTML.includes("/admin/campaigns/performance"));
+});
+
+test("post target errors and publish lock tokens are not exposed to read-only staff", () => {
+  const raw = "Meta request failed: bearer=private-token internal-host";
+  assert.equal(visiblePostTargetError(raw, "owner"), raw);
+  assert.equal(visiblePostTargetError(raw, "admin"), raw);
+  for (const role of ["editor", "approver", "viewer"]) {
+    assert.equal(
+      visiblePostTargetError(raw, role),
+      "Не удалось выполнить операцию с публикацией. Обратитесь к администратору."
+    );
+  }
+  assert.equal(visiblePostTargetError(null, "viewer"), null);
+  assert.doesNotMatch(worker, /t\.publish_lock_token, t\.publish_lock_expires_at/);
 });
