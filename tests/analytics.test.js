@@ -103,6 +103,29 @@ test("Meta permission errors are translated into an actionable message", () => {
   assert.match(result, /instagram_manage_insights/);
 });
 
+test("unknown Meta errors do not expose upstream exception details", () => {
+  const result = vm.runInNewContext(
+    "insightsErrorMessage(new Error('request failed: bearer=secret-token internal-host'))",
+    context
+  );
+  assert.equal(result, "Не удалось получить данные Instagram от Meta. Повторите попытку позже.");
+  assert.doesNotMatch(result, /secret-token|internal-host/);
+});
+
+test("known Meta rate-limit and token errors retain actionable guidance", () => {
+  const rateLimit = vm.runInNewContext(
+    "insightsErrorMessage({metaError:{code:80002},message:'upstream detail'})",
+    context
+  );
+  const token = vm.runInNewContext(
+    "insightsErrorMessage({metaError:{code:190},message:'upstream detail'})",
+    context
+  );
+  assert.match(rateLimit, /частоту запросов/);
+  assert.match(token, /токен доступа/);
+  assert.doesNotMatch(rateLimit + token, /upstream detail/);
+});
+
 
 test("only drafts and scheduled posts with safe pending targets can be edited", () => {
   const good = { status: "scheduled", target_status: "pending", external_post_id: null, publish_lock_token: null, publish_lock_expires_at: null };
