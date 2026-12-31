@@ -157,6 +157,7 @@ export function canAccessAdminRoute(role, method, path) {
   const verb=String(method||"").toUpperCase();
   const route=String(path||"");
   if(role==="owner")return true;
+  if(route==="/admin/health")return verb==="GET"&&role==="admin";
   if(route.startsWith("/admin/team"))return verb==="GET"&&role==="admin";
   if(route.startsWith("/admin/approvals"))return verb==="GET"||(["admin","approver"].includes(role)&&verb==="POST");
   if(role==="admin")return true;
@@ -206,4 +207,10 @@ export function summarizeCampaignPerformance(posts) {
     metrics,postReachSum,engagementRate,
     reachBasis:"sum_of_post_reach_not_unique_account_reach"
   };
+}
+
+export function visiblePostTargetError(errorMessage, role) {
+  if (errorMessage === null || errorMessage === undefined || errorMessage === "") return errorMessage ?? null;
+  if (role === "owner" || role === "admin") return String(errorMessage);
+  return "Не удалось выполнить операцию с публикацией. Обратитесь к администратору.";
 }

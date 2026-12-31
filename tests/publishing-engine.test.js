@@ -210,7 +210,10 @@ test("scheduled publishing skips ambiguous outcomes and processes at most one du
   const end=workerSource.indexOf("\n}\n\nexport default",start);
   const cron=workerSource.slice(start,end);
   assert.match(cron,/p\.status IN \('scheduled','publishing'\)/);
-  assert.match(cron,/t\.status != 'publish_unknown'/);
+  assert.match(cron,/t\.external_post_id IS NULL/);
+  assert.match(cron,/t\.status IN \('pending','failed','publishing'\)/);
+  assert.match(cron,/t\.publish_lock_expires_at IS NULL OR datetime\(t\.publish_lock_expires_at\) <= datetime\('now'\)/);
+  assert.doesNotMatch(cron,/t\.status != 'publish_unknown'/);
   assert.match(cron,/ORDER BY p\.scheduled_at ASC LIMIT 1/);
   assert.match(cron,/One post per Cron invocation/);
   assert.match(cron,/return result/);
@@ -267,4 +270,30 @@ test("dashboard handles network failures, recovers publish state and exposes saf
   assert.match(dashboardSource,/publish_unknown/);
   assert.match(dashboardSource,/Продолжить проверку/);
   assert.match(dashboardSource,/retryAfterMs/);
+});
+
+test("expired or failed single-media containers are cleared before a retry", () => {
+  const start=workerSource.indexOf("async function publishDraft(postId, env)");
+  const end=workerSource.indexOf("async function cleanupStaleUploads",start);
+  const publisher=workerSource.slice(start,end);
+  const statusStart=publisher.indexOf('if(status?.status_code==="ERROR"||status?.status_code==="EXPIRED")');
+  const statusEnd=publisher.indexOf('throw new Error("Meta media container status:',statusStart);
+  const failureBranch=publisher.slice(statusStart,statusEnd);
+  assert.ok(statusStart>=0&&statusEnd>statusStart);
+  assert.match(failureBranch,/await clearMultiContainers\(\);/);
+  assert.doesNotMatch(failureBranch,/if\(isMultiContainer\)/);
+  assert.match(publisher,/const clearMultiContainers=async\(\)=>\{[\s\S]*?SET container_id=NULL,publish_media_state_json=NULL/);
+});
+
+
+test("scheduled publishing skips a due post while another attempt still owns its target lock", () => {
+  const start=workerSource.indexOf("async function runScheduled(env)");
+  const end=workerSource.indexOf("\n}\n\nexport default",start);
+  const cron=workerSource.slice(start,end);
+  const eligibility=cron.slice(cron.indexOf("const due ="),cron.indexOf(").bind(accountId)"));
+  assert.match(eligibility,/t\.external_post_id IS NULL/);
+  assert.match(eligibility,/t\.status IN \('pending','failed','publishing'\)/);
+  assert.match(eligibility,/t\.publish_lock_expires_at IS NULL OR datetime\(t\.publish_lock_expires_at\) <= datetime\('now'\)/);
+  assert.ok(eligibility.indexOf("publish_lock_expires_at") < eligibility.indexOf("ORDER BY"),
+    "active locks must be excluded before selecting the oldest due post");
 });

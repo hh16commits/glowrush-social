@@ -19,7 +19,8 @@ import {
   normalizeContentIdeas,
   normalizeCatalogProduct,
   summarizeCampaignPerformance,
-  canAccessAdminRoute
+  canAccessAdminRoute,
+  visiblePostTargetError
 } from "../growth-workspace.js";
 
 test("admin invites validate identity and only allow supported staff roles", () => {
@@ -146,7 +147,7 @@ test("main Worker wires team, approvals, CRM and growth tools behind admin auth"
   assert.match(worker, /if \(url\.pathname\.startsWith\("\/admin\/"\)\)/);
   assert.match(worker, /social_admin_users WHERE key_hash=\?/);
   assert.match(worker, /SOCIAL_ADMIN_API_KEY/);
-  assert.match(worker, /canAccessAdminRoute, normalizeAdminInvite/);
+  assert.match(worker, /canAccessAdminRoute, visiblePostTargetError, normalizeAdminInvite/);
   assert.ok(growthSource.includes("observations$/i.test(route)"), "Editors need competitor observation access");
   assert.ok(growthSource.includes("use$/i.test(route)"), "Editors need hashtag reuse access");
   for (const route of [
@@ -200,6 +201,12 @@ test("admin route policy enforces the owner, admin, editor, approver and viewer 
     ["approver","POST","/admin/grid/trial-reels/sync",false],
     ["viewer","POST","/admin/grid/trial-reels/sync",false],
     ["admin","GET","/admin/team",true],
+    ["admin","GET","/admin/health",true],
+    ["owner","GET","/admin/health",true],
+    ["editor","GET","/admin/health",false],
+    ["approver","GET","/admin/health",false],
+    ["viewer","GET","/admin/health",false],
+    ["viewer","POST","/admin/health",false],
     ["admin","POST","/admin/team",false],
     ["admin","POST","/admin/posts/"+id+"/publish",true],
     ["viewer","GET","/admin/analytics",true],
@@ -306,4 +313,23 @@ test("campaign performance endpoint reads linked Instagram targets and labels at
   assert.ok(worker.includes("Продажи и выручка не атрибутируются."));
   assert.ok(DASHBOARD_HTML.includes("Эффективность по Instagram Insights"));
   assert.ok(DASHBOARD_HTML.includes("/admin/campaigns/performance"));
+});
+
+test("post target errors and publish lock tokens are not exposed to read-only staff", () => {
+  const raw = "Meta request failed: bearer=private-token internal-host";
+  assert.equal(visiblePostTargetError(raw, "owner"), raw);
+  assert.equal(visiblePostTargetError(raw, "admin"), raw);
+  for (const role of ["editor", "approver", "viewer"]) {
+    assert.equal(
+      visiblePostTargetError(raw, role),
+      "Не удалось выполнить операцию с публикацией. Обратитесь к администратору."
+    );
+  }
+  assert.equal(visiblePostTargetError(null, "viewer"), null);
+  assert.doesNotMatch(worker, /t\.publish_lock_token, t\.publish_lock_expires_at/);
+});
+
+test("upload cleanup logs never include raw upstream error details", () => {
+  assert.match(worker, /console\.error\("Failed to clean up unregistered image upload", id, cleanupError instanceof Error \? cleanupError\.name : "CleanupError"\)/);
+  assert.doesNotMatch(worker, /console\.error\([^\n]*cleanupError\);/);
 });

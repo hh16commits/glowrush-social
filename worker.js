@@ -6,7 +6,7 @@ import { callFetchLayerTrialReels } from "./fetchlayer-mcp.js";
 import { isSupportedInstagramMediaType, normalizeInstagramDeleteError, normalizeInstagramMediaReadError } from "./instagram-media-capability.js";
 import { DASHBOARD_HTML } from "./dashboard-ui.js";
 import { normalizeCaptionRequest, buildCaptionMessages, normalizeCaptionModelOutput, normalizeCaptionTranslationRequest, buildCaptionTranslationMessages, normalizeCaptionTranslationOutput, normalizeCaptionVariantRequest } from "./caption-assistant.js";
-import { canAccessAdminRoute, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct, summarizeCampaignPerformance } from "./growth-workspace.js";
+import { canAccessAdminRoute, visiblePostTargetError, normalizeAdminInvite, normalizeAdminRoleUpdate, normalizeCampaign, normalizeCompetitor, normalizeObservation, normalizeHashtagSet, rankScheduleSlots, buildContentIdeasMessages, normalizeContentIdeas, normalizeCatalogProduct, summarizeCampaignPerformance } from "./growth-workspace.js";
 import { buildBrandContext, normalizeBrandProfile, normalizeBrandFact } from "./brand-intelligence.js";
 import { reportException, identifyUser, captureEvent, observeAI, emitLog } from "./posthog.js";
 
@@ -416,14 +416,18 @@ function calculateEngagementRate(interactions, reach) {
 }
 
 function insightsErrorMessage(error) {
-  const message = error instanceof Error ? error.message : String(error || "Unknown Meta error");
-  if (message.includes("(code 200)") || message.toLowerCase().includes("permission")) {
+  const code = Number(error?.metaError?.code);
+  const message = error instanceof Error ? error.message : String(error || "");
+  if (code === 200 || message.includes("(code 200)") || message.toLowerCase().includes("permission")) {
     return "Meta не разрешила читать Insights. Проверьте доступ instagram_manage_insights или instagram_business_manage_insights для способа авторизации приложения.";
   }
-  if (message.includes("(code 80002)") || message.includes("(code 80001)")) {
-    return "Meta временно ограничила частоту запросов. Подождите и обновите аналитику позже.";
+  if (code === 80002 || code === 80001 || message.includes("(code 80002)") || message.includes("(code 80001)")) {
+    return "Meta временно ограничила частоту запросов. Подождите и обновите данные позже.";
   }
-  return message;
+  if (code === 190 || message.includes("(code 190)")) {
+    return "Meta отклонила токен доступа. Проверьте срок действия и настройки авторизации Instagram.";
+  }
+  return "Не удалось получить данные Instagram от Meta. Повторите попытку позже.";
 }
 
 async function persistAnalyticsSnapshots(env,instagramUserId,points){
@@ -1735,7 +1739,7 @@ async function getInstagramGrid(env){
     }
     current.sort((a,b)=>new Date(b.timestamp||0)-new Date(a.timestamp||0));
   }catch(error){
-    liveError=error instanceof Error?error.message:"Не удалось получить текущую сетку Instagram.";
+    liveError=insightsErrorMessage(error);
   }
   return json({
     ok:true,
@@ -2983,7 +2987,7 @@ async function uploadMedia(request, env) {
   } catch (error) {
     // Avoid leaving an R2 image with no corresponding media-library row.
     try { await env.MEDIA.delete(key); } catch (cleanupError) {
-      console.error("Failed to clean up unregistered image upload", id, cleanupError);
+      console.error("Failed to clean up unregistered image upload", id, cleanupError instanceof Error ? cleanupError.name : "CleanupError");
     }
     throw error;
   }
@@ -3712,7 +3716,6 @@ async function publishDraft(postId, env) {
   const isReel=post.post_type==="reel";
   const isCarousel=post.post_type==="carousel";
   const isStory=post.post_type==="story";
-  const isMultiContainer=isCarousel||isStory;
   const savedCarouselState=isCarousel?normalizeCarouselContainerState(post.publish_media_state_json,mediaIds):null;
   if(isCarousel&&!savedCarouselState.ok)return json({ok:false,error:savedCarouselState.error,message:"Последовательность файлов изменилась. Необходимо проверить публикацию перед повтором."},409);
   const lockToken=uuid();
@@ -3824,7 +3827,7 @@ async function publishDraft(postId, env) {
 
     const status=await graphGet("/"+encodeURIComponent(containerId)+"?fields=status_code,status",token);
     if(status?.status_code==="ERROR"||status?.status_code==="EXPIRED"){
-      if(isMultiContainer)await clearMultiContainers();
+      await clearMultiContainers();
       throw new Error("Meta media container status: "+status.status_code+(status.status?" — "+status.status:""));
     }
     if(!status||status.status_code!=="FINISHED"){
@@ -3947,7 +3950,7 @@ async function runScheduled(env) {
   const accountId=resolveInstagramAccountId(env);
   if(!accountId)return;
   const due = await env.DB.prepare(
-    "SELECT p.id FROM social_posts p WHERE p.status IN ('scheduled','publishing') AND p.scheduled_at IS NOT NULL AND datetime(p.scheduled_at) <= datetime('now') AND COALESCE(p.approval_status,'approved')='approved' AND EXISTS (SELECT 1 FROM social_post_targets t JOIN social_channels c ON c.id=t.channel_id WHERE t.post_id=p.id AND t.status != 'publish_unknown' AND c.platform='instagram' AND c.status='connected' AND c.external_account_id=?) ORDER BY p.scheduled_at ASC LIMIT 1"
+    "SELECT p.id FROM social_posts p WHERE p.status IN ('scheduled','publishing') AND p.scheduled_at IS NOT NULL AND datetime(p.scheduled_at) <= datetime('now') AND COALESCE(p.approval_status,'approved')='approved' AND EXISTS (SELECT 1 FROM social_post_targets t JOIN social_channels c ON c.id=t.channel_id WHERE t.post_id=p.id AND t.external_post_id IS NULL AND t.status IN ('pending','failed','publishing') AND (t.publish_lock_expires_at IS NULL OR datetime(t.publish_lock_expires_at) <= datetime('now')) AND c.platform='instagram' AND c.status='connected' AND c.external_account_id=?) ORDER BY p.scheduled_at ASC LIMIT 1"
   ).bind(accountId).all();
   for (const row of (due.results || [])) {
     const result = await publishDraft(row.id, env);
@@ -4441,9 +4444,9 @@ export default {
 
         if (request.method === "GET" && url.pathname === "/admin/posts") {
           const result = await env.DB.prepare(
-            "SELECT p.id, p.caption, p.post_type, p.status, p.approval_status, p.scheduled_at, p.published_at, p.created_at, p.trial_strategy, t.status AS target_status, t.external_post_id, t.error_message, t.publish_lock_token, t.publish_lock_expires_at, t.media_ids_json, json_extract(t.media_ids_json, '$[0]') AS media_id, m.mime_type, m.original_filename, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
+            "SELECT p.id, p.caption, p.post_type, p.status, p.approval_status, p.scheduled_at, p.published_at, p.created_at, p.trial_strategy, t.status AS target_status, t.external_post_id, t.error_message, t.publish_lock_expires_at, t.media_ids_json, json_extract(t.media_ids_json, '$[0]') AS media_id, m.mime_type, m.original_filename, c.username FROM social_posts p LEFT JOIN social_post_targets t ON t.post_id = p.id LEFT JOIN social_media m ON m.id = json_extract(t.media_ids_json, '$[0]') LEFT JOIN social_channels c ON c.id = t.channel_id ORDER BY p.created_at DESC LIMIT 50"
           ).all();
-          return json({ ok: true, posts: (result.results || []).map(post=>({...post,is_trial_reel:post.trial_strategy!=="none"?1:0,trial_graduation_strategy:post.trial_strategy==="SS_PERFORMANCE"?"SS_PERFORMANCE":"MANUAL"})) });
+          return json({ ok: true, posts: (result.results || []).map(post=>({...post,error_message:visiblePostTargetError(post.error_message,adminContext(request).role),is_trial_reel:post.trial_strategy!=="none"?1:0,trial_graduation_strategy:post.trial_strategy==="SS_PERFORMANCE"?"SS_PERFORMANCE":"MANUAL"})) });
         }
 
         return json({ ok: false, error: "admin_route_not_found" }, 404);
