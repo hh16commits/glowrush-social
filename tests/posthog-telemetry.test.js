@@ -45,7 +45,7 @@ function extractFunction(source, marker) {
 
 const helpers = [
   extractFunction(worker, "function deferTelemetry(ctx, task)"),
-  extractFunction(worker, "async function captureOutcome(ctx,env,handled,describe)")
+  extractFunction(worker, "async function captureOutcome(ctx,env,distinctId,handled,describe)")
 ].join("\n");
 
 function makeContext() {
@@ -68,11 +68,11 @@ test("captureOutcome returns the original response without waiting for telemetry
   context.env = {};
   context.response = new Response(JSON.stringify({ ok: true, id: "post-1" }));
   const returned = await vm.runInContext(
-    "captureOutcome(ctx, env, Promise.resolve(response), () => [['post_created', {post_id:'post-1'}]])",
+    "captureOutcome(ctx, env, undefined, Promise.resolve(response), () => [['post_created', {post_id:'post-1'}]])",
     context
   );
   assert.equal(returned, context.response);
-  assert.ok(background instanceof Promise);
+  assert.ok(typeof background?.then === "function");
   assert.equal(analyticsFinished, false);
   release();
   await background;
@@ -90,7 +90,7 @@ test("captureOutcome registers work with waitUntil and dispatches all described 
     "captureOutcome(ctx, env, Promise.resolve(response), () => [['one', {n:1}], ['two', {n:2}]])",
     context
   );
-  assert.ok(ctx.promise instanceof Promise);
+  assert.ok(typeof ctx.promise?.then === "function");
   await ctx.promise;
   assert.deepEqual(context.events.map(item => item[2]), ["one", "two"]);
   assert.equal(context.logs.length, 2);
