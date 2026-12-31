@@ -3956,15 +3956,25 @@ async function runScheduled(env) {
   }
 }
 
-// Captures the events `describe` derives from a handler's JSON response, then returns that response unchanged.
-async function captureOutcome(env,distinctId,handled,describe){
+// Schedule non-critical telemetry after the response path. Cloudflare keeps waitUntil work alive.
+function deferTelemetry(ctx, task){
+  const work=Promise.resolve().then(task).catch(()=>{});
+  if(typeof ctx?.waitUntil==="function") ctx.waitUntil(work);
+}
+
+// Captures events derived from a handler response without making the user wait for analytics.
+async function captureOutcome(ctx,env,distinctId,handled,describe){
   const response=await handled;
-  try{
-    const data=await response.clone().json();
-    for(const [event,properties] of describe(data,response)){
-      await Promise.all([captureEvent(env,distinctId,event,properties),logPublishOutcome(env,distinctId,event,properties)]);
-    }
-  }catch{}
+  deferTelemetry(ctx,async()=>{
+    try{
+      const data=await response.clone().json();
+      const events=describe(data,response);
+      await Promise.all(events.flatMap(([event,properties])=>[
+        captureEvent(env,distinctId,event,properties),
+        logPublishOutcome(env,distinctId,event,properties)
+      ]));
+    }catch{}
+  });
   return response;
 }
 function logPublishOutcome(env,distinctId,event,{post_id,trigger}){
@@ -3981,7 +3991,7 @@ function publishEvents(data,response,trigger){
 export default {
   async scheduled(controller, env, ctx) {
     // A cron run has no user, so its publish events are personless.
-    const run=runScheduled(env).then(result=>result&&captureOutcome(env,undefined,result,(data,response)=>publishEvents(data,response,"scheduled")));
+    const run=runScheduled(env).then(result=>result&&captureOutcome(ctx,env,undefined,result,(data,response)=>publishEvents(data,response,"scheduled")));
     ctx.waitUntil(run.catch(async (error) => {
       await Promise.all([
         reportException(env, error),
@@ -3991,7 +4001,7 @@ export default {
     }));
   },
 
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: {
@@ -4254,10 +4264,10 @@ export default {
         if(request.method==="GET"&&url.pathname==="/admin/session"){
           // The dashboard calls this on sign-in, so the person profile is set here.
           const user=adminContext(request);
-          await Promise.all([
+          deferTelemetry(ctx,()=>Promise.all([
             identifyUser(env,user.id,{role:user.role}),
-            emitLog(env,"info","Admin session started",{role:user.role,posthogDistinctId:user.id})
-          ]);
+            emitLog(env,"info","Admin session started",{role:user.role})
+          ]));
           return json({ok:true,user});
         }
         if(request.method==="GET"&&url.pathname==="/admin/team")return await listTeamMembers(env);
@@ -4305,7 +4315,7 @@ export default {
         const recycleMatch=url.pathname.match(/^\/admin\/posts\/([0-9a-f-]{36})\/recycle$/i);
         if(recycleMatch&&request.method==="POST")return await recyclePost(request,recycleMatch[1],env);
         if(request.method==="GET"&&url.pathname==="/admin/catalog/search")return await searchGlowRushCatalog(url,request.signal);
-        if(request.method==="POST"&&url.pathname==="/admin/ai/ideas")return await captureOutcome(env,adminContext(request).id,generateContentIdeas(request,observeAI(env,adminContext(request).id,"content_ideas")),(data,response)=>
+        if(request.method==="POST"&&url.pathname==="/admin/ai/ideas")return await captureOutcome(env,adminContext(request).id,generateContentIdeas(request,observeAI(env,adminContext(request).id,"content_ideas",ctx)),(data,response)=>
           response.ok?[["ai_content_ideas_generated",{idea_count:data.ideas.length,product_id:data.product?.id||null}]]:[]);
         if(request.method==="GET"&&url.pathname==="/admin/integrations")return await integrationStatus(env);
         if(request.method==="POST"&&url.pathname==="/admin/integrations/telegram/test")return await testTelegram(request,env);
@@ -4359,10 +4369,10 @@ export default {
         }
 
         if (request.method === "POST" && url.pathname === "/admin/ai/caption") {
-          return await captureOutcome(env,adminContext(request).id,generateCaption(request,observeAI(env,adminContext(request).id,"caption")),(data,response)=>
+          return await captureOutcome(env,adminContext(request).id,generateCaption(request,observeAI(env,adminContext(request).id,"caption",ctx)),(data,response)=>
             response.ok?[["ai_caption_generated",{language:data.language,format:data.format,style:data.style,length:data.length,product_id:data.catalogProduct?.id||null}]]:[]);
         }
-        if(request.method==="POST"&&url.pathname==="/admin/ai/translate")return await captureOutcome(env,adminContext(request).id,translateCaption(request,observeAI(env,adminContext(request).id,"caption_translation")),(data,response)=>
+        if(request.method==="POST"&&url.pathname==="/admin/ai/translate")return await captureOutcome(env,adminContext(request).id,translateCaption(request,observeAI(env,adminContext(request).id,"caption_translation",ctx)),(data,response)=>
           response.ok?[["ai_caption_translated",{source_language:data.sourceLanguage,target_language:data.language}]]:[]);
         if(request.method==="GET"&&url.pathname==="/admin/ai/captions")return await listAiCaptionVariants(url,request,env);
         if(request.method==="POST"&&url.pathname==="/admin/ai/captions")return await captureOutcome(env,adminContext(request).id,saveAiCaptionVariant(request,env),(data,response)=>
@@ -4426,10 +4436,10 @@ export default {
       return json({ ok: false, error: "not_found" }, 404);
     } catch (error) {
       const distinctId = ADMIN_CONTEXT.get(request)?.id;
-      await Promise.all([
+      deferTelemetry(ctx,()=>Promise.all([
         reportException(env, error, distinctId),
-        emitLog(env, "error", "Request failed with an unhandled error", { method: request.method, error_type: error?.name, posthogDistinctId: distinctId })
-      ]);
+        emitLog(env, "error", "Request failed with an unhandled error", { method: request.method, error_type: error?.name })
+      ]));
       return json({
         ok: false,
         error: "internal_error",
