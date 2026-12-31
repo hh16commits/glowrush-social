@@ -55,7 +55,10 @@ test("publishing migration adds the lease and attempt audit fields", () => {
 
 test("scheduler skips targets with ambiguous publish outcomes", () => {
   const worker = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
-  assert.match(worker, /t\.status != 'publish_unknown'/);
+  assert.match(worker, /t\.status IN \('pending','failed','publishing'\)/);
+  assert.match(worker, /t\.external_post_id IS NULL/);
+  assert.match(worker, /t\.publish_lock_expires_at IS NULL OR datetime\(t\.publish_lock_expires_at\) <= datetime\('now'\)/);
+  assert.doesNotMatch(worker, /t\.status != 'publish_unknown'/);
 });
 
 test("content plan labels ambiguous publish outcomes for manual review", () => {
