@@ -5,6 +5,7 @@ on:
     branches:
       - fix/posthog-background-telemetry
       - fix/sanitize-internal-error-responses
+      - fix/sanitize-meta-diagnostic-errors
 
 permissions:
   contents: read
