@@ -208,3 +208,9 @@ export function summarizeCampaignPerformance(posts) {
     reachBasis:"sum_of_post_reach_not_unique_account_reach"
   };
 }
+
+export function visiblePostTargetError(errorMessage, role) {
+  if (errorMessage === null || errorMessage === undefined || errorMessage === "") return errorMessage ?? null;
+  if (role === "owner" || role === "admin") return String(errorMessage);
+  return "Не удалось выполнить операцию с публикацией. Обратитесь к администратору.";
+}
