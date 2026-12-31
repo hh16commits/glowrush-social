@@ -35,7 +35,10 @@ function extractFunction(source, marker) {
     if (ch === '"') { state = "double"; continue; }
     if (ch === "`") { state = "template"; continue; }
     if (ch === "{") depth++;
-    else if (ch === "}" && --depth === 0) return source.slice(start, i + 1);
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
   }
   throw new Error(`unbalanced function: ${marker}`);
 }
@@ -59,15 +62,21 @@ test("captureOutcome returns the original response without waiting for telemetry
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   let background;
-  const ctx = { waitUntil(promise) { background = promise; } };
-  const response = new Response(JSON.stringify({ ok: true, id: "post-1" }));
+  let analyticsFinished = false;
+  context.captureEvent = async () => { await gate; analyticsFinished = true; };
+  context.ctx = { waitUntil(promise) { background = promise; } };
+  context.env = {};
+  context.response = new Response(JSON.stringify({ ok: true, id: "post-1" }));
   const returned = await vm.runInContext(
-    "(async () => captureOutcome(ctx, env, Promise.resolve(response), () => [['post_created', {post_id:'post-1'}]]))()",
-    vm.createContext({ ...context, ctx, env: {}, response })
+    "captureOutcome(ctx, env, Promise.resolve(response), () => [['post_created', {post_id:'post-1'}]])",
+    context
   );
-  assert.equal(returned, response);
+  assert.equal(returned, context.response);
   assert.ok(background instanceof Promise);
+  assert.equal(analyticsFinished, false);
+  release();
   await background;
+  assert.equal(analyticsFinished, true);
 });
 
 test("captureOutcome registers work with waitUntil and dispatches all described events", async () => {
