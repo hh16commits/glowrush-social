@@ -87,7 +87,7 @@ test("captureOutcome registers work with waitUntil and dispatches all described 
   context.env = {};
   context.response = response;
   await vm.runInContext(
-    "captureOutcome(ctx, env, Promise.resolve(response), () => [['one', {n:1}], ['two', {n:2}]])",
+    "captureOutcome(ctx, env, undefined, Promise.resolve(response), () => [['one', {n:1}], ['two', {n:2}]])",
     context
   );
   assert.ok(typeof ctx.promise?.then === "function");
@@ -104,7 +104,7 @@ test("telemetry failures do not reject the deferred task", async () => {
   context.env = {};
   context.response = new Response(JSON.stringify({ ok: true }));
   await vm.runInContext(
-    "captureOutcome(ctx, env, Promise.resolve(response), () => [['event', {}]])",
+    "captureOutcome(ctx, env, undefined, Promise.resolve(response), () => [['event', {}]])",
     context
   );
   await assert.doesNotReject(ctx.promise);
