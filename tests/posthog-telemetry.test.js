@@ -169,6 +169,41 @@ test("all response-derived telemetry call sites pass the execution context", () 
   assert.match(worker, /async fetch\(request, env, ctx\)/);
 });
 
+test("observeAI preserves a successful AI result without waiting for telemetry", async () => {
+  const source = extractFunction(posthog, "export function observeAI(env, distinctId, spanName, ctx)");
+  const context = { captureGeneration() { return new Promise(() => {}); } };
+  vm.createContext(context);
+  new vm.Script(source).runInContext(context);
+  let scheduled;
+  const result = { response: "generated" };
+  context.env = {
+    POSTHOG_PROJECT_TOKEN: "test-token",
+    POSTHOG_HOST: "https://example.invalid",
+    AI: { async run() { return result; } }
+  };
+  context.ctx = { waitUntil(promise) { scheduled = promise; } };
+  context.observed = vm.runInContext("observeAI(env, 'admin-1', 'caption', ctx)", context);
+  const actual = await context.observed.AI.run("model", {});
+  assert.equal(actual, result);
+  assert.ok(scheduled instanceof Promise);
+});
+
+test("observeAI preserves the original AI error when waitUntil registration throws", async () => {
+  const source = extractFunction(posthog, "export function observeAI(env, distinctId, spanName, ctx)");
+  const context = { captureGeneration() { return new Promise(() => {}); } };
+  vm.createContext(context);
+  new vm.Script(source).runInContext(context);
+  const originalError = new Error("AI unavailable");
+  context.env = {
+    POSTHOG_PROJECT_TOKEN: "test-token",
+    POSTHOG_HOST: "https://example.invalid",
+    AI: { async run() { throw originalError; } }
+  };
+  context.ctx = { waitUntil() { throw new Error("context closed"); } };
+  context.observed = vm.runInContext("observeAI(env, 'admin-1', 'caption', ctx)", context);
+  await assert.rejects(context.observed.AI.run("model", {}), error => error === originalError);
+});
+
 test("AI telemetry is deferred with waitUntil and exception autocapture is disabled", () => {
   assert.match(posthog, /observeAI\(env, distinctId, spanName, ctx\)/);
   assert.match(posthog, /ctx\.waitUntil\(telemetry\)/);
