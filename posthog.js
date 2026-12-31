@@ -21,7 +21,7 @@ export function createPostHog(env) {
     requestTimeout: 2000,
     captureAiRequestTimeoutMs: 2000,
     fetchRetryCount: 0,
-    enableExceptionAutocapture: true,
+    enableExceptionAutocapture: false,
     logs: { serviceName: "glowrush-social" }
   });
 }
@@ -61,7 +61,7 @@ export async function captureEvent(env, distinctId, event, properties) {
 // AI Observability for Workers AI, which has no PostHog wrapper. Returns env with AI.run recording one
 // $ai_generation per call. Prompt and completion content is intentionally excluded for privacy.
 // Without PostHog or an AI binding, env is returned unchanged.
-export function observeAI(env, distinctId, spanName) {
+export function observeAI(env, distinctId, spanName, ctx) {
   if (!env.POSTHOG_PROJECT_TOKEN || !env.POSTHOG_HOST || typeof env.AI?.run !== "function") return env;
   const run = async (model, options) => {
     const started = Date.now();
@@ -74,7 +74,13 @@ export function observeAI(env, distinctId, spanName) {
       failure = error;
       throw error;
     } finally {
-      await captureGeneration(env, distinctId, spanName, model, options, result, failure, (Date.now() - started) / 1000);
+      const telemetry = captureGeneration(env, distinctId, spanName, model, options, result, failure, (Date.now() - started) / 1000);
+      if (typeof ctx?.waitUntil === "function") {
+        // Best-effort only: analytics scheduling must never replace the AI result/error.
+        try { ctx.waitUntil(telemetry); } catch {}
+      } else {
+        await telemetry;
+      }
     }
   };
   return { ...env, AI: { run } };
