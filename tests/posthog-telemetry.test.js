@@ -170,7 +170,7 @@ test("all response-derived telemetry call sites pass the execution context", () 
 });
 
 test("observeAI preserves a successful AI result without waiting for telemetry", async () => {
-  const source = extractFunction(posthog, "export function observeAI(env, distinctId, spanName, ctx)");
+  const source = extractFunction(posthog, "export function observeAI(env, distinctId, spanName, ctx)").replace(/^export\s+/, "");
   const context = { captureGeneration() { return new Promise(() => {}); } };
   vm.createContext(context);
   new vm.Script(source).runInContext(context);
@@ -189,7 +189,7 @@ test("observeAI preserves a successful AI result without waiting for telemetry",
 });
 
 test("observeAI preserves the original AI error when waitUntil registration throws", async () => {
-  const source = extractFunction(posthog, "export function observeAI(env, distinctId, spanName, ctx)");
+  const source = extractFunction(posthog, "export function observeAI(env, distinctId, spanName, ctx)").replace(/^export\s+/, "");
   const context = { captureGeneration() { return new Promise(() => {}); } };
   vm.createContext(context);
   new vm.Script(source).runInContext(context);
