@@ -31,8 +31,6 @@ function publicOrigin(env) {
   return (configured || PUBLIC_ORIGIN).replace(/\/+$/, "");
 }
 const ADMIN_CONTEXT = new WeakMap();
-// Kept apart from ADMIN_CONTEXT, which /admin/session returns to the client.
-const ADMIN_EMAIL = new WeakMap();
 
 function json(data, statusOrInit = 200) {
   const init=typeof statusOrInit==="number"
@@ -207,7 +205,6 @@ async function isAuthorized(request, env) {
     const member=await env.DB.prepare("SELECT id,name,email,role FROM social_admin_users WHERE key_hash=? AND revoked_at IS NULL LIMIT 1").bind(hash).first();
     if(!member)return false;
     ADMIN_CONTEXT.set(request,{id:member.id,name:member.name,role:member.role,actor:member.name});
-    ADMIN_EMAIL.set(request,member.email);
     await env.DB.prepare("UPDATE social_admin_users SET last_used_at=CURRENT_TIMESTAMP WHERE id=?").bind(member.id).run().catch(()=>{});
     return true;
   }catch(_error){return false;}
@@ -4258,7 +4255,7 @@ export default {
           // The dashboard calls this on sign-in, so the person profile is set here.
           const user=adminContext(request);
           await Promise.all([
-            identifyUser(env,user.id,{name:user.name,role:user.role,email:ADMIN_EMAIL.get(request)||undefined}),
+            identifyUser(env,user.id,{role:user.role}),
             emitLog(env,"info","Admin session started",{role:user.role,posthogDistinctId:user.id})
           ]);
           return json({ok:true,user});
