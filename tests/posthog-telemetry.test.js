@@ -104,6 +104,34 @@ test("captureOutcome clones the response before the caller can consume its body"
   assert.deepEqual(context.events.map(item => item[2]), ["body_safe"]);
 });
 
+test("deferTelemetry does not throw when waitUntil registration fails", async () => {
+  const context = makeContext();
+  let taskRan = false;
+  context.ctx = { waitUntil() { throw new Error("execution context unavailable"); } };
+  context.task = () => { taskRan = true; };
+  assert.doesNotThrow(() => vm.runInContext("deferTelemetry(ctx, task)", context));
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(taskRan, true);
+});
+
+test("captureOutcome returns the original response when cloning is unavailable", async () => {
+  const context = makeContext();
+  let waitUntilCalled = false;
+  const response = new Response("still readable");
+  response.clone = () => { throw new TypeError("body already used"); };
+  context.ctx = { waitUntil() { waitUntilCalled = true; } };
+  context.env = {};
+  context.response = response;
+  const returned = await vm.runInContext(
+    "captureOutcome(ctx, env, undefined, Promise.resolve(response), () => [['event', {}]])",
+    context
+  );
+  assert.equal(returned, response);
+  assert.equal(waitUntilCalled, false);
+  assert.equal(await returned.text(), "still readable");
+});
+
 test("captureOutcome registers work with waitUntil and dispatches all described events", async () => {
   const context = makeContext();
   const ctx = { waitUntil(promise) { this.promise = promise; } };
