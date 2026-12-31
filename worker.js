@@ -2987,7 +2987,7 @@ async function uploadMedia(request, env) {
   } catch (error) {
     // Avoid leaving an R2 image with no corresponding media-library row.
     try { await env.MEDIA.delete(key); } catch (cleanupError) {
-      console.error("Failed to clean up unregistered image upload", id, cleanupError);
+      console.error("Failed to clean up unregistered image upload", id, cleanupError instanceof Error ? cleanupError.name : "CleanupError");
     }
     throw error;
   }
