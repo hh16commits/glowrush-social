@@ -3716,7 +3716,6 @@ async function publishDraft(postId, env) {
   const isReel=post.post_type==="reel";
   const isCarousel=post.post_type==="carousel";
   const isStory=post.post_type==="story";
-  const isMultiContainer=isCarousel||isStory;
   const savedCarouselState=isCarousel?normalizeCarouselContainerState(post.publish_media_state_json,mediaIds):null;
   if(isCarousel&&!savedCarouselState.ok)return json({ok:false,error:savedCarouselState.error,message:"Последовательность файлов изменилась. Необходимо проверить публикацию перед повтором."},409);
   const lockToken=uuid();
