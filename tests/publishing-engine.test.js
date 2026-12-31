@@ -288,7 +288,7 @@ test("expired or failed single-media containers are cleared before a retry", () 
 
 test("scheduled publishing skips a due post while another attempt still owns its target lock", () => {
   const start=workerSource.indexOf("async function runScheduled(env)");
-  const end=workerSource.indexOf("\\n}\\n\\nexport default",start);
+  const end=workerSource.indexOf("\n}\n\nexport default",start);
   const cron=workerSource.slice(start,end);
   const eligibility=cron.slice(cron.indexOf("const due ="),cron.indexOf(").bind(accountId)"));
   assert.match(eligibility,/t\\.external_post_id IS NULL/);
