@@ -3996,6 +3996,14 @@ function publishEvents(data,response,trigger){
   return [];
 }
 
+function safeInternalErrorResponse() {
+  return json({
+    ok: false,
+    error: "internal_error",
+    message: "Внутренняя ошибка сервера. Повторите попытку позже."
+  }, 500);
+}
+
 export default {
   async scheduled(controller, env, ctx) {
     // A cron run has no user, so its publish events are personless.
@@ -4448,11 +4456,7 @@ export default {
         reportException(env, error, distinctId),
         emitLog(env, "error", "Request failed with an unhandled error", { method: request.method, error_type: error?.name })
       ]));
-      return json({
-        ok: false,
-        error: "internal_error",
-        message: error instanceof Error ? error.message : "Unexpected error"
-      }, 500);
+      return safeInternalErrorResponse();
     }
   }
 };

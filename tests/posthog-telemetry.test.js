@@ -229,3 +229,20 @@ test("AI generation telemetry uses an allowlisted metadata payload only", () => 
   assert.match(source, /\$ai_latency: latency/);
   assert.doesNotMatch(source, /\$ai_input\s*:|\$ai_output_choices\s*:|options\?\.messages|result\?\.response/);
 });
+
+
+test("internal API errors expose a stable generic message, not exception details", () => {
+  const source = extractFunction(worker, "function safeInternalErrorResponse()");
+  const context = { json(data, status) { return { data, status }; } };
+  vm.createContext(context);
+  new vm.Script(source).runInContext(context);
+  const response = vm.runInContext("safeInternalErrorResponse()", context);
+  assert.equal(response.status, 500);
+  assert.deepEqual(JSON.parse(JSON.stringify(response.data)), {
+    ok: false,
+    error: "internal_error",
+    message: "Внутренняя ошибка сервера. Повторите попытку позже."
+  });
+  assert.match(worker, /return safeInternalErrorResponse\(\);/);
+  assert.doesNotMatch(worker, /message: error instanceof Error \? error\.message/);
+});

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/posthog-background-telemetry
+      - fix/sanitize-internal-error-responses
 
 permissions:
   contents: read
